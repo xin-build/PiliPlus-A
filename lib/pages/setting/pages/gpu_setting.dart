@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/services/gpu/gpu_device_manager.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -46,6 +47,11 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
       _currentMode = mode;
     });
     await GStorage.setting.put(SettingBoxKey.renderGpuMode, mode);
+    await _manager.syncOsGpuPreference();
+    final hotApplied = await PlPlayerController.instance?.applyGpuAdapterChange();
+    if (hotApplied == true) {
+      SmartDialog.showToast('已切换调度模式（已立即热应用至播放器）');
+    }
   }
 
   Future<void> _selectGpu(GpuAdapterInfo adapter) async {
@@ -55,7 +61,14 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     });
     await GStorage.setting.put(SettingBoxKey.renderGpuMode, 'custom');
     await GStorage.setting.put(SettingBoxKey.renderGpuName, adapter.name);
-    SmartDialog.showToast('已锁定渲染显卡：${adapter.name}');
+    await _manager.syncOsGpuPreference();
+    final hotApplied = await PlPlayerController.instance?.applyGpuAdapterChange();
+    final typeDesc = adapter.isDedicated ? '独显' : (adapter.isIntegrated ? '核显' : '设备');
+    if (hotApplied == true) {
+      SmartDialog.showToast('已锁定渲染$typeDesc：${adapter.name}（已立即热应用生效）');
+    } else {
+      SmartDialog.showToast('已锁定渲染$typeDesc：${adapter.name}（将在播放时生效）');
+    }
   }
 
   @override
@@ -85,14 +98,14 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                   _buildMobilePlatformCard(theme, colorScheme),
                   const SizedBox(height: 16),
                 ] else ...[
-                  _buildModeSelector(theme, colorScheme),
+                  _buildModeSelector(theme, colorScheme, theme.brightness == Brightness.dark),
                   const SizedBox(height: 16),
-                  _buildGpuList(theme, colorScheme),
+                  _buildGpuList(theme, colorScheme, theme.brightness == Brightness.dark),
                   const SizedBox(height: 16),
-                  _buildVerificationCard(theme, colorScheme),
+                  _buildVerificationCard(theme, colorScheme, theme.brightness == Brightness.dark),
                   const SizedBox(height: 16),
                   if (isWindows) ...[
-                    _buildPerformanceOptimizationCard(theme, colorScheme),
+                    _buildPerformanceOptimizationCard(theme, colorScheme, theme.brightness == Brightness.dark),
                     const SizedBox(height: 16),
                   ],
                 ],
@@ -104,7 +117,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
   Widget _buildMobilePlatformCard(ThemeData theme, ColorScheme colorScheme) {
     return Card(
       elevation: 0,
-      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      color: colorScheme.surfaceContainer,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
@@ -140,7 +153,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     );
   }
 
-  Widget _buildModeSelector(ThemeData theme, ColorScheme colorScheme) {
+  Widget _buildModeSelector(ThemeData theme, ColorScheme colorScheme, bool isDark) {
     final modes = [
       {'key': 'auto', 'label': '自动调度', 'desc': '由操作系统与显卡驱动策略调度'},
       {'key': 'high_performance', 'label': '独显高性能', 'desc': '优先使用独立显卡 (NVIDIA/AMD dGPU)'},
@@ -150,10 +163,10 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
 
     return Card(
       elevation: 0,
-      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+      color: colorScheme.surfaceContainer,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: isDark ? 0.4 : 0.3)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -191,7 +204,8 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
             Text(
               _getModeDescription(_currentMode),
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.outline,
+                color: colorScheme.onSurfaceVariant,
+                height: 1.4,
               ),
             ),
           ],
@@ -215,7 +229,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     }
   }
 
-  Widget _buildGpuList(ThemeData theme, ColorScheme colorScheme) {
+  Widget _buildGpuList(ThemeData theme, ColorScheme colorScheme, bool isDark) {
     final adapters = _manager.adapters;
     final effectiveD3d11 = _manager.getEffectiveD3D11Adapter();
 
@@ -229,14 +243,22 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
               '已拥有的 GPU 适配器 (${adapters.length})',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.bold,
+                color: colorScheme.onSurface,
               ),
             ),
             if (effectiveD3d11 != null)
-              Text(
-                '当前生效: $effectiveD3d11',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colorScheme.primary,
-                  fontWeight: FontWeight.w600,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer.withValues(alpha: isDark ? 0.35 : 0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '当前生效: $effectiveD3d11',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
           ],
@@ -244,11 +266,12 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
         const SizedBox(height: 8),
         if (adapters.isEmpty)
           Card(
+            color: colorScheme.surfaceContainer,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
                 '暂未探测到物理显卡，请点击右上角刷新重试。',
-                style: TextStyle(color: colorScheme.outline),
+                style: TextStyle(color: colorScheme.onSurfaceVariant),
               ),
             ),
           )
@@ -265,14 +288,14 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                 child: Card(
                   elevation: isCurrentTarget ? 2 : 0,
                   color: isCurrentTarget
-                      ? colorScheme.primaryContainer.withValues(alpha: 0.25)
-                      : colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+                      ? colorScheme.primaryContainer.withValues(alpha: isDark ? 0.35 : 0.25)
+                      : colorScheme.surfaceContainer,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                     side: BorderSide(
                       color: isCurrentTarget
                           ? colorScheme.primary
-                          : colorScheme.outlineVariant.withValues(alpha: 0.4),
+                          : colorScheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.35),
                       width: isCurrentTarget ? 2 : 1,
                     ),
                   ),
@@ -290,10 +313,11 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                                 adapter.name,
                                 style: theme.textTheme.titleMedium?.copyWith(
                                   fontWeight: FontWeight.bold,
+                                  color: colorScheme.onSurface,
                                 ),
                               ),
                             ),
-                            _buildTypeBadge(adapter, colorScheme),
+                            _buildTypeBadge(adapter, colorScheme, isDark),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -304,6 +328,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                                 '显存: ${adapter.vramFormatted}',
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
@@ -311,7 +336,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                               Text(
                                 '驱动: ${adapter.driverVersion}',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.outline,
+                                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.85),
                                 ),
                               ),
                           ],
@@ -321,14 +346,14 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                           Text(
                             '硬件 ID: ${adapter.pnpDeviceId}',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.outline,
+                              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
                               fontSize: 11,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ],
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 8),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
@@ -338,7 +363,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                                   Icon(Icons.check_circle, size: 16, color: colorScheme.primary),
                                   const SizedBox(width: 4),
                                   Text(
-                                    '当前渲染活跃设备',
+                                    '当前锁定/活跃设备',
                                     style: TextStyle(
                                       color: colorScheme.primary,
                                       fontWeight: FontWeight.bold,
@@ -348,12 +373,19 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                                 ],
                               )
                             else
-                              Text(
-                                '点击切换为此显卡渲染',
-                                style: TextStyle(
-                                  color: colorScheme.outline,
-                                  fontSize: 12,
-                                ),
+                              Row(
+                                children: [
+                                  Icon(Icons.touch_app, size: 14, color: colorScheme.primary),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '点击锁定为此显卡渲染',
+                                    style: TextStyle(
+                                      color: colorScheme.primary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ),
                           ],
                         ),
@@ -392,21 +424,21 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     return Icon(icon, color: color, size: 22);
   }
 
-  Widget _buildTypeBadge(GpuAdapterInfo adapter, ColorScheme colorScheme) {
+  Widget _buildTypeBadge(GpuAdapterInfo adapter, ColorScheme colorScheme, bool isDark) {
     Color bg;
     Color fg;
     if (adapter.isDedicated) {
-      bg = Colors.orange.withValues(alpha: 0.15);
-      fg = Colors.deepOrange;
+      bg = Colors.deepOrange.withValues(alpha: isDark ? 0.25 : 0.12);
+      fg = isDark ? Colors.orangeAccent.shade200 : Colors.deepOrange.shade800;
     } else if (adapter.isIntegrated) {
-      bg = Colors.blue.withValues(alpha: 0.15);
-      fg = Colors.blue;
+      bg = Colors.blue.withValues(alpha: isDark ? 0.25 : 0.12);
+      fg = isDark ? Colors.lightBlueAccent.shade200 : Colors.blue.shade800;
     } else {
-      bg = Colors.grey.withValues(alpha: 0.15);
-      fg = Colors.grey;
+      bg = Colors.grey.withValues(alpha: isDark ? 0.25 : 0.12);
+      fg = isDark ? Colors.grey.shade300 : Colors.grey.shade800;
     }
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(8),
@@ -418,20 +450,23 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     );
   }
 
-  Widget _buildVerificationCard(ThemeData theme, ColorScheme colorScheme) {
+  Widget _buildVerificationCard(ThemeData theme, ColorScheme colorScheme, bool isDark) {
     final verification = _manager.verifyWithHardware();
+    final verifiedTitleColor = verification.verified
+        ? (isDark ? Colors.greenAccent.shade400 : Colors.green.shade800)
+        : (isDark ? Colors.amberAccent.shade200 : Colors.amber.shade900);
 
     return Card(
       elevation: 0,
       color: verification.verified
-          ? Colors.green.withValues(alpha: 0.08)
-          : Colors.amber.withValues(alpha: 0.08),
+          ? (isDark ? Colors.green.withValues(alpha: 0.15) : Colors.green.withValues(alpha: 0.08))
+          : (isDark ? Colors.amber.withValues(alpha: 0.15) : Colors.amber.withValues(alpha: 0.08)),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: verification.verified
-              ? Colors.green.withValues(alpha: 0.4)
-              : Colors.amber.withValues(alpha: 0.4),
+              ? (isDark ? Colors.greenAccent.withValues(alpha: 0.4) : Colors.green.withValues(alpha: 0.4))
+              : (isDark ? Colors.amberAccent.withValues(alpha: 0.4) : Colors.amber.withValues(alpha: 0.4)),
         ),
       ),
       child: Padding(
@@ -443,7 +478,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
               children: [
                 Icon(
                   verification.verified ? Icons.verified : Icons.warning_amber,
-                  color: verification.verified ? Colors.green : Colors.amber,
+                  color: verifiedTitleColor,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -451,7 +486,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                     '本机实际硬件对比校验结果',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: verification.verified ? Colors.green.shade800 : Colors.amber.shade900,
+                      color: verifiedTitleColor,
                     ),
                   ),
                 ),
@@ -467,13 +502,14 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
               verification.statusText,
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
+                color: colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 6),
             Text(
               '校验基准：Windows Kernel PnP 设备树 + DXGI/Direct3D 11 图形子系统 (与设备管理器、dxdiag 100% 对齐)',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.outline,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.85),
                 fontSize: 11,
               ),
             ),
@@ -498,13 +534,13 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     );
   }
 
-  Widget _buildPerformanceOptimizationCard(ThemeData theme, ColorScheme colorScheme) {
+  Widget _buildPerformanceOptimizationCard(ThemeData theme, ColorScheme colorScheme, bool isDark) {
     return Card(
       elevation: 0,
-      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+      color: colorScheme.surfaceContainer,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: isDark ? 0.4 : 0.3)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -527,9 +563,9 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               title: const Text('Direct3D 11 Flip 翻转呈现模型'),
-              subtitle: const Text(
+              subtitle: Text(
                 '利用 DXGI 现代翻转交换链直接向桌面管理器递交画面，降低 1 帧渲染延迟，根治窗口化与双显卡切换时的微掉帧（推荐开启）。',
-                style: TextStyle(fontSize: 12),
+                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
               ),
               value: _d3d11FlipModel,
               onChanged: (val) async {
@@ -541,9 +577,9 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               title: const Text('显存预算自适应 (Adaptive VRAM)'),
-              subtitle: const Text(
+              subtitle: Text(
                 '独显大显存环境自动分配 256MB+ 高速前向解复用缓存与 CAS 锐化；核显/低显存环境自动收敛内存占用（96MB~128MB），防止爆显存与 TDR 崩溃。',
-                style: TextStyle(fontSize: 12),
+                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
               ),
               value: _adaptiveGpuVram,
               onChanged: (val) async {

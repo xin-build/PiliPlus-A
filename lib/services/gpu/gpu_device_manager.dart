@@ -50,6 +50,13 @@ class GpuAdapterInfo {
   double get vramGB => vramBytes / (1024 * 1024 * 1024);
 
   String get vramFormatted {
+    if (isIntegrated) {
+      if (vramBytes <= 0) return '动态共享系统内存';
+      if (vramMB >= 1024) {
+        return '动态共享内存: ${vramGB.toStringAsFixed(1)} GB (${vramMB.toStringAsFixed(0)} MB)';
+      }
+      return '动态共享内存: ${vramMB.toStringAsFixed(0)} MB';
+    }
     if (vramBytes <= 0) return '动态共享分配';
     if (vramMB >= 1024) {
       return '${vramGB.toStringAsFixed(1)} GB (${vramMB.toStringAsFixed(0)} MB)';
@@ -150,9 +157,13 @@ class GpuDeviceManager {
     if (mode == 'high_performance') {
       final dgpu = _cachedAdapters.firstWhere(
         (a) => a.isDedicated && !a.isVirtual,
-        orElse: () => _cachedAdapters.isNotEmpty ? _cachedAdapters.first : _dummyFallback(),
+        orElse: () => _cachedAdapters.firstWhere(
+          (a) => !a.isVirtual,
+          orElse: _dummyFallback,
+        ),
       );
-      return dgpu.name.isNotEmpty ? dgpu.name : null;
+      if (dgpu.name.isNotEmpty) return dgpu.name;
+      return 'NVIDIA';
     }
 
     if (mode == 'power_saving') {
@@ -160,10 +171,11 @@ class GpuDeviceManager {
         (a) => a.isIntegrated && !a.isVirtual,
         orElse: () => _cachedAdapters.firstWhere(
           (a) => !a.isVirtual,
-          orElse: () => _cachedAdapters.isNotEmpty ? _cachedAdapters.first : _dummyFallback(),
+          orElse: _dummyFallback,
         ),
       );
-      return igpu.name.isNotEmpty ? igpu.name : null;
+      if (igpu.name.isNotEmpty) return igpu.name;
+      return 'Intel';
     }
 
     if (mode == 'custom') {
@@ -176,6 +188,59 @@ class GpuDeviceManager {
     }
 
     return null;
+  }
+
+  /// Sync Windows OS GPU Preference in Registry (HKCU\Software\Microsoft\DirectX\UserGpuPreferences)
+  Future<void> syncOsGpuPreference() async {
+    if (!Platform.isWindows) return;
+    try {
+      final exe = Platform.resolvedExecutable;
+      if (exe.isEmpty) return;
+      final mode = Pref.renderGpuMode;
+      String? prefValue;
+      if (mode == 'high_performance') {
+        prefValue = 'GpuPreference=2;';
+      } else if (mode == 'power_saving') {
+        prefValue = 'GpuPreference=1;';
+      } else if (mode == 'custom') {
+        final target = Pref.renderGpuName.trim();
+        final match = _cachedAdapters.where((a) => a.name == target).firstOrNull;
+        if (match != null) {
+          prefValue = match.isDedicated ? 'GpuPreference=2;' : 'GpuPreference=1;';
+        } else {
+          final s = target.toLowerCase();
+          if (s.contains('nvidia') || s.contains('geforce') || s.contains('rtx') || s.contains('gtx')) {
+            prefValue = 'GpuPreference=2;';
+          } else {
+            prefValue = 'GpuPreference=1;';
+          }
+        }
+      }
+
+      if (prefValue != null) {
+        await Process.run('reg', [
+          'add',
+          r'HKCU\Software\Microsoft\DirectX\UserGpuPreferences',
+          '/v',
+          exe,
+          '/t',
+          'REG_SZ',
+          '/d',
+          prefValue,
+          '/f',
+        ]).timeout(const Duration(seconds: 4));
+      } else {
+        await Process.run('reg', [
+          'delete',
+          r'HKCU\Software\Microsoft\DirectX\UserGpuPreferences',
+          '/v',
+          exe,
+          '/f',
+        ]).timeout(const Duration(seconds: 4));
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('syncOsGpuPreference error: $e');
+    }
   }
 
   GpuAdapterInfo _dummyFallback() => const GpuAdapterInfo(
@@ -258,6 +323,7 @@ class GpuDeviceManager {
     try {
       if (Platform.isWindows) {
         _cachedAdapters = await _probeWindowsGpus();
+        await syncOsGpuPreference();
       } else if (Platform.isLinux) {
         _cachedAdapters = await _probeLinuxGpus();
       } else if (Platform.isMacOS) {
@@ -332,7 +398,7 @@ class GpuDeviceManager {
           '-Command',
           'Get-CimInstance Win32_VideoController | Select-Object Caption, AdapterRAM, DriverVersion, PNPDeviceID | ConvertTo-Json -Compress',
         ],
-      ).timeout(const Duration(seconds: 4));
+      ).timeout(const Duration(seconds: 10));
 
       if (res.exitCode == 0 && res.stdout != null) {
         final raw = (res.stdout as String).trim();
@@ -378,14 +444,14 @@ class GpuDeviceManager {
         int idx = 0;
         for (final dev in openClDevs) {
           final vendor = _detectVendor(dev.name, dev.vendor);
-          final type = dev.isGpu ? GpuType.dedicated : GpuType.integrated;
+          final type = _detectGpuType(dev.name, '', dev.globalMemSizeInBytes, vendor);
           list.add(
             GpuAdapterInfo(
               id: 'opencl_gpu_$idx',
               name: dev.name,
               vendor: vendor,
               type: type,
-              vramBytes: dev.globalMemSizeInBytes,
+              vramBytes: type == GpuType.integrated ? 0 : dev.globalMemSizeInBytes,
               driverVersion: dev.driverVersion,
               pnpDeviceId: '',
               computeUnits: dev.maxComputeUnits,
@@ -432,13 +498,15 @@ class GpuDeviceManager {
       final openClDevs = NativeGpuCompute.detectedDevices;
       int idx = 0;
       for (final dev in openClDevs) {
+        final vendor = _detectVendor(dev.name, dev.vendor);
+        final type = _detectGpuType(dev.name, '', dev.globalMemSizeInBytes, vendor);
         list.add(
           GpuAdapterInfo(
             id: 'opencl_gpu_$idx',
             name: dev.name,
-            vendor: _detectVendor(dev.name, dev.vendor),
-            type: dev.isGpu ? GpuType.dedicated : GpuType.integrated,
-            vramBytes: dev.globalMemSizeInBytes,
+            vendor: vendor,
+            type: type,
+            vramBytes: type == GpuType.integrated ? 0 : dev.globalMemSizeInBytes,
             driverVersion: dev.driverVersion,
             pnpDeviceId: '',
             computeUnits: dev.maxComputeUnits,
@@ -498,10 +566,19 @@ class GpuDeviceManager {
 
   GpuVendor _detectVendor(String name, String pnpOrVendor) {
     final s = '${name.toLowerCase()} ${pnpOrVendor.toLowerCase()}';
-    if (s.contains('ven_10de') || s.contains('nvidia') || s.contains('geforce') || s.contains('quadro')) {
+    if (s.contains('ven_10de') ||
+        s.contains('nvidia') ||
+        s.contains('geforce') ||
+        s.contains('quadro') ||
+        s.contains('rtx') ||
+        s.contains('gtx')) {
       return GpuVendor.nvidia;
     }
-    if (s.contains('ven_8086') || s.contains('intel') || s.contains('uhd') || s.contains('iris') || s.contains('arc')) {
+    if (s.contains('ven_8086') ||
+        s.contains('intel') ||
+        s.contains('uhd') ||
+        s.contains('iris') ||
+        s.contains('arc')) {
       return GpuVendor.intel;
     }
     if (s.contains('ven_1002') || s.contains('amd') || s.contains('radeon')) {
@@ -518,20 +595,44 @@ class GpuDeviceManager {
 
   GpuType _detectGpuType(String name, String pnp, int vram, GpuVendor vendor) {
     final s = '${name.toLowerCase()} ${pnp.toLowerCase()}';
-    if (s.contains('idd') || s.contains('virtual') || s.contains('remote') || s.contains('basic render')) {
+    if (s.contains('idd') ||
+        s.contains('virtual') ||
+        s.contains('remote') ||
+        s.contains('basic render') ||
+        s.contains('basic display') ||
+        s.contains('software adapter') ||
+        s.contains('microsoft')) {
       return GpuType.virtual;
     }
+
+    // Explicit integrated graphics keywords across all vendors
+    final isExplicitIntegrated = s.contains('uhd') ||
+        s.contains('hd graphics') ||
+        (s.contains('iris') && !s.contains('iris xe max') && !s.contains('dg1')) ||
+        s.contains('integrated') ||
+        s.contains('apu') ||
+        s.contains('radeon(tm) graphics') ||
+        s.contains('radeon graphics') ||
+        s.contains('vega');
+
+    if (isExplicitIntegrated) {
+      return GpuType.integrated;
+    }
+
     if (vendor == GpuVendor.nvidia) {
       return GpuType.dedicated;
     }
     if (vendor == GpuVendor.intel) {
-      if (s.contains('arc') || vram >= 4294967296) {
+      if (s.contains('arc') || s.contains('xe max') || s.contains('dg1')) {
         return GpuType.dedicated;
       }
       return GpuType.integrated;
     }
     if (vendor == GpuVendor.amd) {
-      if (s.contains('rx ') || s.contains('pro ') || vram >= 2147483648) {
+      if (s.contains('rx ') || s.contains('radeon rx') || s.contains('pro ') || s.contains('firepro')) {
+        return GpuType.dedicated;
+      }
+      if (vram >= 2147483648 && !s.contains('graphics')) {
         return GpuType.dedicated;
       }
       return GpuType.integrated;

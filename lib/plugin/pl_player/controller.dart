@@ -481,10 +481,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late final bool enableHDR = Platform.isAndroid && Pref.enableHDR;
 
   bool? _canHDR;
-  String? get hwdec =>
-      enableHDR && _canHDR == true
-          ? 'mediacodec,auto'
-          : (Pref.enableHA ? Pref.hardwareDecoding : null);
+  String? get hwdec {
+    if (enableHDR && _canHDR == true) {
+      return 'mediacodec,auto';
+    }
+    if (!Pref.enableHA) return null;
+    if (Platform.isWindows &&
+        GpuDeviceManager.instance.getEffectiveD3D11Adapter() != null) {
+      return 'd3d11va-copy,nvdec-copy,auto-copy,${Pref.hardwareDecoding}';
+    }
+    return Pref.hardwareDecoding;
+  }
   String get vo =>
       enableHDR && _canHDR == true ? 'mediacodec_embed,gpu' : Pref.videoOutput;
 
@@ -1043,6 +1050,29 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       return ctr.open(media, play: true);
     }
     return null;
+  }
+
+  /// Apply GPU adapter change at runtime on Windows
+  Future<bool> applyGpuAdapterChange() async {
+    if (!Platform.isWindows) return false;
+    if (_videoPlayerController == null || _playerCount == 0) return false;
+    final currentPos = _videoPlayerController!.state.position;
+    final isPlaying = _videoPlayerController!.state.playing;
+    final curSource = dataSource;
+    try {
+      _removeListeners();
+      await _videoPlayerController?.dispose();
+      _videoPlayerController = null;
+      _videoController = null;
+      await _createVideoController(curSource, currentPos, null);
+      if (isPlaying) {
+        await play();
+      }
+      return true;
+    } catch (e) {
+      if (kDebugMode) debugPrint('applyGpuAdapterChange error: $e');
+      return false;
+    }
   }
 
   // 开始播放
