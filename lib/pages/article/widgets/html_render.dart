@@ -52,9 +52,15 @@ Widget htmlRender({
             );
           }
           final width = isEmote ? 22.0 : maxWidth;
+          final normalizedUrl = imgUrl.startsWith('//') ? 'https:$imgUrl' : imgUrl;
+          final previewUrls = (imgList != null && imgList.isNotEmpty && !isEmote)
+              ? imgList
+              : <String>[normalizedUrl];
+          final initIdx = previewUrls.indexOf(normalizedUrl);
           return GestureDetector(
             onTap: () => PageUtils.imageView(
-              imgList: [SourceModel(url: imgUrl)],
+              imgList: previewUrls.map((u) => SourceModel(url: u)).toList(),
+              initialPage: initIdx >= 0 ? initIdx : 0,
               quality: 60,
             ),
             child: fromHero(

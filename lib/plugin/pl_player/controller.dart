@@ -481,17 +481,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late final bool enableHDR = Platform.isAndroid && Pref.enableHDR;
 
   bool? _canHDR;
-  String? get hwdec {
-    if (enableHDR && _canHDR == true) {
-      return 'mediacodec,auto';
-    }
-    if (!Pref.enableHA) return null;
-    if (Platform.isWindows &&
-        GpuDeviceManager.instance.getEffectiveD3D11Adapter() != null) {
-      return 'd3d11va-copy,nvdec-copy,auto-copy,${Pref.hardwareDecoding}';
-    }
-    return Pref.hardwareDecoding;
-  }
+  String? get hwdec =>
+      enableHDR && _canHDR == true
+          ? 'mediacodec,auto'
+          : (Pref.enableHA ? Pref.hardwareDecoding : null);
   String get vo =>
       enableHDR && _canHDR == true ? 'mediacodec_embed,gpu' : Pref.videoOutput;
 
@@ -772,6 +765,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       _seasonId = seasonId;
       _pgcType = pgcType;
       _canHDR = canHDR;
+      if (!tempPlayerConf) {
+        superResolutionType.value = isAnim
+            ? Pref.superResolutionType
+            : (Pref.superResolutionType == SuperResolutionType.cas
+                ? SuperResolutionType.cas
+                : SuperResolutionType.disable);
+      }
 
       if (showSeekPreview) {
         _clearPreview();
@@ -833,24 +833,31 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     );
   }
 
-  late final isAnim = _pgcType == 1 || _pgcType == 4;
+  bool get isAnim => _pgcType == 1 || _pgcType == 4;
   late final Rx<SuperResolutionType> superResolutionType =
-      (isAnim ? Pref.superResolutionType : SuperResolutionType.disable).obs;
+      (isAnim || Pref.superResolutionType == SuperResolutionType.cas
+              ? Pref.superResolutionType
+              : SuperResolutionType.disable)
+          .obs;
   Future<void> setShader([SuperResolutionType? type, NativePlayer? pp]) async {
     if (type == null) {
       type = superResolutionType.value;
     } else {
       superResolutionType.value = type;
-      if (isAnim && !tempPlayerConf) {
+      if (!tempPlayerConf &&
+          (isAnim ||
+              type == SuperResolutionType.cas ||
+              type == SuperResolutionType.disable)) {
         setting.put(SettingBoxKey.superResolutionType, type.index);
       }
     }
-    pp ??= _videoPlayerController!;
+    final targetPlayer = pp ?? _videoPlayerController;
+    if (targetPlayer == null) return;
     switch (type) {
       case SuperResolutionType.disable:
-        return pp.command(const ['change-list', 'glsl-shaders', 'clr', '']);
+        return targetPlayer.command(const ['change-list', 'glsl-shaders', 'clr', '']);
       case SuperResolutionType.efficiency:
-        return pp.command([
+        return targetPlayer.command([
           'change-list',
           'glsl-shaders',
           'set',
@@ -860,7 +867,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           ),
         ]);
       case SuperResolutionType.quality:
-        return pp.command([
+        return targetPlayer.command([
           'change-list',
           'glsl-shaders',
           'set',
@@ -870,7 +877,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           ),
         ]);
       case SuperResolutionType.cas:
-        return pp.command([
+        return targetPlayer.command([
           'change-list',
           'glsl-shaders',
           'set',
@@ -882,8 +889,47 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  bool _needReinitPlayer = false;
+
+  Future<void> applyGpuSettings() async {
+    await GpuDeviceManager.instance.probeAdapters();
+    final player = _videoPlayerController;
+    if (player == null) return;
+    if (_playerCount == 0) {
+      _removeListeners();
+      _videoPlayerController = null;
+      _videoController = null;
+      await player.dispose();
+      return;
+    }
+    _needReinitPlayer = true;
+    try {
+      final adapter = GpuDeviceManager.instance.getEffectiveGpuAdapter();
+      if (Platform.isWindows) {
+        player.setProperty('d3d11-adapter', adapter ?? '');
+        player.setProperty('vulkan-device', adapter ?? '');
+        player.setProperty(
+          'd3d11-flip',
+          Pref.d3d11FlipModel ? 'yes' : 'no',
+        );
+      } else if (Platform.isLinux) {
+        player.setProperty('vulkan-device', adapter ?? '');
+      }
+      if (PlatformUtils.isDesktop && Pref.adaptiveGpuVram) {
+        player.setProperty(
+          'demuxer-max-bytes',
+          GpuDeviceManager.instance.getAdaptiveDemuxerBytes().toString(),
+        );
+      }
+    } catch (_) {}
+  }
+
   Future<Player> _initPlayer() async {
     assert(_videoPlayerController == null);
+    if (PlatformUtils.isDesktop) {
+      await GpuDeviceManager.instance.probeAdapters();
+    }
+    final effectiveGpu = GpuDeviceManager.instance.getEffectiveGpuAdapter();
     final opt = {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
@@ -892,8 +938,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
               .toString(),
       'volume-max': kMaxVolume.toString(),
       'audio-pitch-correction': 'yes',
-      'demuxer-donate-buffer': 'no',
-      'demuxer-hysteresis-secs': '0',
+      'framedrop': 'vo',
+      'hr-seek-framedrop': 'yes',
+      'mc': '1.0',
+      'demuxer-donate-buffer': 'yes',
+      'target-colorspace-hint': (enableHDR && _canHDR == true) ? 'yes' : 'no',
       if (PlatformUtils.isDesktop) ...{
         'scale': 'bilinear',
         'cscale': 'bilinear',
@@ -903,15 +952,23 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         'sigmoid-upscaling': 'no',
         'hdr-compute-peak': 'no',
         'allow-delayed-peak-detect': 'yes',
-      },
-      if (Platform.isWindows) ...{
-        if (GpuDeviceManager.instance.getEffectiveD3D11Adapter() case final adapter? when adapter.isNotEmpty)
-          'd3d11-adapter': adapter,
-        'd3d11-exclusive-fs': 'no',
         if (Pref.adaptiveGpuVram) ...{
-          'demuxer-max-bytes': GpuDeviceManager.instance.getAdaptiveDemuxerBytes().toString(),
+          'demuxer-max-bytes':
+              GpuDeviceManager.instance.getAdaptiveDemuxerBytes().toString(),
           'demuxer-max-back-bytes': '33554432', // 32MB
         },
+      },
+      if (Platform.isWindows) ...{
+        if (effectiveGpu != null && effectiveGpu.isNotEmpty) ...{
+          'd3d11-adapter': effectiveGpu,
+          'vulkan-device': effectiveGpu,
+        },
+        'd3d11-flip': Pref.d3d11FlipModel ? 'yes' : 'no',
+        'd3d11-exclusive-fs': 'no',
+      },
+      if (Platform.isLinux) ...{
+        if (effectiveGpu != null && effectiveGpu.isNotEmpty)
+          'vulkan-device': effectiveGpu,
       },
     };
     final autosync = Pref.autosync;
@@ -966,6 +1023,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     var player = _videoPlayerController;
 
+    if (_needReinitPlayer && player != null) {
+      _needReinitPlayer = false;
+      _removeListeners();
+      _videoPlayerController = null;
+      _videoController = null;
+      await player.dispose();
+      player = null;
+    }
+
     if (player == null) {
       player = await _initPlayer();
       if (_playerCount == 0) {
@@ -976,10 +1042,16 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         return;
       }
       _videoPlayerController = player;
-      if (isAnim && superResolutionType.value != .disable) {
-        await setShader();
-      }
     }
+
+    try {
+      player.setProperty(
+        'target-colorspace-hint',
+        (enableHDR && _canHDR == true) ? 'yes' : 'no',
+      );
+    } catch (_) {}
+
+    await setShader(null, player);
 
     final Map<String, String> extras = {
       if (dataSource is FileSource)
@@ -1050,29 +1122,6 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       return ctr.open(media, play: true);
     }
     return null;
-  }
-
-  /// Apply GPU adapter change at runtime on Windows
-  Future<bool> applyGpuAdapterChange() async {
-    if (!Platform.isWindows) return false;
-    if (_videoPlayerController == null || _playerCount == 0) return false;
-    final currentPos = _videoPlayerController!.state.position;
-    final isPlaying = _videoPlayerController!.state.playing;
-    final curSource = dataSource;
-    try {
-      _removeListeners();
-      await _videoPlayerController?.dispose();
-      _videoPlayerController = null;
-      _videoController = null;
-      await _createVideoController(curSource, currentPos, null);
-      if (isPlaying) {
-        await play();
-      }
-      return true;
-    } catch (e) {
-      if (kDebugMode) debugPrint('applyGpuAdapterChange error: $e');
-      return false;
-    }
   }
 
   // 开始播放
@@ -1336,10 +1385,24 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       lastPlaybackSpeed = playbackSpeed;
     }
 
-    if (speed == _videoPlayerController?.state.rate) return;
+    final player = _videoPlayerController;
+    final prevSpeed = _playbackSpeed.value;
+    if (!isLive) {
+      _playbackSpeed.value = speed;
+    }
 
-    await _videoPlayerController?.setRate(speed);
-    if (!isLive) _playbackSpeed.value = speed;
+    if (player != null) {
+      if (speed != prevSpeed || speed != player.state.rate) {
+        await player.setRate(speed);
+        if (!isLive && prevSpeed != speed) {
+          try {
+            player.setProperty('mc', '1.0');
+            player.setProperty('framedrop', 'vo');
+          } catch (_) {}
+        }
+      }
+    }
+
     _updatePlaybackState();
     if (danmakuController != null) {
       try {

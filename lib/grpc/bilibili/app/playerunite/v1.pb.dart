@@ -10,10 +10,9 @@
 
 import 'dart:core' as $core;
 
+import 'package:PiliPlus/grpc/bilibili/playershared.pb.dart' as $shared;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
-
-import 'package:PiliPlus/grpc/bilibili/playershared.pb.dart' as $shared;
 
 class PlayViewUniteReq extends $pb.GeneratedMessage {
   factory PlayViewUniteReq({
@@ -38,29 +37,36 @@ class PlayViewUniteReq extends $pb.GeneratedMessage {
 
   PlayViewUniteReq._();
 
-  factory PlayViewUniteReq.fromBuffer($core.List<$core.int> data,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromBuffer(data, registry);
-  factory PlayViewUniteReq.fromJson($core.String json,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromJson(json, registry);
+  factory PlayViewUniteReq.fromBuffer(
+    $core.List<$core.int> data, [
+    $pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY,
+  ]) => create()..mergeFromBuffer(data, registry);
+  factory PlayViewUniteReq.fromJson(
+    $core.String json, [
+    $pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY,
+  ]) => create()..mergeFromJson(json, registry);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      'PlayViewUniteReq',
-      package: const $pb.PackageName('bilibili.app.playerunite.v1'),
-      createEmptyInstance: create)
-    ..aOM<$shared.VideoVod>(1, 'vod', subBuilder: $shared.VideoVod.create)
-    ..aOS(2, 'spmid')
-    ..aOS(3, 'fromSpmid')
-    ..aE<$shared.PlayCtrl>(4, 'playCtrl', enumValues: $shared.PlayCtrl.values)
-    ..aOS(5, 'fromScene')
-    ..aOS(6, 'adExtra')
-    ..m<$core.String, $core.String>(7, 'extraContent',
-        entryClassName: 'PlayViewUniteReq.ExtraContentEntry',
-        keyFieldType: $pb.PbFieldType.OS,
-        valueFieldType: $pb.PbFieldType.OS,
-        packageName: const $pb.PackageName('bilibili.app.playerunite.v1'))
-    ..hasRequiredFields = false;
+  static final $pb.BuilderInfo _i =
+      $pb.BuilderInfo(
+          'PlayViewUniteReq',
+          package: const $pb.PackageName('bilibili.app.playerunite.v1'),
+          createEmptyInstance: create,
+        )
+        ..aOM<$shared.VideoVod>(1, 'vod', subBuilder: $shared.VideoVod.create)
+        ..aOS(2, 'spmid')
+        ..aOS(3, 'fromSpmid')
+        ..aE<$shared.PlayCtrl>(4, 'playCtrl', enumValues: $shared.PlayCtrl.values)
+        ..aOS(5, 'fromScene')
+        ..aOS(6, 'adExtra')
+        ..m<$core.String, $core.String>(
+          7,
+          'extraContent',
+          entryClassName: 'PlayViewUniteReq.ExtraContentEntry',
+          keyFieldType: $pb.PbFieldType.OS,
+          valueFieldType: $pb.PbFieldType.OS,
+          packageName: const $pb.PackageName('bilibili.app.playerunite.v1'),
+        )
+        ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
   PlayViewUniteReq clone() => deepCopy();
@@ -77,8 +83,8 @@ class PlayViewUniteReq extends $pb.GeneratedMessage {
   @$core.override
   PlayViewUniteReq createEmptyInstance() => create();
   @$core.pragma('dart2js:noInline')
-  static PlayViewUniteReq getDefault() =>
-      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<PlayViewUniteReq>(create);
+  static PlayViewUniteReq getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<PlayViewUniteReq>(create);
   static PlayViewUniteReq? _defaultInstance;
 
   @$pb.TagNumber(1)
@@ -145,29 +151,40 @@ class PlayViewUniteReply extends $pb.GeneratedMessage {
   factory PlayViewUniteReply({
     $shared.VodInfo? vodInfo,
     $shared.QnTrialInfo? qnTrialInfo,
+    $shared.History? history,
   }) {
     final result = create();
     if (vodInfo != null) result.vodInfo = vodInfo;
     if (qnTrialInfo != null) result.qnTrialInfo = qnTrialInfo;
+    if (history != null) result.history = history;
     return result;
   }
 
   PlayViewUniteReply._();
 
-  factory PlayViewUniteReply.fromBuffer($core.List<$core.int> data,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromBuffer(data, registry);
-  factory PlayViewUniteReply.fromJson($core.String json,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromJson(json, registry);
+  factory PlayViewUniteReply.fromBuffer(
+    $core.List<$core.int> data, [
+    $pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY,
+  ]) => create()..mergeFromBuffer(data, registry);
+  factory PlayViewUniteReply.fromJson(
+    $core.String json, [
+    $pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY,
+  ]) => create()..mergeFromJson(json, registry);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      'PlayViewUniteReply',
-      package: const $pb.PackageName('bilibili.app.playerunite.v1'),
-      createEmptyInstance: create)
-    ..aOM<$shared.VodInfo>(1, 'vodInfo', subBuilder: $shared.VodInfo.create)
-    ..aOM<$shared.QnTrialInfo>(3, 'qnTrialInfo', subBuilder: $shared.QnTrialInfo.create)
-    ..hasRequiredFields = false;
+  static final $pb.BuilderInfo _i =
+      $pb.BuilderInfo(
+          'PlayViewUniteReply',
+          package: const $pb.PackageName('bilibili.app.playerunite.v1'),
+          createEmptyInstance: create,
+        )
+        ..aOM<$shared.VodInfo>(1, 'vodInfo', subBuilder: $shared.VodInfo.create)
+        ..aOM<$shared.QnTrialInfo>(
+          3,
+          'qnTrialInfo',
+          subBuilder: $shared.QnTrialInfo.create,
+        )
+        ..aOM<$shared.History>(5, 'history', subBuilder: $shared.History.create)
+        ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
   PlayViewUniteReply clone() => deepCopy();
@@ -184,8 +201,8 @@ class PlayViewUniteReply extends $pb.GeneratedMessage {
   @$core.override
   PlayViewUniteReply createEmptyInstance() => create();
   @$core.pragma('dart2js:noInline')
-  static PlayViewUniteReply getDefault() =>
-      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<PlayViewUniteReply>(create);
+  static PlayViewUniteReply getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<PlayViewUniteReply>(create);
   static PlayViewUniteReply? _defaultInstance;
 
   @$pb.TagNumber(1)
@@ -209,4 +226,15 @@ class PlayViewUniteReply extends $pb.GeneratedMessage {
   void clearQnTrialInfo() => $_clearField(3);
   @$pb.TagNumber(3)
   $shared.QnTrialInfo ensureQnTrialInfo() => $_ensure(1);
+
+  @$pb.TagNumber(5)
+  $shared.History get history => $_getN(2);
+  @$pb.TagNumber(5)
+  set history($shared.History value) => $_setField(5, value);
+  @$pb.TagNumber(5)
+  $core.bool hasHistory() => $_has(2);
+  @$pb.TagNumber(5)
+  void clearHistory() => $_clearField(5);
+  @$pb.TagNumber(5)
+  $shared.History ensureHistory() => $_ensure(2);
 }

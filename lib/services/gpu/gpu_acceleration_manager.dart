@@ -17,6 +17,11 @@ class GpuAccelerationManager {
   GpuDeviceInfo? get primaryGpu => NativeGpuCompute.primaryGpu;
 
   String get gpuSummary {
+    final active = GpuDeviceManager.instance.getActiveAdapterInfo();
+    if (active != null && active.name.isNotEmpty) {
+      final cu = active.computeUnits != null ? '${active.computeUnits} CU, ' : '';
+      return '${active.vendorName} ${active.name} ($cu${active.vramFormatted})';
+    }
     final gpu = primaryGpu;
     if (gpu != null) {
       return '${gpu.vendor} ${gpu.name} (${gpu.maxComputeUnits} CU, ${gpu.globalMemSizeInMB.toStringAsFixed(0)}MB VRAM)';

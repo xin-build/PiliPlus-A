@@ -50,7 +50,12 @@ abstract final class PlayerUniteGrpc {
       if (!response.hasVodInfo()) {
         return const Error('playviewunite: vod_info is empty');
       }
-      return Success(PlayUrlModel.fromVodInfo(response.vodInfo));
+      return Success(
+        PlayUrlModel.fromVodInfo(
+          response.vodInfo,
+          history: response.hasHistory() ? response.history : null,
+        ),
+      );
     } else if (res case Error(:final errMsg, :final code)) {
       return Error(errMsg, code: code);
     } else {

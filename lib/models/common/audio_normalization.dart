@@ -62,7 +62,7 @@ mixin AudioNormalizationMixin {
     _audioNormalization,
   );
 
-  static const _kNormalizationKey = 'lavfi-complex';
+  static const _kNormalizationKey = 'af';
 
   Map<String, String>? audioFilterExtras(
     Volume? volume, {
@@ -71,7 +71,7 @@ mixin AudioNormalizationMixin {
     if (!enableAudioNormalization) return map;
     var audioNormalization = AudioNormalization.parse(volume, _param);
     if (audioNormalization.isEmpty) return map;
-    audioNormalization = '"[aid1] $audioNormalization [ao]"';
+    audioNormalization = 'lavfi=[$audioNormalization]';
     if (map != null) {
       map[_kNormalizationKey] = audioNormalization;
       return map;

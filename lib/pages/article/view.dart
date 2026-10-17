@@ -200,33 +200,37 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage> {
           } else if (controller.articleData?.content != null) {
             if (controller.articleData?.type == 3) {
               // json
-              return ArticleOpus(
+              content = ArticleOpus(
                 ops: controller.articleData?.ops,
                 maxWidth: maxWidth,
               );
-            }
-            // if (kDebugMode) debugPrint('html page');
-            final res = parser.parse(controller.articleData!.content!);
-            if (res.body!.children.isEmpty) {
-              content = SliverToBoxAdapter(
-                child: htmlRender(
-                  context: context,
-                  html: controller.articleData!.content!,
-                  maxWidth: maxWidth,
-                ),
-              );
             } else {
-              content = SliverList.separated(
-                itemCount: res.body!.children.length,
-                itemBuilder: (context, index) {
-                  return htmlRender(
+              // if (kDebugMode) debugPrint('html page');
+              final htmlImgUrls = controller.images().map((e) => e.url).toList();
+              final res = parser.parse(controller.articleData!.content!);
+              if (res.body!.children.isEmpty) {
+                content = SliverToBoxAdapter(
+                  child: htmlRender(
                     context: context,
-                    element: res.body!.children[index],
+                    html: controller.articleData!.content!,
+                    imgList: htmlImgUrls,
                     maxWidth: maxWidth,
-                  );
-                },
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-              );
+                  ),
+                );
+              } else {
+                content = SliverList.separated(
+                  itemCount: res.body!.children.length,
+                  itemBuilder: (context, index) {
+                    return htmlRender(
+                      context: context,
+                      element: res.body!.children[index],
+                      imgList: htmlImgUrls,
+                      maxWidth: maxWidth,
+                    );
+                  },
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                );
+              }
             }
           } else {
             content = const SliverToBoxAdapter(child: Text('NULL'));

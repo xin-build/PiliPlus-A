@@ -270,17 +270,17 @@ class OpusContent extends StatelessWidget {
                 );
                 if (!(pic.isLongPic ?? false)) {
                   child = fromHero(
-                    tag: '${pic.url!}$hashCode',
+                    tag: pic.url!,
                     child: child,
                   );
                 }
                 final images = this.images();
+                final initPage = images.indexWhere((e) => e.url == pic.url);
                 return GestureDetector(
                   onTap: () => PageUtils.imageView(
-                    imgList: images,
-                    initialPage: images.indexWhere((e) => e.url == pic.url),
+                    imgList: images.isNotEmpty ? images : [SourceModel(url: pic.url!)],
+                    initialPage: initPage >= 0 ? initPage : 0,
                     quality: 60,
-                    tag: hashCode.toString(),
                   ),
                   child: child,
                 );

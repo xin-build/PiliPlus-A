@@ -898,7 +898,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         isFullScreen || plPlayerController.isDesktopPip || maxWidth >= 500;
     final List<BottomControlType> userSpecifyItemRight = [
       if (isNotFileSource && plPlayerController.showDmChart) .dmChart,
-      if (plPlayerController.isAnim) .superResolution,
+      if (flag || plPlayerController.isAnim) .superResolution,
       if (isNotFileSource && plPlayerController.showViewPoints) .viewPoints,
       if (isNotFileSource && anySeason) .episode,
       if (flag) .fit,
@@ -910,6 +910,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     ];
     final customBottomBarSort = Pref.playerBottomBarSort;
     if (customBottomBarSort != null && customBottomBarSort.isNotEmpty) {
+      userSpecifyItemLeft.retainWhere((e) => customBottomBarSort.contains(e.index));
+      userSpecifyItemLeft.sort(
+        (a, b) => customBottomBarSort.indexOf(a.index).compareTo(customBottomBarSort.indexOf(b.index)),
+      );
       userSpecifyItemRight.retainWhere((e) => customBottomBarSort.contains(e.index));
       userSpecifyItemRight.sort(
         (a, b) => customBottomBarSort.indexOf(a.index).compareTo(customBottomBarSort.indexOf(b.index)),

@@ -1,7 +1,7 @@
 import 'dart:math' show max, min;
 
 import 'package:PiliPlus/grpc/bilibili/app/playurl/v1.pb.dart' show PlayViewReply;
-import 'package:PiliPlus/grpc/bilibili/playershared.pb.dart' as $shared show VodInfo;
+import 'package:PiliPlus/grpc/bilibili/playershared.pb.dart' as $shared show History, VodInfo;
 import 'package:PiliPlus/models/common/video/audio_quality.dart';
 import 'package:PiliPlus/models/common/video/video_quality.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
@@ -280,9 +280,21 @@ class PlayUrlModel {
       video: videoItems.isEmpty ? null : videoItems,
       audio: audioItems.isEmpty ? null : audioItems,
     );
+    if (vi.hasVolume()) {
+      final v = vi.volume;
+      volume = Volume(
+        measuredI: v.measuredI,
+        measuredLra: v.measuredLra,
+        measuredTp: v.measuredTp,
+        measuredThreshold: v.measuredThreshold,
+        targetOffset: v.targetOffset,
+        targetI: v.targetI,
+        targetTp: v.targetTp,
+      );
+    }
   }
 
-  PlayUrlModel.fromVodInfo($shared.VodInfo vi) {
+  PlayUrlModel.fromVodInfo($shared.VodInfo vi, {$shared.History? history}) {
     quality = vi.quality;
     format = vi.format;
     timeLength = vi.timelength.toInt();
@@ -417,6 +429,27 @@ class PlayUrlModel {
       video: videoItems.isEmpty ? null : videoItems,
       audio: audioItems.isEmpty ? null : audioItems,
     );
+    if (vi.hasVolume()) {
+      final v = vi.volume;
+      volume = Volume(
+        measuredI: v.measuredI,
+        measuredLra: v.measuredLra,
+        measuredTp: v.measuredTp,
+        measuredThreshold: v.measuredThreshold,
+        targetOffset: v.targetOffset,
+        targetI: v.targetI,
+        targetTp: v.targetTp,
+      );
+    }
+    if (history != null && history.hasCurrentVideo()) {
+      final cv = history.currentVideo;
+      if (cv.progress > 0) {
+        lastPlayTime = cv.progress.toInt() * 1000;
+      }
+      if (cv.lastPlayCid > 0) {
+        lastPlayCid = cv.lastPlayCid.toInt();
+      }
+    }
     if (vi.hasAiAudio() && vi.aiAudio.aiAudioItems.isNotEmpty) {
       language = Language(
         support: vi.aiAudio.supportAiAudio,
@@ -424,12 +457,27 @@ class PlayUrlModel {
           final t = item.title.isNotEmpty
               ? item.title
               : (item.buttonTitle.isNotEmpty ? item.buttonTitle : item.subtitleLang);
+          final aiAudioList = item.audioInfo
+              .where((a) => a.baseUrl.isNotEmpty)
+              .map(
+                (a) => AudioItem(
+                  id: a.id,
+                  baseUrl: a.baseUrl,
+                  backupUrl: a.backupUrl.toList(),
+                  bandWidth: a.bandwidth,
+                  codecid: a.codecid,
+                  codecs: 'mp4a.40.2',
+                  quality: AudioQuality.fromCode(a.id).desc,
+                ),
+              )
+              .toList();
           return LanguageItem(
             title: t.contains('AI') ? t : '$t（AI）',
-            lang: item.subtitleLang,
+            lang: item.subtitleLang.isNotEmpty ? item.subtitleLang : item.title,
             subtitleLang: item.subtitleLang,
             buttonTitle: item.buttonTitle,
             isAi: true,
+            audioItems: aiAudioList.isEmpty ? null : aiAudioList,
           );
         }).toList(),
       );
@@ -483,6 +531,7 @@ class LanguageItem {
     this.subtitleLang,
     this.buttonTitle,
     this.isAi = false,
+    this.audioItems,
   });
 
   String? lang;
@@ -490,6 +539,7 @@ class LanguageItem {
   String? subtitleLang;
   String? buttonTitle;
   bool isAi = false;
+  List<AudioItem>? audioItems;
 
   LanguageItem.fromJson(Map<String, dynamic> json) {
     lang = json['lang'];

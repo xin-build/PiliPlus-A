@@ -248,41 +248,58 @@ abstract final class VideoHttp {
       return const Error('无法获取有效的视频 CID');
     }
 
-    if (Pref.trialVipQuality && (language == null || language.isEmpty)) {
-      if (aid != null) {
-        try {
-          final uniteRes = await PlayerUniteGrpc.playViewUnite(
+    PlayUrlModel? grpcTrialData;
+    if (Pref.trialVipQuality && aid != null) {
+      try {
+        final uniteRes = await PlayerUniteGrpc.playViewUnite(
+          aid: aid,
+          cid: effectiveCid,
+          qn: qn,
+          isNeedTrial: true,
+          fromScene: videoType == VideoType.pgc ? 'pgc' : 'ugc',
+          extraContent: {
+            if (epid != null) 'ep_id': '$epid',
+            if (seasonId != null) 'season_id': '$seasonId',
+          },
+        );
+        if (uniteRes case Success(:final response)) {
+          if (response.dash?.video?.isNotEmpty == true ||
+              response.durl?.isNotEmpty == true) {
+            if (language != null && language.isNotEmpty) {
+              final matchedLang = response.language?.items
+                  ?.where((e) => e.lang == language || e.subtitleLang == language)
+                  .firstOrNull;
+              if (matchedLang?.audioItems?.isNotEmpty == true) {
+                response.curLanguage = language;
+                response.dash?.audio = matchedLang!.audioItems;
+                grpcTrialData = response;
+              }
+            } else {
+              grpcTrialData = response;
+            }
+          }
+        }
+        if (grpcTrialData == null &&
+            videoType == VideoType.ugc &&
+            (language == null || language.isEmpty)) {
+          final grpcRes = await PlayUrlGrpc.playView(
             aid: aid,
             cid: effectiveCid,
             qn: qn,
-            isNeedTrial: true,
-            fromScene: videoType == VideoType.pgc ? 'pgc' : 'ugc',
-            extraContent: {
-              if (epid != null) 'ep_id': '$epid',
-              if (seasonId != null) 'season_id': '$seasonId',
-            },
+            fourk: true,
           );
-          if (uniteRes case Success(:final response)) {
+          if (grpcRes case Success(:final response)) {
             if (response.dash?.video?.isNotEmpty == true ||
                 response.durl?.isNotEmpty == true) {
-              return Success(response);
+              grpcTrialData = response;
             }
           }
-          if (videoType == VideoType.ugc) {
-            final grpcRes = await PlayUrlGrpc.playView(
-              aid: aid,
-              cid: effectiveCid,
-              qn: qn,
-              fourk: true,
-            );
-            if (grpcRes case Success(:final response)) {
-              if (response.dash?.video?.isNotEmpty == true ||
-                  response.durl?.isNotEmpty == true) {
-                return Success(response);
-              }
-            }
-          }
-        } catch (_) {}
+        }
+      } catch (_) {}
+
+      // For pure UGC videos, return gRPC result directly if available
+      if (grpcTrialData != null && videoType == VideoType.ugc && epid == null) {
+        return Success(grpcTrialData);
       }
     }
 
@@ -337,6 +354,18 @@ abstract final class VideoHttp {
               ..lastPlayTime =
                   result['play_view_business_info']?['user_status']?['watch_progress']?['current_watch_progress'];
         }
+        if (grpcTrialData != null) {
+          grpcTrialData.clipInfoList ??= data.clipInfoList;
+          if (grpcTrialData.lastPlayTime == 0 && data.lastPlayTime > 0) {
+            grpcTrialData.lastPlayTime = data.lastPlayTime;
+          }
+          grpcTrialData.lastPlayCid ??= data.lastPlayCid;
+          grpcTrialData.volume ??= data.volume;
+          grpcTrialData.language ??= data.language;
+          grpcTrialData.dash?.video?.merge(data.dash?.video);
+          grpcTrialData.dash?.audio?.merge(data.dash?.audio);
+          return Success(grpcTrialData);
+        }
         return Success(data);
       } else if (epid != null && videoType == .ugc) {
         return await videoUrl(
@@ -350,8 +379,14 @@ abstract final class VideoHttp {
           videoType: .pgc,
         );
       }
+      if (grpcTrialData != null) {
+        return Success(grpcTrialData);
+      }
       return Error(_parseVideoErr(res.data['code'], res.data['message']));
     } catch (e, s) {
+      if (grpcTrialData != null) {
+        return Success(grpcTrialData);
+      }
       return Error('$e\n\n$s');
     }
   }

@@ -69,6 +69,28 @@ class ArticleController extends CommonDynController {
         }
       }
     }
+    if (articleData?.content case final htmlContent? when htmlContent.isNotEmpty) {
+      final imgReg = RegExp(
+        r'<img[^>]+(?:data-src|src)=["'']([^"'']+)["'']',
+        caseSensitive: false,
+      );
+      for (final m in imgReg.allMatches(htmlContent)) {
+        var u = m.group(1) ?? '';
+        if (u.isEmpty || u.contains('/emote/') || u.contains('/mall/')) continue;
+        if (u.startsWith('//')) u = 'https:$u';
+        if (u.contains('@')) u = u.split('@').first;
+        if (list.every((e) => e.url != u)) {
+          list.add(SourceModel(url: u));
+        }
+      }
+    }
+    if (list.isEmpty && articleData?.originImageUrls != null) {
+      for (final u in articleData!.originImageUrls!) {
+        if (u.isNotEmpty) {
+          list.add(SourceModel(url: u));
+        }
+      }
+    }
     return _images = list;
   }
 

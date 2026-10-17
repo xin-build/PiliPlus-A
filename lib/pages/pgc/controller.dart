@@ -71,28 +71,35 @@ class PgcController
       LoadingState<List<TimelineResult>?>.loading().obs;
 
   Future<void> queryPgcTimeline() async {
-    if (tabType == HomeTabType.hk_bangumi && !HkApi.isConfigured) {
+    final isHk = tabType == HomeTabType.hk_bangumi;
+    if (isHk && !HkApi.isConfigured) {
       timelineState.value = const Error('请在 设置-其他设置-港澳台代理 中设置代理服务器');
       return;
     }
-    final String? hkBaseUrl =
-        tabType == HomeTabType.hk_bangumi ? HkApi.baseUrl : null;
-    final res = await Future.wait([
-      PgcHttp.pgcTimeline(
+    if (isHk) {
+      timelineState.value = await PgcHttp.pgcTimeline(
         types: 1,
         before: 6,
         after: 6,
-        baseUrl: hkBaseUrl,
-      ),
+        baseUrl: HkApi.baseUrl,
+      );
+      return;
+    }
+    final res = await Future.wait([
+      PgcHttp.pgcTimeline(types: 1, before: 6, after: 6),
       PgcHttp.pgcTimeline(types: 4, before: 6, after: 6),
     ]);
     final list1 = res.first.dataOrNull;
     final list2 = res[1].dataOrNull;
+    if (list1 == null && list2 == null) {
+      timelineState.value = res.first is Error ? res.first : res[1];
+      return;
+    }
     if (list1 != null &&
         list2 != null &&
         list1.isNotEmpty &&
         list2.isNotEmpty) {
-      for (var i = 0; i < list1.length; i++) {
+      for (var i = 0; i < list1.length && i < list2.length; i++) {
         list1[i].addAll(list2[i]);
       }
     }

@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
+
 import 'package:PiliPlus/services/gpu/native_gpu_compute.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/foundation.dart';
 
 enum GpuType {
   dedicated,
@@ -42,6 +43,28 @@ class GpuAdapterInfo {
     this.computeUnits,
   });
 
+  GpuAdapterInfo copyWith({
+    String? id,
+    String? name,
+    GpuVendor? vendor,
+    GpuType? type,
+    int? vramBytes,
+    String? driverVersion,
+    String? pnpDeviceId,
+    int? computeUnits,
+  }) {
+    return GpuAdapterInfo(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      vendor: vendor ?? this.vendor,
+      type: type ?? this.type,
+      vramBytes: vramBytes ?? this.vramBytes,
+      driverVersion: driverVersion ?? this.driverVersion,
+      pnpDeviceId: pnpDeviceId ?? this.pnpDeviceId,
+      computeUnits: computeUnits ?? this.computeUnits,
+    );
+  }
+
   bool get isDedicated => type == GpuType.dedicated;
   bool get isIntegrated => type == GpuType.integrated;
   bool get isVirtual => type == GpuType.virtual;
@@ -50,13 +73,6 @@ class GpuAdapterInfo {
   double get vramGB => vramBytes / (1024 * 1024 * 1024);
 
   String get vramFormatted {
-    if (isIntegrated) {
-      if (vramBytes <= 0) return '动态共享系统内存';
-      if (vramMB >= 1024) {
-        return '动态共享内存: ${vramGB.toStringAsFixed(1)} GB (${vramMB.toStringAsFixed(0)} MB)';
-      }
-      return '动态共享内存: ${vramMB.toStringAsFixed(0)} MB';
-    }
     if (vramBytes <= 0) return '动态共享分配';
     if (vramMB >= 1024) {
       return '${vramGB.toStringAsFixed(1)} GB (${vramMB.toStringAsFixed(0)} MB)';
@@ -138,56 +154,101 @@ class GpuDeviceManager {
 
   List<GpuAdapterInfo> _cachedAdapters = [];
   bool _initialized = false;
-  bool _isProbing = false;
+  Future<List<GpuAdapterInfo>>? _probingFuture;
   GpuVerificationResult? _lastVerification;
 
   List<GpuAdapterInfo> get adapters => List.unmodifiable(_cachedAdapters);
   GpuVerificationResult? get lastVerification => _lastVerification;
 
-  /// Get the effective GPU adapter to pass to MPV's `d3d11-adapter` on Windows
-  String? getEffectiveD3D11Adapter() {
-    if (!Platform.isWindows) return null;
-    final mode = Pref.renderGpuMode;
-    ensureInitialized();
+  /// Returns the preferred adapter when in `auto` mode (prioritizes non-virtual dGPU, then iGPU).
+  GpuAdapterInfo? getPreferredAdapter() {
+    if (_cachedAdapters.isEmpty) return null;
+    return _cachedAdapters
+            .where((a) => a.isDedicated && !a.isVirtual)
+            .firstOrNull ??
+        _cachedAdapters.where((a) => !a.isVirtual).firstOrNull ??
+        _cachedAdapters.firstOrNull;
+  }
 
-    if (mode == 'auto') {
-      return null;
-    }
+  /// Resolves the active GPU adapter info based on current user settings.
+  GpuAdapterInfo? getActiveAdapterInfo() {
+    ensureInitialized();
+    final mode = Pref.renderGpuMode;
 
     if (mode == 'high_performance') {
-      final dgpu = _cachedAdapters.firstWhere(
-        (a) => a.isDedicated && !a.isVirtual,
-        orElse: () => _cachedAdapters.firstWhere(
-          (a) => !a.isVirtual,
-          orElse: _dummyFallback,
-        ),
-      );
-      if (dgpu.name.isNotEmpty) return dgpu.name;
-      return 'NVIDIA';
+      return _cachedAdapters
+              .where((a) => a.isDedicated && !a.isVirtual)
+              .firstOrNull ??
+          _cachedAdapters.where((a) => !a.isVirtual).firstOrNull ??
+          _cachedAdapters.firstOrNull;
     }
 
     if (mode == 'power_saving') {
-      final igpu = _cachedAdapters.firstWhere(
-        (a) => a.isIntegrated && !a.isVirtual,
-        orElse: () => _cachedAdapters.firstWhere(
-          (a) => !a.isVirtual,
-          orElse: _dummyFallback,
-        ),
-      );
-      if (igpu.name.isNotEmpty) return igpu.name;
-      return 'Intel';
+      return _cachedAdapters
+              .where((a) => a.isIntegrated && !a.isVirtual)
+              .firstOrNull ??
+          _cachedAdapters.where((a) => !a.isVirtual).firstOrNull ??
+          _cachedAdapters.firstOrNull;
     }
 
     if (mode == 'custom') {
       final target = Pref.renderGpuName.trim();
       if (target.isNotEmpty) {
-        final match = _cachedAdapters.where((a) => a.name == target).firstOrNull;
-        if (match != null) return match.name;
-        return target;
+        final exact = _cachedAdapters
+            .where((a) => a.name.toLowerCase() == target.toLowerCase())
+            .firstOrNull;
+        if (exact != null) return exact;
+        final partial = _cachedAdapters
+            .where(
+              (a) =>
+                  a.name.toLowerCase().contains(target.toLowerCase()) ||
+                  target.toLowerCase().contains(a.name.toLowerCase()),
+            )
+            .firstOrNull;
+        if (partial != null) return partial;
+        return GpuAdapterInfo(
+          id: 'custom_gpu',
+          name: target,
+          vendor: _detectVendor(target, ''),
+          type: GpuType.dedicated,
+          vramBytes: 0,
+          driverVersion: '',
+          pnpDeviceId: '',
+        );
       }
     }
 
+    return getPreferredAdapter();
+  }
+
+  /// Get the effective GPU adapter name to pass to MPV (`d3d11-adapter` / `vulkan-device`).
+  String? getEffectiveGpuAdapter() {
+    if (!PlatformUtils.isDesktop) return null;
+    ensureInitialized();
+    final mode = Pref.renderGpuMode;
+
+    if (mode == 'auto') {
+      final physical = _cachedAdapters.where((a) => !a.isVirtual).toList();
+      if (physical.length > 1) {
+        final preferred = getPreferredAdapter();
+        if (preferred != null && preferred.name.isNotEmpty) {
+          return preferred.name;
+        }
+      }
+      return null;
+    }
+
+    final active = getActiveAdapterInfo();
+    if (active != null && active.name.isNotEmpty) {
+      return active.name;
+    }
     return null;
+  }
+
+  /// Get the effective GPU adapter to pass to MPV's `d3d11-adapter` on Windows
+  String? getEffectiveD3D11Adapter() {
+    if (!Platform.isWindows) return null;
+    return getEffectiveGpuAdapter();
   }
 
   /// Sync Windows OS GPU Preference in Registry (HKCU\Software\Microsoft\DirectX\UserGpuPreferences)
@@ -204,12 +265,16 @@ class GpuDeviceManager {
         prefValue = 'GpuPreference=1;';
       } else if (mode == 'custom') {
         final target = Pref.renderGpuName.trim();
-        final match = _cachedAdapters.where((a) => a.name == target).firstOrNull;
+        final match =
+            _cachedAdapters.where((a) => a.name == target).firstOrNull;
         if (match != null) {
           prefValue = match.isDedicated ? 'GpuPreference=2;' : 'GpuPreference=1;';
         } else {
           final s = target.toLowerCase();
-          if (s.contains('nvidia') || s.contains('geforce') || s.contains('rtx') || s.contains('gtx')) {
+          if (s.contains('nvidia') ||
+              s.contains('geforce') ||
+              s.contains('rtx') ||
+              s.contains('gtx')) {
             prefValue = 'GpuPreference=2;';
           } else {
             prefValue = 'GpuPreference=1;';
@@ -243,33 +308,16 @@ class GpuDeviceManager {
     }
   }
 
-  GpuAdapterInfo _dummyFallback() => const GpuAdapterInfo(
-        id: 'default',
-        name: '',
-        vendor: GpuVendor.other,
-        type: GpuType.unknown,
-        vramBytes: 0,
-        driverVersion: '',
-        pnpDeviceId: '',
-      );
-
   /// Calculate adaptive demuxer buffer limit based on selected GPU VRAM
   int getAdaptiveDemuxerBytes() {
-    if (!Platform.isWindows) return 134217728; // 128MB
-    final adapterName = getEffectiveD3D11Adapter();
-    GpuAdapterInfo? activeGpu;
-    if (adapterName != null) {
-      activeGpu = _cachedAdapters.where((a) => a.name == adapterName).firstOrNull;
-    } else {
-      activeGpu = _cachedAdapters.where((a) => a.isDedicated).firstOrNull ??
-          _cachedAdapters.firstOrNull;
-    }
+    if (!PlatformUtils.isDesktop) return 134217728; // 128MB
+    final activeGpu = getActiveAdapterInfo();
 
     if (activeGpu != null) {
-      if (activeGpu.isDedicated && activeGpu.vramMB >= 4096) {
+      if (activeGpu.isDedicated && activeGpu.vramMB >= 3800) {
         // High-end dedicated GPU (>=4GB VRAM): 256MB demuxer cache
         return 268435456;
-      } else if (activeGpu.isDedicated && activeGpu.vramMB >= 2048) {
+      } else if (activeGpu.isDedicated && activeGpu.vramMB >= 1900) {
         // Standard dedicated GPU (2GB-4GB VRAM): 160MB demuxer cache
         return 167772160;
       } else if (activeGpu.isIntegrated) {
@@ -286,11 +334,11 @@ class GpuDeviceManager {
     }
     ensureInitialized();
     final mode = Pref.renderGpuMode;
-    final active = getEffectiveD3D11Adapter();
+    final active = getActiveAdapterInfo()?.name;
     if (mode == 'auto') {
-      final best = _cachedAdapters.where((a) => a.isDedicated && !a.isVirtual).firstOrNull;
+      final best = getPreferredAdapter();
       if (best != null) {
-        return '自动调度（当前优先独显：${best.name}）';
+        return '自动调度（当前活跃显卡：${best.name}）';
       }
       return '自动调度（由操作系统驱动策略管理）';
     } else if (mode == 'high_performance') {
@@ -298,28 +346,32 @@ class GpuDeviceManager {
     } else if (mode == 'power_saving') {
       return '省电节能模式（优先集成显卡：${active ?? "自动选择"}）';
     } else if (mode == 'custom') {
-      return '锁定显卡：${Pref.renderGpuName.isNotEmpty ? Pref.renderGpuName : "未指定"}';
+      return '锁定显卡：${Pref.renderGpuName.isNotEmpty ? Pref.renderGpuName : (active ?? "未指定")}';
     }
     return '自动调度';
   }
 
   /// Ensure detection has been triggered
   void ensureInitialized() {
-    if (!_initialized) {
+    if (!_initialized && _probingFuture == null) {
       probeAdapters();
     }
   }
 
-  /// Synchronously or asynchronously probe system GPU adapters
-  Future<List<GpuAdapterInfo>> probeAdapters({bool force = false}) async {
+  /// Asynchronously probe system GPU adapters (concurrent calls share the in-flight Future)
+  Future<List<GpuAdapterInfo>> probeAdapters({bool force = false}) {
     if (_initialized && !force && _cachedAdapters.isNotEmpty) {
-      return _cachedAdapters;
+      return Future.value(_cachedAdapters);
     }
-    if (_isProbing) {
-      return _cachedAdapters;
+    if (_probingFuture != null && !force) {
+      return _probingFuture!;
     }
-    _isProbing = true;
+    final future = _doProbeAdapters();
+    _probingFuture = future;
+    return future;
+  }
 
+  Future<List<GpuAdapterInfo>> _doProbeAdapters() async {
     try {
       if (Platform.isWindows) {
         _cachedAdapters = await _probeWindowsGpus();
@@ -335,7 +387,7 @@ class GpuDeviceManager {
       if (kDebugMode) debugPrint('GpuDeviceManager.probeAdapters error: $e');
     } finally {
       _initialized = true;
-      _isProbing = false;
+      _probingFuture = null;
       _performVerification();
     }
 
@@ -359,10 +411,14 @@ class GpuDeviceManager {
         physical++;
         if (adapter.isDedicated) {
           dgpu++;
-          details.add('• 独立显卡: ${adapter.name} (${adapter.vramFormatted}, 驱动: ${adapter.driverVersion})');
+          details.add(
+            '• 独立显卡: ${adapter.name} (${adapter.vramFormatted}, 驱动: ${adapter.driverVersion})',
+          );
         } else if (adapter.isIntegrated) {
           igpu++;
-          details.add('• 集成显卡: ${adapter.name} (${adapter.vramFormatted}, 驱动: ${adapter.driverVersion})');
+          details.add(
+            '• 集成显卡: ${adapter.name} (${adapter.vramFormatted}, 驱动: ${adapter.driverVersion})',
+          );
         } else {
           details.add('• 显示设备: ${adapter.name} (${adapter.vramFormatted})');
         }
@@ -373,7 +429,7 @@ class GpuDeviceManager {
 
     final bool verified = physical > 0;
     final String status = verified
-        ? '已成功与本机物理显卡设备 100% 校验一致（发现 $physical 块物理 GPU：$dgpu 独显 / $igpu 核显）'
+        ? '已成功与本机物理显卡设备校验一致（发现 $physical 块物理 GPU：$dgpu 独显 / $igpu 核显）'
         : '未能检测到物理独立或集成显卡，回退至系统通用渲染器';
 
     _lastVerification = GpuVerificationResult(
@@ -391,14 +447,31 @@ class GpuDeviceManager {
     final List<GpuAdapterInfo> list = [];
 
     try {
+      const psScript = r'''
+$regVram = @{}
+Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*" -ErrorAction SilentlyContinue | ForEach-Object {
+  $desc = $_."DriverDesc"
+  $qw = $_."HardwareInformation.qwMemorySize"
+  if ($desc -and $qw) { $regVram[$desc] = [int64]$qw }
+}
+Get-CimInstance Win32_VideoController | ForEach-Object {
+  $cap = $_.Caption
+  $ram = [int64]($_.AdapterRAM)
+  if ($regVram.ContainsKey($cap) -and $regVram[$cap] -gt $ram) {
+    $ram = $regVram[$cap]
+  }
+  [PSCustomObject]@{
+    Caption = $cap
+    AdapterRAM = $ram
+    DriverVersion = $_.DriverVersion
+    PNPDeviceID = $_.PNPDeviceID
+  }
+} | ConvertTo-Json -Compress
+''';
       final res = await Process.run(
         'powershell',
-        [
-          '-NoProfile',
-          '-Command',
-          'Get-CimInstance Win32_VideoController | Select-Object Caption, AdapterRAM, DriverVersion, PNPDeviceID | ConvertTo-Json -Compress',
-        ],
-      ).timeout(const Duration(seconds: 10));
+        ['-NoProfile', '-Command', psScript],
+      ).timeout(const Duration(seconds: 4));
 
       if (res.exitCode == 0 && res.stdout != null) {
         final raw = (res.stdout as String).trim();
@@ -411,7 +484,10 @@ class GpuDeviceManager {
             final caption = (item['Caption']?.toString() ?? '').trim();
             if (caption.isEmpty) continue;
 
-            final ram = int.tryParse(item['AdapterRAM']?.toString() ?? '') ?? 0;
+            var ram = int.tryParse(item['AdapterRAM']?.toString() ?? '') ?? 0;
+            if (ram < 0) {
+              ram = ram & 0xFFFFFFFF;
+            }
             final driver = (item['DriverVersion']?.toString() ?? '').trim();
             final pnp = (item['PNPDeviceID']?.toString() ?? '').trim();
 
@@ -437,21 +513,48 @@ class GpuDeviceManager {
       if (kDebugMode) debugPrint('_probeWindowsGpus CIM error: $e');
     }
 
-    // Secondary fallback / enrich from OpenCL
-    if (list.isEmpty) {
-      try {
-        final openClDevs = NativeGpuCompute.detectedDevices;
-        int idx = 0;
-        for (final dev in openClDevs) {
+    // Enrich with OpenCL 64-bit VRAM & Compute Units
+    try {
+      final openClDevs = NativeGpuCompute.detectedDevices;
+      int idx = list.length;
+      for (final dev in openClDevs) {
+        final devNameLower = dev.name.toLowerCase();
+        final matchIdx = list.indexWhere(
+          (a) =>
+              a.name.toLowerCase() == devNameLower ||
+              a.name.toLowerCase().contains(devNameLower) ||
+              devNameLower.contains(a.name.toLowerCase()),
+        );
+        if (matchIdx >= 0) {
+          final existing = list[matchIdx];
+          final betterVram = dev.globalMemSizeInBytes > existing.vramBytes
+              ? dev.globalMemSizeInBytes
+              : existing.vramBytes;
+          list[matchIdx] = existing.copyWith(
+            vramBytes: betterVram,
+            computeUnits: dev.maxComputeUnits,
+            type: _detectGpuType(
+              existing.name,
+              existing.pnpDeviceId,
+              betterVram,
+              existing.vendor,
+            ),
+          );
+        } else if (list.isEmpty) {
           final vendor = _detectVendor(dev.name, dev.vendor);
-          final type = _detectGpuType(dev.name, '', dev.globalMemSizeInBytes, vendor);
+          final type = _detectGpuType(
+            dev.name,
+            '',
+            dev.globalMemSizeInBytes,
+            vendor,
+          );
           list.add(
             GpuAdapterInfo(
               id: 'opencl_gpu_$idx',
               name: dev.name,
               vendor: vendor,
               type: type,
-              vramBytes: type == GpuType.integrated ? 0 : dev.globalMemSizeInBytes,
+              vramBytes: dev.globalMemSizeInBytes,
               driverVersion: dev.driverVersion,
               pnpDeviceId: '',
               computeUnits: dev.maxComputeUnits,
@@ -459,8 +562,8 @@ class GpuDeviceManager {
           );
           idx++;
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
     return list;
   }
@@ -468,12 +571,17 @@ class GpuDeviceManager {
   Future<List<GpuAdapterInfo>> _probeLinuxGpus() async {
     final List<GpuAdapterInfo> list = [];
     try {
-      final res = await Process.run('lspci', ['-vnn', '-d', '::0300']).timeout(const Duration(seconds: 2));
+      final res = await Process.run(
+        'lspci',
+        ['-vnn'],
+      ).timeout(const Duration(seconds: 2));
       if (res.exitCode == 0) {
         final lines = (res.stdout as String).split('\n');
         int idx = 0;
         for (final line in lines) {
-          if (line.contains('VGA compatible controller') || line.contains('3D controller')) {
+          if (line.contains('VGA compatible controller') ||
+              line.contains('3D controller') ||
+              line.contains('Display controller')) {
             final name = line.split(':').last.trim();
             final vendor = _detectVendor(name, '');
             final type = _detectGpuType(name, '', 0, vendor);
@@ -494,35 +602,55 @@ class GpuDeviceManager {
       }
     } catch (_) {}
 
-    if (list.isEmpty) {
+    try {
       final openClDevs = NativeGpuCompute.detectedDevices;
-      int idx = 0;
+      int idx = list.length;
       for (final dev in openClDevs) {
-        final vendor = _detectVendor(dev.name, dev.vendor);
-        final type = _detectGpuType(dev.name, '', dev.globalMemSizeInBytes, vendor);
-        list.add(
-          GpuAdapterInfo(
-            id: 'opencl_gpu_$idx',
-            name: dev.name,
-            vendor: vendor,
-            type: type,
-            vramBytes: type == GpuType.integrated ? 0 : dev.globalMemSizeInBytes,
-            driverVersion: dev.driverVersion,
-            pnpDeviceId: '',
-            computeUnits: dev.maxComputeUnits,
-          ),
+        final devNameLower = dev.name.toLowerCase();
+        final matchIdx = list.indexWhere(
+          (a) =>
+              a.name.toLowerCase().contains(devNameLower) ||
+              devNameLower.contains(a.name.toLowerCase()),
         );
-        idx++;
+        if (matchIdx >= 0) {
+          final existing = list[matchIdx];
+          list[matchIdx] = existing.copyWith(
+            vramBytes: dev.globalMemSizeInBytes > existing.vramBytes
+                ? dev.globalMemSizeInBytes
+                : existing.vramBytes,
+            driverVersion: existing.driverVersion.isEmpty
+                ? dev.driverVersion
+                : existing.driverVersion,
+            computeUnits: dev.maxComputeUnits,
+          );
+        } else if (list.isEmpty) {
+          list.add(
+            GpuAdapterInfo(
+              id: 'opencl_gpu_$idx',
+              name: dev.name,
+              vendor: _detectVendor(dev.name, dev.vendor),
+              type: dev.isGpu ? GpuType.dedicated : GpuType.integrated,
+              vramBytes: dev.globalMemSizeInBytes,
+              driverVersion: dev.driverVersion,
+              pnpDeviceId: '',
+              computeUnits: dev.maxComputeUnits,
+            ),
+          );
+          idx++;
+        }
       }
-    }
+    } catch (_) {}
+
     return list;
   }
 
   Future<List<GpuAdapterInfo>> _probeMacGpus() async {
     final List<GpuAdapterInfo> list = [];
     try {
-      final res = await Process.run('system_profiler', ['SPDisplaysDataType', '-json'])
-          .timeout(const Duration(seconds: 3));
+      final res = await Process.run(
+        'system_profiler',
+        ['SPDisplaysDataType', '-json'],
+      ).timeout(const Duration(seconds: 3));
       if (res.exitCode == 0) {
         final data = jsonDecode(res.stdout as String);
         final displays = data['SPDisplaysDataType'] as List?;
@@ -554,7 +682,9 @@ class GpuDeviceManager {
     return [
       GpuAdapterInfo(
         id: 'mobile_soc_gpu',
-        name: Platform.isAndroid ? 'Android 硬件图形管道 (Vulkan/OpenGL ES)' : 'iOS Metal 图形渲染加速',
+        name: Platform.isAndroid
+            ? 'Android 硬件图形管道 (Vulkan/OpenGL ES)'
+            : 'iOS Metal 图形渲染加速',
         vendor: Platform.isIOS ? GpuVendor.apple : GpuVendor.qualcomm,
         type: GpuType.integrated,
         vramBytes: 0,
@@ -581,7 +711,9 @@ class GpuDeviceManager {
         s.contains('arc')) {
       return GpuVendor.intel;
     }
-    if (s.contains('ven_1002') || s.contains('amd') || s.contains('radeon')) {
+    if (s.contains('ven_1002') ||
+        s.contains('amd') ||
+        s.contains('radeon')) {
       return GpuVendor.amd;
     }
     if (s.contains('apple')) {
@@ -601,14 +733,18 @@ class GpuDeviceManager {
         s.contains('basic render') ||
         s.contains('basic display') ||
         s.contains('software adapter') ||
-        s.contains('microsoft')) {
+        s.contains('microsoft') ||
+        s.contains('parsec') ||
+        s.contains('spacedesk')) {
       return GpuType.virtual;
     }
 
     // Explicit integrated graphics keywords across all vendors
     final isExplicitIntegrated = s.contains('uhd') ||
         s.contains('hd graphics') ||
-        (s.contains('iris') && !s.contains('iris xe max') && !s.contains('dg1')) ||
+        (s.contains('iris') &&
+            !s.contains('iris xe max') &&
+            !s.contains('dg1')) ||
         s.contains('integrated') ||
         s.contains('apu') ||
         s.contains('radeon(tm) graphics') ||
@@ -623,13 +759,22 @@ class GpuDeviceManager {
       return GpuType.dedicated;
     }
     if (vendor == GpuVendor.intel) {
-      if (s.contains('arc') || s.contains('xe max') || s.contains('dg1')) {
+      if (s.contains('arc a') ||
+          s.contains('arc b') ||
+          s.contains('xe max') ||
+          s.contains('dg1') ||
+          (s.contains('arc') && !s.contains('graphics'))) {
         return GpuType.dedicated;
       }
       return GpuType.integrated;
     }
     if (vendor == GpuVendor.amd) {
-      if (s.contains('rx ') || s.contains('radeon rx') || s.contains('pro ') || s.contains('firepro')) {
+      if (s.contains('rx ') ||
+          s.contains('radeon rx') ||
+          s.contains('pro ') ||
+          s.contains('firepro') ||
+          s.contains('xt') ||
+          s.contains('xtx')) {
         return GpuType.dedicated;
       }
       if (vram >= 2147483648 && !s.contains('graphics')) {

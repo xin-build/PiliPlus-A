@@ -124,7 +124,7 @@ class ImageGridView extends StatelessWidget {
     PageUtils.imageView(
       initialPage: targetIndex,
       imgList: imgList,
-      tag: hashCode.toString(),
+      tag: fullList != null ? '' : hashCode.toString(),
     );
   }
 
@@ -260,7 +260,10 @@ class ImageGridView extends StatelessWidget {
               ],
             );
             if (!item.isLongPic) {
-              child = Hero(tag: '${item.url}$hashCode', child: child);
+              child = Hero(
+                tag: images != null ? item.url : '${item.url}$hashCode',
+                child: child,
+              );
             }
             child = Semantics(
               label: '图片，第 ${index + 1} 张，共 ${picArr.length} 张',

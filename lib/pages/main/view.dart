@@ -51,7 +51,7 @@ class _MainAppState extends PopScopeState<MainApp>
   void initState() {
     super.initState();
     addObserverMobile(this);
-    if (Platform.isMacOS) {
+    if (PlatformUtils.isDesktop) {
       HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     }
     if (PlatformUtils.isDesktop) {
@@ -114,7 +114,7 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   void dispose() {
-    if (Platform.isMacOS) {
+    if (PlatformUtils.isDesktop) {
       HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     }
     if (PlatformUtils.isDesktop) {
@@ -128,9 +128,12 @@ class _MainAppState extends PopScopeState<MainApp>
   }
 
   bool _handleKeyEvent(KeyEvent event) {
+    final isPrimaryModifier = Platform.isMacOS
+        ? HardwareKeyboard.instance.isMetaPressed
+        : HardwareKeyboard.instance.isControlPressed;
     return event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.keyR &&
-        HardwareKeyboard.instance.isMetaPressed &&
+        isPrimaryModifier &&
         _mainController.refreshRecommendations();
   }
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode, jsonEncode;
-import 'dart:io' show Directory, File, Process;
+import 'dart:io' show Directory, File;
+import 'package:PiliPlus/utils/mp4_muxer.dart';
 
 import 'package:PiliPlus/grpc/dm.dart';
 import 'package:PiliPlus/http/download.dart';
@@ -583,17 +584,12 @@ class DownloadService extends GetxService {
       final videoM4s = File(path.join(videoDir, PathUtils.videoNameType2));
       final audioM4s = File(path.join(videoDir, PathUtils.audioNameType2));
       final videoMp4 = File(path.join(videoDir, PathUtils.videoNameType1));
-      if (videoM4s.existsSync() && audioM4s.existsSync() && !videoMp4.existsSync()) {
-        await Process.run('ffmpeg', [
-          '-y',
-          '-i',
-          videoM4s.path,
-          '-i',
-          audioM4s.path,
-          '-c',
-          'copy',
-          videoMp4.path,
-        ]);
+      if (videoM4s.existsSync() && !videoMp4.existsSync()) {
+        await Mp4Muxer.muxToMp4(
+          videoM4sPath: videoM4s.path,
+          audioM4sPath: audioM4s.existsSync() ? audioM4s.path : null,
+          outputMp4Path: videoMp4.path,
+        );
       }
     } catch (_) {}
     await _updateBiliDownloadEntryJson(entry);

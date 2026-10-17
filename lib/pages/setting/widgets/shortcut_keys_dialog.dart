@@ -53,7 +53,7 @@ class ShortcutKeysDialog extends StatelessWidget {
                     _buildSection('互动快捷键', [
                       'Q键 - 长按开始三连，松开取消三连',
                       'R键 - 长按开始三连，松开取消三连',
-                      'W键 - 投币（需按住Cmd/Ctrl）',
+                      'W键 - 投币',
                       'E键 - 快速收藏',
                       'T/V键 - 稍后再看',
                       'G键 - 关注/取消关注',

@@ -266,17 +266,11 @@ abstract final class Pref {
     defaultValue: HwDecType.kHwdec,
   );
 
-  static String get videoSync {
-    final val = _setting.get(SettingBoxKey.videoSync);
-    if (val == null || val == 'display-resample') return 'audio';
-    return val;
-  }
+  static String get videoSync =>
+      _setting.get(SettingBoxKey.videoSync, defaultValue: 'audio');
 
-  static String get autosync {
-    final val = _setting.get(SettingBoxKey.autosync);
-    if (val == null || val == '30') return '0';
-    return val;
-  }
+  static String get autosync =>
+      _setting.get(SettingBoxKey.autosync, defaultValue: '30');
 
   static CDNService get defaultCDNService {
     if (_setting.get(SettingBoxKey.CDNService) case final String cdnName) {
@@ -828,9 +822,9 @@ abstract final class Pref {
       _setting.get(SettingBoxKey.enableLongShowControl, defaultValue: false);
 
   static double get bufferSize {
-    final defaultBuf = PlatformUtils.isMobile ? 256.0 : 512.0;
+    final defaultBuf = PlatformUtils.isMobile ? 128.0 : 256.0;
     final val = _setting.get(SettingBoxKey.bufferSize);
-    if (val == null || val <= 64.0) {
+    if (val == null || (val is num && val <= 0)) {
       return defaultBuf;
     }
     return (val as num).toDouble();
@@ -838,22 +832,22 @@ abstract final class Pref {
 
   static double get bufferSec {
     final val = _setting.get(SettingBoxKey.bufferSec);
-    if (val == null || val <= 120.0) {
-      return 300.0;
+    if (val == null || (val is num && val <= 0)) {
+      return 120.0;
     }
     return (val as num).toDouble();
   }
 
   static Map<String, String> initBuffer([double playbackSpeed = 1.0]) {
     final bufSec = Pref.bufferSec;
-    final maxBytes = ((Pref.bufferSize.clamp(64.0, 4096.0)) * 0x100000).toInt();
-    final backBytes = (maxBytes ~/ 4).clamp(16 * 0x100000, 64 * 0x100000);
+    final maxBytes = ((Pref.bufferSize.clamp(32.0, 4096.0)) * 0x100000).toInt();
+    final backBytes = (maxBytes ~/ 4).clamp(16 * 0x100000, 128 * 0x100000);
+    final readahead = bufSec.clamp(10.0, 180.0);
     return {
       'cache': 'yes',
       'cache-secs': bufSec.toStringAsFixed(3),
-      'demuxer-readahead-secs': bufSec.toStringAsFixed(3),
-      'demuxer-hysteresis-secs': '0',
-      'demuxer-donate-buffer': 'no',
+      'demuxer-readahead-secs': readahead.toStringAsFixed(3),
+      'demuxer-donate-buffer': 'yes',
       'demuxer-max-bytes': maxBytes.toString(),
       'demuxer-max-back-bytes': backBytes.toString(),
     };
