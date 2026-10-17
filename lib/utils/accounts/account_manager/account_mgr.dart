@@ -47,6 +47,23 @@ class AccountManager extends Interceptor {
 
     final account = _bindRequestAccount(options);
 
+    final isApp = path.startsWith(HttpString.appBaseUrl);
+
+    if (isApp && options.responseType == ResponseType.bytes) {
+      if (options.extra['phone_headers'] == true) {
+        options.headers.addAll(
+          GrpcHeaders.phoneHeaders(
+            account is NoAccount ? null : account.accessKey,
+          ),
+        );
+      } else {
+        options.headers.addAll(
+          account is NoAccount ? GrpcHeaders.newHeaders() : account.grpcHeaders,
+        );
+      }
+      return handler.next(options);
+    }
+
     if (account is NoAccount || _skipCookie(path)) return handler.next(options);
 
     if (!account.isLogin && path == Api.heartBeat) {
@@ -54,17 +71,6 @@ class AccountManager extends Interceptor {
         DioException.requestCancelled(requestOptions: options, reason: null),
         false,
       );
-    }
-
-    final isApp = path.startsWith(HttpString.appBaseUrl);
-
-    if (isApp && options.responseType == ResponseType.bytes) {
-      if (options.extra['phone_headers'] == true) {
-        options.headers.addAll(GrpcHeaders.phoneHeaders(account.accessKey));
-      } else {
-        options.headers.addAll(account.grpcHeaders);
-      }
-      return handler.next(options);
     }
 
     options.headers

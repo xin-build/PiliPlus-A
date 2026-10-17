@@ -256,7 +256,7 @@ abstract final class VideoHttp {
           cid: effectiveCid,
           qn: qn,
           isNeedTrial: true,
-          fromScene: videoType == VideoType.pgc ? 'pgc' : 'ugc',
+          fromScene: 'normal',
           extraContent: {
             if (epid != null) 'ep_id': '$epid',
             if (seasonId != null) 'season_id': '$seasonId',

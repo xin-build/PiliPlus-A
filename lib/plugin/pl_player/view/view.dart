@@ -825,7 +825,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   final item = videoFormat[index];
                   final isVipQuality = (item.quality ?? 0) > 80;
                   final enabled = availableQa.contains(item.quality) ||
-                      (isVipQuality && trialVipQuality && isLogin);
+                      (isVipQuality && trialVipQuality);
                   return PopupMenuItem<int>(
                     enabled: enabled,
                     height: 35,
@@ -835,7 +835,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                       if (currentVideoQa.code == item.quality) {
                         return;
                       }
-                      if (isVipQuality && !isLogin) {
+                      if (isVipQuality && !isLogin && !trialVipQuality) {
                         SmartDialog.showToast('该画质需要登录账号才可使用');
                         return;
                       }
@@ -844,7 +844,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                       await videoDetailController.changeVideoQuality(newQa);
                     },
                     child: Text(
-                      (isVipQuality && isLogin && trialVipQuality)
+                      (isVipQuality && trialVipQuality)
                           ? '${item.newDesc} (试看)'
                           : (item.newDesc ?? ''),
                       style: enabled

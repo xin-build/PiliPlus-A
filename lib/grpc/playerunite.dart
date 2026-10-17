@@ -15,7 +15,7 @@ abstract final class PlayerUniteGrpc {
     int? qn,
     int fnval = 4048,
     bool isNeedTrial = true,
-    String fromScene = 'ugc',
+    String fromScene = 'normal',
     Map<String, String>? extraContent,
   }) async {
     final req = PlayViewUniteReq(
@@ -36,6 +36,7 @@ abstract final class PlayerUniteGrpc {
       fromSpmid: 'main.ugc-video-detail.0.0',
       playCtrl: PlayCtrl.PLAY_CTRL_DEFAULT,
       fromScene: fromScene,
+      adExtra: 'vod_common',
       extraContent: extraContent?.entries,
     );
 

@@ -204,6 +204,42 @@ class PlayUrlModel {
             ),
           );
         }
+      } else if (s.hasSegmentVideo() && s.segmentVideo.segment.isNotEmpty) {
+        availableCodecs.add('avc1.640028');
+        final segList = s.segmentVideo.segment;
+        final durlList = <Durl>[];
+        for (final seg in segList) {
+          if (seg.url.isNotEmpty) {
+            durlList.add(
+              Durl(
+                order: seg.order,
+                length: seg.length.toInt(),
+                size: seg.size.toInt(),
+                url: seg.url,
+                backupUrl: seg.backupUrl.toList(),
+              ),
+            );
+            final segLen = seg.length.toInt();
+            final segSize = seg.size.toInt();
+            videoItems.add(
+              VideoItem(
+                id: qn,
+                baseUrl: seg.url,
+                backupUrl: seg.backupUrl.toList(),
+                bandWidth: segSize > 0 && segLen > 0
+                    ? ((segSize * 8) ~/ (segLen / 1000))
+                    : 0,
+                codecid: 7,
+                codecs: 'avc1.640028',
+                quality: VideoQuality.fromCode(qn),
+                isMuxed: true,
+              ),
+            );
+          }
+        }
+        if (durl == null && durlList.isNotEmpty) {
+          durl = durlList;
+        }
       }
 
       formatItemList.add(
@@ -352,6 +388,42 @@ class PlayUrlModel {
               quality: VideoQuality.fromCode(qn),
             ),
           );
+        }
+      } else if (s.hasSegmentVideo() && s.segmentVideo.segment.isNotEmpty) {
+        availableCodecs.add('avc1.640028');
+        final segList = s.segmentVideo.segment;
+        final durlList = <Durl>[];
+        for (final seg in segList) {
+          if (seg.url.isNotEmpty) {
+            durlList.add(
+              Durl(
+                order: seg.order,
+                length: seg.length.toInt(),
+                size: seg.size.toInt(),
+                url: seg.url,
+                backupUrl: seg.backupUrl.toList(),
+              ),
+            );
+            final segLen = seg.length.toInt();
+            final segSize = seg.size.toInt();
+            videoItems.add(
+              VideoItem(
+                id: qn,
+                baseUrl: seg.url,
+                backupUrl: seg.backupUrl.toList(),
+                bandWidth: segSize > 0 && segLen > 0
+                    ? ((segSize * 8) ~/ (segLen / 1000))
+                    : 0,
+                codecid: 7,
+                codecs: 'avc1.640028',
+                quality: VideoQuality.fromCode(qn),
+                isMuxed: true,
+              ),
+            );
+          }
+        }
+        if (durl == null && durlList.isNotEmpty) {
+          durl = durlList;
         }
       }
 
@@ -673,6 +745,7 @@ abstract class BaseItem {
 
 class VideoItem extends BaseItem {
   late VideoQuality quality;
+  bool isMuxed = false;
 
   VideoItem({
     required super.id,
@@ -689,6 +762,7 @@ class VideoItem extends BaseItem {
     super.segmentBase,
     super.codecid,
     required this.quality,
+    this.isMuxed = false,
   });
 
   VideoItem.fromJson(Map<String, dynamic> json) : super.fromJson(json) {

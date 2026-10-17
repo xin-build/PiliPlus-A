@@ -1086,7 +1086,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     final isAppStream = dataSource.videoSource.contains('platform=android') ||
-        (dataSource.audioSource?.contains('platform=android') ?? false);
+        dataSource.videoSource.contains('mobi_app=android') ||
+        dataSource.videoSource.contains('build=8090300') ||
+        (dataSource.audioSource?.contains('platform=android') ?? false) ||
+        (dataSource.audioSource?.contains('mobi_app=android') ?? false) ||
+        (dataSource.audioSource?.contains('build=8090300') ?? false);
 
     if (isAppStream) {
       player.setMediaHeader(

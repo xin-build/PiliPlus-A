@@ -956,7 +956,7 @@ class HeaderControlState extends State<HeaderControl>
                     final isCurr = currentVideoQa.code == item.quality;
                     final isVipQuality = (item.quality ?? 0) > 80;
                     final isEnabled = availableQa.contains(item.quality) ||
-                        (isVipQuality && trialVipQuality && isLogin);
+                        (isVipQuality && trialVipQuality);
 
                     return ListTile(
                       dense: true,
@@ -964,7 +964,7 @@ class HeaderControlState extends State<HeaderControl>
                         if (isCurr) {
                           return;
                         }
-                        if (isVipQuality && !isLogin) {
+                        if (isVipQuality && !isLogin && !trialVipQuality) {
                           SmartDialog.showToast('该画质需要登录账号才可使用');
                           return;
                         }
@@ -984,7 +984,7 @@ class HeaderControlState extends State<HeaderControl>
                               color: theme.colorScheme.primary,
                             )
                           : Text(
-                              (isVipQuality && isLogin && trialVipQuality)
+                              (isVipQuality && trialVipQuality)
                                   ? '${item.format} (试看)'
                                   : (item.format ?? ''),
                               style: subTitleStyle,

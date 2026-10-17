@@ -19,19 +19,23 @@ class PlayViewUniteReq extends $pb.GeneratedMessage {
     $shared.VideoVod? vod,
     $core.String? spmid,
     $core.String? fromSpmid,
-    $shared.PlayCtrl? playCtrl,
-    $core.String? fromScene,
-    $core.String? adExtra,
     $core.Iterable<$core.MapEntry<$core.String, $core.String>>? extraContent,
+    $core.String? bvid,
+    $core.String? adExtra,
+    $shared.Fragment? fragment,
+    $core.String? fromScene,
+    $shared.PlayCtrl? playCtrl,
   }) {
     final result = create();
     if (vod != null) result.vod = vod;
     if (spmid != null) result.spmid = spmid;
     if (fromSpmid != null) result.fromSpmid = fromSpmid;
-    if (playCtrl != null) result.playCtrl = playCtrl;
-    if (fromScene != null) result.fromScene = fromScene;
-    if (adExtra != null) result.adExtra = adExtra;
     if (extraContent != null) result.extraContent.addEntries(extraContent);
+    if (bvid != null) result.bvid = bvid;
+    if (adExtra != null) result.adExtra = adExtra;
+    if (fragment != null) result.fragment = fragment;
+    if (fromScene != null) result.fromScene = fromScene;
+    if (playCtrl != null) result.playCtrl = playCtrl;
     return result;
   }
 
@@ -55,17 +59,23 @@ class PlayViewUniteReq extends $pb.GeneratedMessage {
         ..aOM<$shared.VideoVod>(1, 'vod', subBuilder: $shared.VideoVod.create)
         ..aOS(2, 'spmid')
         ..aOS(3, 'fromSpmid')
-        ..aE<$shared.PlayCtrl>(4, 'playCtrl', enumValues: $shared.PlayCtrl.values)
-        ..aOS(5, 'fromScene')
-        ..aOS(6, 'adExtra')
         ..m<$core.String, $core.String>(
-          7,
+          4,
           'extraContent',
           entryClassName: 'PlayViewUniteReq.ExtraContentEntry',
           keyFieldType: $pb.PbFieldType.OS,
           valueFieldType: $pb.PbFieldType.OS,
           packageName: const $pb.PackageName('bilibili.app.playerunite.v1'),
         )
+        ..aOS(5, 'bvid')
+        ..aOS(6, 'adExtra')
+        ..aOM<$shared.Fragment>(
+          7,
+          'fragment',
+          subBuilder: $shared.Fragment.create,
+        )
+        ..aOS(8, 'fromScene')
+        ..aE<$shared.PlayCtrl>(9, 'playCtrl', enumValues: $shared.PlayCtrl.values)
         ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -117,22 +127,16 @@ class PlayViewUniteReq extends $pb.GeneratedMessage {
   void clearFromSpmid() => $_clearField(3);
 
   @$pb.TagNumber(4)
-  $shared.PlayCtrl get playCtrl => $_getN(3);
-  @$pb.TagNumber(4)
-  set playCtrl($shared.PlayCtrl value) => $_setField(4, value);
-  @$pb.TagNumber(4)
-  $core.bool hasPlayCtrl() => $_has(3);
-  @$pb.TagNumber(4)
-  void clearPlayCtrl() => $_clearField(4);
+  $core.Map<$core.String, $core.String> get extraContent => $_getMap(3);
 
   @$pb.TagNumber(5)
-  $core.String get fromScene => $_getSZ(4);
+  $core.String get bvid => $_getSZ(4);
   @$pb.TagNumber(5)
-  set fromScene($core.String value) => $_setString(4, value);
+  set bvid($core.String value) => $_setString(4, value);
   @$pb.TagNumber(5)
-  $core.bool hasFromScene() => $_has(4);
+  $core.bool hasBvid() => $_has(4);
   @$pb.TagNumber(5)
-  void clearFromScene() => $_clearField(5);
+  void clearBvid() => $_clearField(5);
 
   @$pb.TagNumber(6)
   $core.String get adExtra => $_getSZ(5);
@@ -144,19 +148,59 @@ class PlayViewUniteReq extends $pb.GeneratedMessage {
   void clearAdExtra() => $_clearField(6);
 
   @$pb.TagNumber(7)
-  $core.Map<$core.String, $core.String> get extraContent => $_getMap(6);
+  $shared.Fragment get fragment => $_getN(6);
+  @$pb.TagNumber(7)
+  set fragment($shared.Fragment value) => $_setField(7, value);
+  @$pb.TagNumber(7)
+  $core.bool hasFragment() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearFragment() => $_clearField(7);
+  @$pb.TagNumber(7)
+  $shared.Fragment ensureFragment() => $_ensure(6);
+
+  @$pb.TagNumber(8)
+  $core.String get fromScene => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set fromScene($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasFromScene() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearFromScene() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $shared.PlayCtrl get playCtrl => $_getN(8);
+  @$pb.TagNumber(9)
+  set playCtrl($shared.PlayCtrl value) => $_setField(9, value);
+  @$pb.TagNumber(9)
+  $core.bool hasPlayCtrl() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearPlayCtrl() => $_clearField(9);
 }
 
 class PlayViewUniteReply extends $pb.GeneratedMessage {
   factory PlayViewUniteReply({
     $shared.VodInfo? vodInfo,
+    $shared.PlayArcConf? playArcConf,
+    $shared.PlayDeviceConf? playDeviceConf,
+    $shared.Event? event,
+    $shared.PlayArc? playArc,
     $shared.QnTrialInfo? qnTrialInfo,
     $shared.History? history,
+    $shared.ViewInfo? viewInfo,
+    $shared.FragmentVideo? fragmentVideo,
+    $shared.VideoCtrl? videoCtrl,
   }) {
     final result = create();
     if (vodInfo != null) result.vodInfo = vodInfo;
+    if (playArcConf != null) result.playArcConf = playArcConf;
+    if (playDeviceConf != null) result.playDeviceConf = playDeviceConf;
+    if (event != null) result.event = event;
+    if (playArc != null) result.playArc = playArc;
     if (qnTrialInfo != null) result.qnTrialInfo = qnTrialInfo;
     if (history != null) result.history = history;
+    if (viewInfo != null) result.viewInfo = viewInfo;
+    if (fragmentVideo != null) result.fragmentVideo = fragmentVideo;
+    if (videoCtrl != null) result.videoCtrl = videoCtrl;
     return result;
   }
 
@@ -178,12 +222,35 @@ class PlayViewUniteReply extends $pb.GeneratedMessage {
           createEmptyInstance: create,
         )
         ..aOM<$shared.VodInfo>(1, 'vodInfo', subBuilder: $shared.VodInfo.create)
-        ..aOM<$shared.QnTrialInfo>(
+        ..aOM<$shared.PlayArcConf>(
+          2,
+          'playArcConf',
+          subBuilder: $shared.PlayArcConf.create,
+        )
+        ..aOM<$shared.PlayDeviceConf>(
           3,
+          'playDeviceConf',
+          subBuilder: $shared.PlayDeviceConf.create,
+        )
+        ..aOM<$shared.Event>(4, 'event', subBuilder: $shared.Event.create)
+        ..aOM<$shared.PlayArc>(6, 'playArc', subBuilder: $shared.PlayArc.create)
+        ..aOM<$shared.QnTrialInfo>(
+          7,
           'qnTrialInfo',
           subBuilder: $shared.QnTrialInfo.create,
         )
-        ..aOM<$shared.History>(5, 'history', subBuilder: $shared.History.create)
+        ..aOM<$shared.History>(8, 'history', subBuilder: $shared.History.create)
+        ..aOM<$shared.ViewInfo>(9, 'viewInfo', subBuilder: $shared.ViewInfo.create)
+        ..aOM<$shared.FragmentVideo>(
+          10,
+          'fragmentVideo',
+          subBuilder: $shared.FragmentVideo.create,
+        )
+        ..aOM<$shared.VideoCtrl>(
+          11,
+          'videoCtrl',
+          subBuilder: $shared.VideoCtrl.create,
+        )
         ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -216,25 +283,88 @@ class PlayViewUniteReply extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $shared.VodInfo ensureVodInfo() => $_ensure(0);
 
-  @$pb.TagNumber(3)
-  $shared.QnTrialInfo get qnTrialInfo => $_getN(1);
-  @$pb.TagNumber(3)
-  set qnTrialInfo($shared.QnTrialInfo value) => $_setField(3, value);
-  @$pb.TagNumber(3)
-  $core.bool hasQnTrialInfo() => $_has(1);
-  @$pb.TagNumber(3)
-  void clearQnTrialInfo() => $_clearField(3);
-  @$pb.TagNumber(3)
-  $shared.QnTrialInfo ensureQnTrialInfo() => $_ensure(1);
+  @$pb.TagNumber(2)
+  $shared.PlayArcConf get playArcConf => $_getN(1);
+  @$pb.TagNumber(2)
+  set playArcConf($shared.PlayArcConf value) => $_setField(2, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPlayArcConf() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPlayArcConf() => $_clearField(2);
 
-  @$pb.TagNumber(5)
-  $shared.History get history => $_getN(2);
-  @$pb.TagNumber(5)
-  set history($shared.History value) => $_setField(5, value);
-  @$pb.TagNumber(5)
-  $core.bool hasHistory() => $_has(2);
-  @$pb.TagNumber(5)
-  void clearHistory() => $_clearField(5);
-  @$pb.TagNumber(5)
-  $shared.History ensureHistory() => $_ensure(2);
+  @$pb.TagNumber(3)
+  $shared.PlayDeviceConf get playDeviceConf => $_getN(2);
+  @$pb.TagNumber(3)
+  set playDeviceConf($shared.PlayDeviceConf value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasPlayDeviceConf() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPlayDeviceConf() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $shared.Event get event => $_getN(3);
+  @$pb.TagNumber(4)
+  set event($shared.Event value) => $_setField(4, value);
+  @$pb.TagNumber(4)
+  $core.bool hasEvent() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearEvent() => $_clearField(4);
+
+  @$pb.TagNumber(6)
+  $shared.PlayArc get playArc => $_getN(4);
+  @$pb.TagNumber(6)
+  set playArc($shared.PlayArc value) => $_setField(6, value);
+  @$pb.TagNumber(6)
+  $core.bool hasPlayArc() => $_has(4);
+  @$pb.TagNumber(6)
+  void clearPlayArc() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $shared.QnTrialInfo get qnTrialInfo => $_getN(5);
+  @$pb.TagNumber(7)
+  set qnTrialInfo($shared.QnTrialInfo value) => $_setField(7, value);
+  @$pb.TagNumber(7)
+  $core.bool hasQnTrialInfo() => $_has(5);
+  @$pb.TagNumber(7)
+  void clearQnTrialInfo() => $_clearField(7);
+  @$pb.TagNumber(7)
+  $shared.QnTrialInfo ensureQnTrialInfo() => $_ensure(5);
+
+  @$pb.TagNumber(8)
+  $shared.History get history => $_getN(6);
+  @$pb.TagNumber(8)
+  set history($shared.History value) => $_setField(8, value);
+  @$pb.TagNumber(8)
+  $core.bool hasHistory() => $_has(6);
+  @$pb.TagNumber(8)
+  void clearHistory() => $_clearField(8);
+  @$pb.TagNumber(8)
+  $shared.History ensureHistory() => $_ensure(6);
+
+  @$pb.TagNumber(9)
+  $shared.ViewInfo get viewInfo => $_getN(7);
+  @$pb.TagNumber(9)
+  set viewInfo($shared.ViewInfo value) => $_setField(9, value);
+  @$pb.TagNumber(9)
+  $core.bool hasViewInfo() => $_has(7);
+  @$pb.TagNumber(9)
+  void clearViewInfo() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $shared.FragmentVideo get fragmentVideo => $_getN(8);
+  @$pb.TagNumber(10)
+  set fragmentVideo($shared.FragmentVideo value) => $_setField(10, value);
+  @$pb.TagNumber(10)
+  $core.bool hasFragmentVideo() => $_has(8);
+  @$pb.TagNumber(10)
+  void clearFragmentVideo() => $_clearField(10);
+
+  @$pb.TagNumber(11)
+  $shared.VideoCtrl get videoCtrl => $_getN(9);
+  @$pb.TagNumber(11)
+  set videoCtrl($shared.VideoCtrl value) => $_setField(11, value);
+  @$pb.TagNumber(11)
+  $core.bool hasVideoCtrl() => $_has(9);
+  @$pb.TagNumber(11)
+  void clearVideoCtrl() => $_clearField(11);
 }

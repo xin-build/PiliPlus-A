@@ -710,12 +710,16 @@ class VideoDetailController extends GetxController
     videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
 
     /// 根据currentAudioQa 重新设置audioUrl
-    if (currentAudioQa != null) {
+    if (!firstVideo.isMuxed &&
+        currentAudioQa != null &&
+        data.dash?.audio?.isNotEmpty == true) {
       final firstAudio = data.dash!.audio!.firstWhere(
         (i) => i.id == currentAudioQa!.code,
         orElse: () => data.dash!.audio!.first,
       );
       audioUrl = VideoUtils.getCdnUrl(firstAudio.playUrls, isAudio: true);
+    } else {
+      audioUrl = '';
     }
 
     playerInit();
@@ -724,7 +728,7 @@ class VideoDetailController extends GetxController
   Future<void> changeVideoQuality(VideoQuality newQa) async {
     if (currentVideoQa.value == newQa) return;
 
-    if (newQa.code > 80 && !isLoginVideo) {
+    if (newQa.code > 80 && !isLoginVideo && !Pref.trialVipQuality) {
       SmartDialog.showToast('该画质需要登录账号才可使用');
       return;
     }
@@ -1107,7 +1111,7 @@ class VideoDetailController extends GetxController
       /// 优先顺序 设置中指定质量 -> 当前可选的最高质量
       AudioItem? firstAudio;
       final audioList = data.dash?.audio;
-      if (audioList != null && audioList.isNotEmpty) {
+      if (!firstVideo.isMuxed && audioList != null && audioList.isNotEmpty) {
         final audioIds = audioList.map((map) => map.id).toList();
         int closestNumber = audioIds.findClosestTarget(
           (e) => e <= plPlayerController.cacheAudioQa,
