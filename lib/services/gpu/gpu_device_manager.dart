@@ -228,13 +228,6 @@ class GpuDeviceManager {
     final mode = Pref.renderGpuMode;
 
     if (mode == 'auto') {
-      final physical = _cachedAdapters.where((a) => !a.isVirtual).toList();
-      if (physical.length > 1) {
-        final preferred = getPreferredAdapter();
-        if (preferred != null && preferred.name.isNotEmpty) {
-          return preferred.name;
-        }
-      }
       return null;
     }
 
@@ -308,6 +301,20 @@ class GpuDeviceManager {
     }
   }
 
+  /// Cap the user's forward cache only for iGPU, virtual, or low-VRAM adapters.
+  /// Discrete GPUs keep the configured buffer.
+  int resolveDemuxerMaxBytes(int userBytes) {
+    if (!Pref.adaptiveGpuVram || !PlatformUtils.isDesktop) return userBytes;
+    final active = getActiveAdapterInfo();
+    if (active == null) return userBytes;
+    final lowVram = active.vramBytes > 0 && active.vramMB < 2048;
+    if (active.isIntegrated || active.isVirtual || lowVram) {
+      final cap = getAdaptiveDemuxerBytes();
+      return userBytes < cap ? userBytes : cap;
+    }
+    return userBytes;
+  }
+
   /// Calculate adaptive demuxer buffer limit based on selected GPU VRAM
   int getAdaptiveDemuxerBytes() {
     if (!PlatformUtils.isDesktop) return 134217728; // 128MB
@@ -336,11 +343,7 @@ class GpuDeviceManager {
     final mode = Pref.renderGpuMode;
     final active = getActiveAdapterInfo()?.name;
     if (mode == 'auto') {
-      final best = getPreferredAdapter();
-      if (best != null) {
-        return '自动调度（当前活跃显卡：${best.name}）';
-      }
-      return '自动调度（由操作系统驱动策略管理）';
+      return '自动调度（不锁定显卡，由系统和驱动选择）';
     } else if (mode == 'high_performance') {
       return '高性能模式（优先独立显卡：${active ?? "自动选择"}）';
     } else if (mode == 'power_saving') {

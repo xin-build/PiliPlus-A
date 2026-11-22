@@ -24,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev webkit2gtk-4.1 libasound2-dev libmpv-dev rpm || sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev webkit2gtk-4.1 libasound2-dev libmpv-dev
+          sudo apt-get install -y libgtk-3-dev elfutils webkit2gtk-4.1 libasound2-dev libmpv-dev rpm || sudo apt-get install -y libgtk-3-dev elfutils webkit2gtk-4.1 libasound2-dev libmpv-dev
           sudo apt-get install -y libfuse2 || sudo apt-get install -y libfuse2t64 || true
         shell: bash
 

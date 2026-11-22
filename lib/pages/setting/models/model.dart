@@ -283,7 +283,8 @@ SettingsModel getVideoFilterSelectModel({
   ValueChanged<int>? onChanged,
 }) {
   assert(!isFilter || onChanged != null);
-  int value = GStorage.setting.get(key, defaultValue: defaultValue);
+  final raw = GStorage.setting.get(key, defaultValue: defaultValue);
+  int value = raw is num ? raw.toInt() : defaultValue;
   return NormalModel(
     title: '$title${isFilter ? '过滤' : ''}',
     leading: const Icon(Icons.timelapse_outlined),

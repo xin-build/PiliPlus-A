@@ -41,7 +41,11 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
   late bool val;
 
   void _setVal() {
-    val = GStorage.setting.get(widget.setKey, defaultValue: widget.defaultVal);
+    final raw = GStorage.setting.get(
+      widget.setKey,
+      defaultValue: widget.defaultVal,
+    );
+    val = raw is bool ? raw : widget.defaultVal;
   }
 
   @override

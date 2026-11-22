@@ -50,16 +50,14 @@ class AccountManager extends Interceptor {
     final isApp = path.startsWith(HttpString.appBaseUrl);
 
     if (isApp && options.responseType == ResponseType.bytes) {
+      final effectiveAccount =
+          account is NoAccount ? AnonymousAccount() : account;
       if (options.extra['phone_headers'] == true) {
         options.headers.addAll(
-          GrpcHeaders.phoneHeaders(
-            account is NoAccount ? null : account.accessKey,
-          ),
+          GrpcHeaders.phoneHeaders(effectiveAccount),
         );
       } else {
-        options.headers.addAll(
-          account is NoAccount ? GrpcHeaders.newHeaders() : account.grpcHeaders,
-        );
+        options.headers.addAll(effectiveAccount.grpcHeaders);
       }
       return handler.next(options);
     }

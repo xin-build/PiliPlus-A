@@ -58,10 +58,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     await GStorage.setting.put(SettingBoxKey.renderGpuMode, mode);
     await _manager.syncOsGpuPreference();
     await PlPlayerController.instance?.applyGpuSettings();
-    final active = _manager.getActiveAdapterInfo()?.name;
-    if (active != null && active.isNotEmpty) {
-      SmartDialog.showToast('已切换渲染策略（当前生效显卡：$active）');
-    }
+    SmartDialog.showToast('已切换渲染策略，下次播放时生效');
   }
 
   Future<void> _selectGpu(GpuAdapterInfo adapter) async {
@@ -73,7 +70,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     await GStorage.setting.put(SettingBoxKey.renderGpuName, adapter.name);
     await _manager.syncOsGpuPreference();
     await PlPlayerController.instance?.applyGpuSettings();
-    SmartDialog.showToast('已锁定渲染显卡：${adapter.name}');
+    SmartDialog.showToast('已指定渲染显卡：${adapter.name}，下次播放时生效');
   }
 
   @override
@@ -233,13 +230,13 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
   String _getModeDescription(String mode) {
     switch (mode) {
       case 'auto':
-        return '自动模式：自动优先选择最佳物理显卡渲染，适用于台式单显卡或标准双显卡环境。';
+        return '自动模式：不锁定显卡，由操作系统和驱动选择设备。';
       case 'high_performance':
-        return '高性能模式：强制绑定独立显卡，发挥最大算力与高码率硬解性能，推荐插电或台式游戏场景。';
+        return '高性能模式：优先独立显卡。切换后从下次播放开始生效。';
       case 'power_saving':
-        return '省电节能模式：强制绑定集成核显，显著降低整机功耗、温度与风扇噪音，推荐笔记本电池模式。';
+        return '省电模式：优先集成核显。切换后从下次播放开始生效。';
       case 'custom':
-        return '手动指定模式：在下方列表中点击任意显卡卡片直接锁定该显卡并实时生效。';
+        return '手动指定：点击下方显卡卡片锁定该设备，从下次播放开始生效。';
       default:
         return '';
     }
@@ -247,7 +244,9 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
 
   Widget _buildGpuList(ThemeData theme, ColorScheme colorScheme) {
     final adapters = _manager.adapters;
-    final activeAdapterName = _manager.getActiveAdapterInfo()?.name;
+    final activeAdapterName = _currentMode == 'auto'
+        ? null
+        : _manager.getActiveAdapterInfo()?.name;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -261,10 +260,13 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            if (activeAdapterName != null && activeAdapterName.isNotEmpty)
+            if (_currentMode == 'auto' ||
+                (activeAdapterName != null && activeAdapterName.isNotEmpty))
               Flexible(
                 child: Text(
-                  '当前生效: $activeAdapterName',
+                  _currentMode == 'auto'
+                      ? '未锁定显卡'
+                      : '下次播放: $activeAdapterName',
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: colorScheme.primary,
                     fontWeight: FontWeight.w600,
@@ -495,8 +497,12 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                       color: verification.verified
-                          ? Colors.green.shade800
-                          : Colors.amber.shade900,
+                          ? (theme.brightness == Brightness.dark
+                                ? Colors.green.shade300
+                                : Colors.green.shade800)
+                          : (theme.brightness == Brightness.dark
+                                ? Colors.amber.shade200
+                                : Colors.amber.shade900),
                     ),
                   ),
                 ),
@@ -578,7 +584,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Direct3D 11 Flip 翻转呈现模型'),
               subtitle: const Text(
-                '利用 DXGI 现代翻转交换链直接向桌面管理器递交画面，降低 1 帧渲染延迟，根治窗口化与双显卡切换时的微掉帧（推荐开启）。',
+                '利用 DXGI 翻转交换链递交画面，降低窗口化和双显卡切换时的微掉帧（推荐开启）。修改后从下次播放开始生效。',
                 style: TextStyle(fontSize: 12),
               ),
               value: _d3d11FlipModel,
@@ -586,6 +592,9 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                 setState(() => _d3d11FlipModel = val);
                 await GStorage.setting.put(SettingBoxKey.d3d11FlipModel, val);
                 await PlPlayerController.instance?.applyGpuSettings();
+                SmartDialog.showToast(
+                  val ? '已开启 Flip 呈现，下次播放时生效' : '已关闭 Flip 呈现，下次播放时生效',
+                );
               },
             ),
             const Divider(height: 16),
@@ -593,7 +602,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
               contentPadding: EdgeInsets.zero,
               title: const Text('显存预算自适应 (Adaptive VRAM)'),
               subtitle: const Text(
-                '独显大显存环境自动分配 256MB+ 高速前向解复用缓存与 CAS 锐化；核显/低显存环境自动收敛内存占用（96MB~128MB），防止爆显存与 TDR 崩溃。',
+                '仅在核显、虚拟显卡或显存低于 2GB 时限制前向缓存，避免挤占共享内存。独立显卡保持你设置的缓冲大小。下次播放时生效。',
                 style: TextStyle(fontSize: 12),
               ),
               value: _adaptiveGpuVram,
