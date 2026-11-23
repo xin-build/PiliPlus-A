@@ -67,8 +67,25 @@ mixin AudioNormalizationMixin {
   static const _kNormalizationKey = 'af';
   String? _normAf;
 
-  void clearNormAf() {
+  String? get currentNormAf => _normAf;
+  String? get currentAlimiter => _alimiter;
+
+  /// Composes per-stream normalization (`lavfi=[...]`) and peak-capped gain boost (`alimiter=...`).
+  static String? composeAf(String? normAf, String? alimiter) {
+    final hasNorm = normAf != null && normAf.isNotEmpty;
+    final hasLimiter = alimiter != null && alimiter.isNotEmpty;
+    if (hasNorm && hasLimiter) return '$normAf,$alimiter';
+    if (hasNorm) return normAf;
+    if (hasLimiter) return alimiter;
+    return null;
+  }
+
+  void clearNormAf([Player? player]) {
+    final hadNorm = _normAf != null;
     _normAf = null;
+    if (player != null && hadNorm) {
+      player.setProperty('af', _alimiter ?? '');
+    }
   }
 
   Map<String, String>? audioFilterExtras(
@@ -76,28 +93,14 @@ mixin AudioNormalizationMixin {
     Map<String, String>? map,
   }) {
     _normAf = null;
-    if (!enableAudioNormalization) {
-      if (_alimiter == null) return map;
-      if (map != null) {
-        map[_kNormalizationKey] = _alimiter!;
-        return map;
+    if (enableAudioNormalization) {
+      final parsed = AudioNormalization.parse(volume, _param);
+      if (parsed.isNotEmpty) {
+        _normAf = 'lavfi=[$parsed]';
       }
-      return {_kNormalizationKey: _alimiter!};
     }
-    var audioNormalization = AudioNormalization.parse(volume, _param);
-    if (audioNormalization.isEmpty) {
-      if (_alimiter == null) return map;
-      if (map != null) {
-        map[_kNormalizationKey] = _alimiter!;
-        return map;
-      }
-      return {_kNormalizationKey: _alimiter!};
-    }
-    audioNormalization = 'lavfi=[$audioNormalization]';
-    _normAf = audioNormalization;
-    final afValue = _alimiter != null
-        ? '$audioNormalization,$_alimiter'
-        : audioNormalization;
+    final afValue = composeAf(_normAf, _alimiter);
+    if (afValue == null) return map;
     if (map != null) {
       map[_kNormalizationKey] = afValue;
       return map;
@@ -130,19 +133,16 @@ mixin AudioNormalizationMixin {
     final boost = _boostAf(volume);
     if (boost == null) {
       if (_alimiter != null) {
-        player.setProperty('af', _normAf ?? '');
         _alimiter = null;
+        player.setProperty('af', composeAf(_normAf, null) ?? '');
       }
       return player.setVolume(volume * 100);
     } else {
       // 拖动音量时增益连续变化，重建滤镜链开销偏大，
       // 增益按 0.5dB 取整，值未变化时跳过
       if (_alimiter != boost) {
-        player.setProperty(
-          'af',
-          _normAf != null ? '$_normAf,$boost' : boost,
-        );
         _alimiter = boost;
+        player.setProperty('af', composeAf(_normAf, boost) ?? '');
       }
       return player.setVolume(100);
     }

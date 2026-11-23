@@ -120,7 +120,6 @@ class PLVideoPlayer extends StatefulWidget {
 class _PLVideoPlayerState extends State<PLVideoPlayer>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   late AnimationController _animationController;
-  late VideoController videoController;
   late final CommonIntroController introController = widget.introController!;
   PgcIntroController get pgcController => introController as PgcIntroController;
   UgcIntroController get ugcController => introController as UgcIntroController;
@@ -262,7 +261,6 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       vsync: this,
       duration: const Duration(milliseconds: 100),
     );
-    videoController = plPlayerController.videoController!;
 
     if (PlatformUtils.isMobile) {
       Future.microtask(() {
@@ -451,14 +449,24 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
       /// 时间进度
       BottomControlType.time => Obx(
-        () => _VideoTime(
-          position: DurationUtils.formatDuration(
-            plPlayerController.position.value,
-          ),
-          duration: DurationUtils.formatDuration(
+        () {
+          final dur = DurationUtils.formatDuration(
             plPlayerController.duration.value,
-          ),
-        ),
+          );
+          if (!plPlayerController.showControls.value) {
+            return _VideoTime(
+              position: dur,
+              duration: dur,
+              hidden: true,
+            );
+          }
+          return _VideoTime(
+            position: DurationUtils.formatDuration(
+              plPlayerController.position.value,
+            ),
+            duration: dur,
+          );
+        },
       ),
 
       /// 高能进度条
@@ -801,8 +809,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 (index) {
                   final item = videoFormat[index];
                   final isVipQuality = (item.quality ?? 0) > 80;
-                  final enabled = availableQa.contains(item.quality) ||
-                      (isVipQuality && trialVipQuality);
+                  final isUnlocked = availableQa.contains(item.quality);
+                  final canTrial =
+                      !isUnlocked && isVipQuality && trialVipQuality && isLogin;
+                  final enabled = isUnlocked || canTrial;
                   return PopupMenuItem<int>(
                     enabled: enabled,
                     height: 35,
@@ -812,7 +822,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                       if (currentVideoQa.code == item.quality) {
                         return;
                       }
-                      if (isVipQuality && !isLogin && !trialVipQuality) {
+                      if (isVipQuality && !isLogin && !isUnlocked) {
                         SmartDialog.showToast('该画质需要登录账号才可使用');
                         return;
                       }
@@ -821,7 +831,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                       await videoDetailController.changeVideoQuality(newQa);
                     },
                     child: Text(
-                      (isVipQuality && trialVipQuality)
+                      canTrial
                           ? '${item.newDesc ?? item.quality} (试看)'
                           : (item.newDesc ?? item.quality.toString()),
                       style: enabled
@@ -1363,12 +1373,19 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             child: IgnorePointer(
               ignoring: !plPlayerController.enableDragSubtitle,
               child: Obx(
-                () => SubtitleView(
-                  controller: videoController,
-                  configuration: plPlayerController.subtitleConfig.value,
-                  enableDragSubtitle: plPlayerController.enableDragSubtitle,
-                  onUpdatePadding: plPlayerController.onUpdatePadding,
-                ),
+                () {
+                  final vc = plPlayerController.rxVideoController.value;
+                  if (vc == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return SubtitleView(
+                    key: ValueKey(vc),
+                    controller: vc,
+                    configuration: plPlayerController.subtitleConfig.value,
+                    enableDragSubtitle: plPlayerController.enableDragSubtitle,
+                    onUpdatePadding: plPlayerController.onUpdatePadding,
+                  );
+                },
               ),
             ),
           ),
@@ -1723,61 +1740,74 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         showControls ||
                         (isFullScreen && !plPlayerController.isSeeking.value);
                 }
-                return Offstage(
-                  offstage: offstage,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    alignment: Alignment.bottomCenter,
-                    children: [
-                      Obx(
-                        () => ProgressBar(
-                          progress: plPlayerController.progress,
-                          buffered: plPlayerController.buffered.value,
-                          total: plPlayerController.duration.value,
-                          progressBarColor: primary,
-                          baseBarColor: const Color(0x33FFFFFF),
-                          bufferedBarColor: bufferedBarColor,
-                          thumbColor: primary,
-                          thumbGlowColor: thumbGlowColor,
-                          barHeight: 3.5,
-                          thumbRadius: 2.5,
+                if (offstage) {
+                  return const SizedBox.shrink();
+                }
+                return Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    Obx(
+                      () => ProgressBar(
+                        progress: plPlayerController.progress,
+                        buffered: plPlayerController.buffered.value,
+                        total: plPlayerController.duration.value,
+                        progressBarColor: primary,
+                        baseBarColor: const Color(0x33FFFFFF),
+                        bufferedBarColor: bufferedBarColor,
+                        thumbColor: primary,
+                        thumbGlowColor: thumbGlowColor,
+                        barHeight: 3.5,
+                        thumbRadius: 2.5,
+                      ),
+                    ),
+                    if (plPlayerController.enableBlock &&
+                        videoDetailController.segmentProgressList.isNotEmpty)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0.75,
+                        child: SegmentProgressBar(
+                          segments: videoDetailController.segmentProgressList,
                         ),
                       ),
-                      if (plPlayerController.enableBlock &&
-                          videoDetailController.segmentProgressList.isNotEmpty)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0.75,
-                          child: SegmentProgressBar(
-                            segments: videoDetailController.segmentProgressList,
-                          ),
-                        ),
-                      if (plPlayerController.showViewPoints &&
-                          videoDetailController.viewPointList.isNotEmpty &&
-                          videoDetailController.showVP.value)
-                        Padding(
-                          padding: const .only(bottom: 4.25),
-                          child: ViewPointSegmentProgressBar(
-                            segments: videoDetailController.viewPointList,
-                            onSeek: PlatformUtils.isMobile
-                                ? (position) {
-                                    if (!plPlayerController
-                                        .controlsLock
-                                        .value) {
-                                      plPlayerController.seekTo(position);
-                                    }
-                                  }
-                                : null,
-                          ),
-                        ),
-                      if (plPlayerController.showDmChart &&
-                          videoDetailController.showDmTrendChart.value)
+                    if (plPlayerController.showViewPoints &&
+                        videoDetailController.viewPointList.isNotEmpty)
+                      Obx(
+                        () => videoDetailController.showVP.value
+                            ? Padding(
+                                padding: const .only(bottom: 4.25),
+                                child: ViewPointSegmentProgressBar(
+                                  segments: videoDetailController.viewPointList,
+                                  onSeek: PlatformUtils.isMobile
+                                      ? (position) {
+                                          if (!plPlayerController
+                                              .controlsLock
+                                              .value) {
+                                            plPlayerController.seekTo(position);
+                                          }
+                                        }
+                                      : null,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    if (plPlayerController.showDmChart)
+                      Obx(() {
+                        if (!videoDetailController.showDmTrendChart.value) {
+                          return const SizedBox.shrink();
+                        }
                         if (videoDetailController.dmTrend.value?.dataOrNull
-                            case final list?)
-                          buildDmChart(primary, list, videoDetailController),
-                    ],
-                  ),
+                            case final list?) {
+                          return buildDmChart(
+                            primary,
+                            list,
+                            videoDetailController,
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      }),
+                  ],
                 );
               },
             ),
@@ -2006,6 +2036,32 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   Widget get _videoWidget {
+    final videoContent = RepaintBoundary(
+      key: _videoKey,
+      child: Obx(
+        () {
+          final vc = plPlayerController.rxVideoController.value;
+          if (vc == null) {
+            return const SizedBox.shrink();
+          }
+          final videoFit = plPlayerController.videoFit.value;
+          return Transform.flip(
+            flipX: plPlayerController.flipX.value,
+            flipY: plPlayerController.flipY.value,
+            child: FittedBox(
+              fit: videoFit.boxFit,
+              alignment: widget.alignment,
+              child: SimpleVideo(
+                key: ValueKey(vc),
+                controller: vc,
+                fill: widget.fill,
+                aspectRatio: videoFit.aspectRatio,
+              ),
+            ),
+          );
+        },
+      ),
+    );
     return Container(
       clipBehavior: .none,
       width: maxWidth,
@@ -2036,27 +2092,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           panAxis: .aligned,
           transformationController: _transformationController,
           childKey: _videoKey,
-          child: RepaintBoundary(
-            key: _videoKey,
-            child: Obx(
-              () {
-                final videoFit = plPlayerController.videoFit.value;
-                return Transform.flip(
-                  flipX: plPlayerController.flipX.value,
-                  flipY: plPlayerController.flipY.value,
-                  child: FittedBox(
-                    fit: videoFit.boxFit,
-                    alignment: widget.alignment,
-                    child: SimpleVideo(
-                      controller: plPlayerController.videoController!,
-                      fill: widget.fill,
-                      aspectRatio: videoFit.aspectRatio,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+          child: videoContent,
         ),
       ),
     );

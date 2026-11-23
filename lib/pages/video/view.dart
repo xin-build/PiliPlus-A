@@ -199,10 +199,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
   }
 
+  PlayOwner get _playOwner =>
+      (tag: heroTag, type: introController.runtimeType);
+
   void _setPlayCallBack() {
     PlPlayerController.setPlayCallBack(
       playCallBack,
-      playOwner: (tag: heroTag, type: introController.runtimeType),
+      playOwner: _playOwner,
     );
   }
 
@@ -384,7 +387,6 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     introController.cancelTimer();
 
     videoDetailController
-      ..videoState.value = false
       ..cancelBlockListener()
       ..playerStatus = plPlayerController?.playerStatus
       ..brightness = plPlayerController?.brightness.value;
@@ -409,6 +411,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     isShowing = true;
 
     addObserverMobile(this);
+
+    final prevOwner = PlPlayerController.playOwner;
+    final canReuseCurrentPlayer =
+        prevOwner == _playOwner &&
+        plPlayerController != null &&
+        plPlayerController!.videoPlayerController != null &&
+        !plPlayerController!.isLive &&
+        !plPlayerController!.needReinitPlayer &&
+        plPlayerController!.cid == videoDetailController.cid.value &&
+        plPlayerController!.bvid == videoDetailController.bvid;
 
     plPlayerController?.isLive = false;
     if (videoDetailController.plPlayerController.playerStatus.isPlaying &&
@@ -441,6 +453,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     plPlayerController
       ?..addStatusLister(playerListener)
       ..addPositionListener(positionListener);
+    if (canReuseCurrentPlayer) {
+      if (videoDetailController.autoPlay &&
+          videoDetailController.playerStatus == PlayerStatus.playing) {
+        plPlayerController!.play();
+      }
+      return;
+    }
     if (videoDetailController.autoPlay) {
       videoDetailController.playerInit(
         autoplay: videoDetailController.playerStatus?.isPlaying ?? false,
@@ -1213,12 +1232,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     onPopInvokedWithResult:
         videoDetailController.plPlayerController.onPopInvokedWithResult,
     child: Obx(
-      () =>
-          !videoDetailController.videoState.value ||
-              !videoDetailController.autoPlay ||
-              plPlayerController?.videoController == null
-          ? const SizedBox.shrink()
-          : PLVideoPlayer(
+      () {
+        final owner = PlPlayerController.rxPlayOwner.value;
+        final isOwnedByOther = owner != null && owner != _playOwner;
+        if (!videoDetailController.videoState.value ||
+            !videoDetailController.autoPlay ||
+            plPlayerController?.rxVideoController.value == null ||
+            isOwnedByOther) {
+          return const SizedBox.shrink();
+        }
+        return PLVideoPlayer(
               maxWidth: width,
               maxHeight: height,
               plPlayerController: plPlayerController!,
@@ -1246,7 +1269,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                     ),
               showEpisodes: showEpisodes,
               showViewPoints: showViewPoints,
-            ),
+            );
+      },
     ),
   );
 
@@ -1464,28 +1488,42 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         plPlayer(width: width, height: height),
 
         Obx(() {
-          if (!videoDetailController.autoPlay) {
+          final isManualStart = !videoDetailController.autoPlay;
+          final owner = PlPlayerController.rxPlayOwner.value;
+          final isOwnedByOther = owner != null && owner != _playOwner;
+          final showCoverPlaceholder =
+              isManualStart ||
+              !videoDetailController.videoState.value ||
+              plPlayerController?.rxVideoController.value == null ||
+              isOwnedByOther;
+          if (!showCoverPlaceholder) {
+            return const SizedBox.shrink();
+          }
+          final coverWidget = Obx(
+            () => NetworkImgLayer(
+              type: .emote,
+              quality: 60,
+              src: videoDetailController.cover.value,
+              width: width,
+              height: height,
+              cacheWidth: true,
+              getPlaceHolder: () => Center(
+                child: Image.asset(Assets.loading),
+              ),
+            ),
+          );
+          if (isManualStart) {
             return Positioned.fill(
               child: GestureDetector(
                 onTap: handlePlay,
                 behavior: .opaque,
-                child: Obx(
-                  () => NetworkImgLayer(
-                    type: .emote,
-                    quality: 60,
-                    src: videoDetailController.cover.value,
-                    width: width,
-                    height: height,
-                    cacheWidth: true,
-                    getPlaceHolder: () => Center(
-                      child: Image.asset(Assets.loading),
-                    ),
-                  ),
-                ),
+                child: coverWidget,
               ),
             );
           }
-          return const SizedBox.shrink();
+          return Positioned.fill(
+            child: IgnorePointer(child: coverWidget),
+          );
         }),
         manualPlayerWidget(height),
 

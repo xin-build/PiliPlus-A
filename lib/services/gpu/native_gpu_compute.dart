@@ -1,7 +1,9 @@
 // ignore_for_file: camel_case_types, constant_identifier_names
 
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
@@ -83,8 +85,8 @@ class NativeGpuCompute {
   static const int _CL_DEVICE_GLOBAL_MEM_SIZE = 0x101F;
   static const int _CL_SUCCESS = 0;
 
-  static DynamicLibrary? _openClLib;
   static bool _initialized = false;
+  static Future<List<GpuDeviceInfo>>? _probingFuture;
   static final List<GpuDeviceInfo> _detectedDevices = [];
 
   /// Check if Native GPU compute (OpenCL) is supported on this system
@@ -97,6 +99,36 @@ class NativeGpuCompute {
   static List<GpuDeviceInfo> get detectedDevices {
     _ensureInitialized();
     return List.unmodifiable(_detectedDevices);
+  }
+
+  /// Probe OpenCL devices asynchronously on a background isolate to avoid
+  /// blocking the UI isolate during OpenCL ICD driver initialization.
+  static Future<List<GpuDeviceInfo>> detectDevicesAsync() async {
+    if (_initialized) {
+      return List.unmodifiable(_detectedDevices);
+    }
+    if (_probingFuture != null) {
+      return _probingFuture!;
+    }
+    final future = Isolate.run(_probeDevicesSync).then<List<GpuDeviceInfo>>(
+      (devices) {
+        if (!_initialized) {
+          _detectedDevices
+            ..clear()
+            ..addAll(devices);
+          _initialized = true;
+        }
+        _probingFuture = null;
+        return List<GpuDeviceInfo>.unmodifiable(_detectedDevices);
+      },
+      onError: (_) {
+        _initialized = true;
+        _probingFuture = null;
+        return List<GpuDeviceInfo>.unmodifiable(_detectedDevices);
+      },
+    );
+    _probingFuture = future;
+    return future;
   }
 
   /// Primary GPU device (or first available)
@@ -112,31 +144,38 @@ class NativeGpuCompute {
   static void _ensureInitialized() {
     if (_initialized) return;
     _initialized = true;
+    _detectedDevices
+      ..clear()
+      ..addAll(_probeDevicesSync());
+  }
 
+  static List<GpuDeviceInfo> _probeDevicesSync() {
+    final List<GpuDeviceInfo> devices = [];
     try {
-      _loadLibrary();
-      if (_openClLib != null) {
-        _queryDevices();
+      final lib = _loadLibrary();
+      if (lib != null) {
+        _queryDevices(lib, devices);
       }
     } catch (e) {
       if (kDebugMode) {
         debugPrint('NativeGpuCompute: OpenCL init failed: $e');
       }
     }
+    return devices;
   }
 
-  static void _loadLibrary() {
+  static DynamicLibrary? _loadLibrary() {
     try {
       if (Platform.isWindows) {
-        _openClLib = DynamicLibrary.open('OpenCL.dll');
+        return DynamicLibrary.open('OpenCL.dll');
       } else if (Platform.isLinux) {
         try {
-          _openClLib = DynamicLibrary.open('libOpenCL.so.1');
+          return DynamicLibrary.open('libOpenCL.so.1');
         } catch (_) {
-          _openClLib = DynamicLibrary.open('libOpenCL.so');
+          return DynamicLibrary.open('libOpenCL.so');
         }
       } else if (Platform.isMacOS) {
-        _openClLib = DynamicLibrary.open(
+        return DynamicLibrary.open(
           '/System/Library/Frameworks/OpenCL.framework/OpenCL',
         );
       }
@@ -145,12 +184,10 @@ class NativeGpuCompute {
         debugPrint('NativeGpuCompute: Could not load OpenCL dynamic library: $e');
       }
     }
+    return null;
   }
 
-  static void _queryDevices() {
-    final lib = _openClLib;
-    if (lib == null) return;
-
+  static void _queryDevices(DynamicLibrary lib, List<GpuDeviceInfo> out) {
     try {
       final clGetPlatformIDs = lib.lookupFunction<_clGetPlatformIDsNative, _clGetPlatformIDsDart>(
         'clGetPlatformIDs',
@@ -202,7 +239,7 @@ class NativeGpuCompute {
 
             final isGpu = (devTypePtr.value & _CL_DEVICE_TYPE_GPU) != 0;
 
-            _detectedDevices.add(
+            out.add(
               GpuDeviceInfo(
                 name: name,
                 vendor: vendor,

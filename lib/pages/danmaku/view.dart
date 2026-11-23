@@ -174,19 +174,20 @@ class _PlDanmakuState extends State<PlDanmaku> {
       notFullscreen: widget.notFullscreen,
       speed: playerController.playbackSpeed,
     );
+    final screen = DanmakuScreen<DanmakuExtra>(
+      createdController: (e) {
+        playerController.danmakuController = _controller = e;
+      },
+      option: option,
+      size: widget.size,
+    );
     return Obx(
       () => AnimatedOpacity(
         opacity: playerController.enableShowDanmaku.value
             ? playerController.danmakuOpacity.value
             : 0,
         duration: const Duration(milliseconds: 100),
-        child: DanmakuScreen<DanmakuExtra>(
-          createdController: (e) {
-            playerController.danmakuController = _controller = e;
-          },
-          option: option,
-          size: widget.size,
-        ),
+        child: screen,
       ),
     );
   }

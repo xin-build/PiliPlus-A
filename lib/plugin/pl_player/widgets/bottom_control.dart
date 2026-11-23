@@ -90,9 +90,13 @@ class BottomControl extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 7),
             child: Obx(
-              () => Offstage(
-                offstage: !controller.showControls.value,
-                child: Stack(
+              () {
+                if (!controller.showControls.value) {
+                  // Preserve progress bar row height during the 100ms slide-out
+                  // while unmounting hidden position/buffer listeners.
+                  return const SizedBox(height: 14);
+                }
+                return Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.bottomCenter,
                   children: [
@@ -127,24 +131,39 @@ class BottomControl extends StatelessWidget {
                         ),
                       ),
                     if (controller.showViewPoints &&
-                        videoDetailController.viewPointList.isNotEmpty &&
-                        videoDetailController.showVP.value)
-                      Padding(
-                        padding: const .only(bottom: 8.75),
-                        child: ViewPointSegmentProgressBar(
-                          segments: videoDetailController.viewPointList,
-                          onSeek: PlatformUtils.isDesktop
-                              ? controller.seekTo
-                              : null,
-                        ),
+                        videoDetailController.viewPointList.isNotEmpty)
+                      Obx(
+                        () => videoDetailController.showVP.value
+                            ? Padding(
+                                padding: const .only(bottom: 8.75),
+                                child: ViewPointSegmentProgressBar(
+                                  segments: videoDetailController.viewPointList,
+                                  onSeek: PlatformUtils.isDesktop
+                                      ? controller.seekTo
+                                      : null,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
                       ),
-                    if (videoDetailController.showDmTrendChart.value)
-                      if (videoDetailController.dmTrend.value?.dataOrNull
-                          case final list?)
-                        buildDmChart(primary, list, videoDetailController, 4.5),
+                    if (controller.showDmChart)
+                      Obx(() {
+                        if (!videoDetailController.showDmTrendChart.value) {
+                          return const SizedBox.shrink();
+                        }
+                        if (videoDetailController.dmTrend.value?.dataOrNull
+                            case final list?) {
+                          return buildDmChart(
+                            primary,
+                            list,
+                            videoDetailController,
+                            4.5,
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      }),
                   ],
-                ),
-              ),
+                );
+              },
             ),
           ),
           buildBottomControl(),
