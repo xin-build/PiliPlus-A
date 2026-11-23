@@ -404,8 +404,13 @@ abstract final class Pref {
   static String get videoSync =>
       _setting.get(SettingBoxKey.videoSync, defaultValue: 'audio');
 
-  static String get autosync =>
-      _setting.get(SettingBoxKey.autosync, defaultValue: '30');
+  static String get autosync {
+    final def = PlatformUtils.isDesktop ? '0' : '30';
+    final raw = _setting.get(SettingBoxKey.autosync);
+    if (raw == null) return def;
+    final s = raw.toString().trim();
+    return int.tryParse(s) != null ? s : def;
+  }
 
   static CDNService get defaultCDNService {
     if (_setting.get(SettingBoxKey.CDNService) case final String cdnName) {
@@ -772,8 +777,10 @@ abstract final class Pref {
   static bool get enableDragSubtitle =>
       _setting.get(SettingBoxKey.enableDragSubtitle, defaultValue: false);
 
-  static int get fastForBackwardDuration =>
-      _setting.get(SettingBoxKey.fastForBackwardDuration, defaultValue: 10);
+  static int get fastForBackwardDuration => _asInt(
+    _setting.get(SettingBoxKey.fastForBackwardDuration, defaultValue: 10),
+    10,
+  ).clamp(1, 600);
 
   static bool get recordSearchHistory =>
       _setting.get(SettingBoxKey.recordSearchHistory, defaultValue: true);
@@ -867,7 +874,7 @@ abstract final class Pref {
   static double get uiScale => _asDouble(
     _setting.get(SettingBoxKey.uiScale, defaultValue: 1.0),
     1.0,
-  );
+  ).clamp(0.5, 2.0);
 
   static bool get dynamicsWaterfallFlow => _setting.get(
     SettingBoxKey.dynamicsWaterfallFlow,
@@ -1028,25 +1035,33 @@ abstract final class Pref {
   static double get bufferSize {
     final defaultBuf = PlatformUtils.isMobile ? 128.0 : 256.0;
     final val = _asDouble(_setting.get(SettingBoxKey.bufferSize), defaultBuf);
-    return val <= 0 ? defaultBuf : val;
+    return (val <= 0 ? defaultBuf : val).clamp(32.0, 2048.0);
   }
 
   static double get bufferSec {
     final val = _asDouble(_setting.get(SettingBoxKey.bufferSec), 120.0);
-    return val <= 0 ? 120.0 : val;
+    return (val <= 0 ? 120.0 : val).clamp(8.0, 300.0);
   }
 
   /// 直播流前向缓冲区大小（MB），0 表示跟随 [bufferSize] 的两倍
-  static double get liveBufferSize => _asDouble(
-    _setting.get(SettingBoxKey.liveBufferSize, defaultValue: 0.0),
-    0.0,
-  );
+  static double get liveBufferSize {
+    final val = _asDouble(
+      _setting.get(SettingBoxKey.liveBufferSize, defaultValue: 0.0),
+      0.0,
+    );
+    if (val <= 0) return 0.0;
+    return val.clamp(0.0, 2048.0);
+  }
 
   /// 直播流缓冲时长上限（s），0 表示不限制
-  static double get liveBufferSec => _asDouble(
-    _setting.get(SettingBoxKey.liveBufferSec, defaultValue: 0.0),
-    0.0,
-  );
+  static double get liveBufferSec {
+    final val = _asDouble(
+      _setting.get(SettingBoxKey.liveBufferSec, defaultValue: 0.0),
+      0.0,
+    );
+    if (val <= 0) return 0.0;
+    return val.clamp(0.0, 300.0);
+  }
 
   static Map<String, String> initBuffer([double playbackSpeed = 1.0]) {
     final bufSec = Pref.bufferSec.clamp(8.0, 300.0);
@@ -1068,12 +1083,19 @@ abstract final class Pref {
     };
   }
 
-  static Map<String, String> initLiveBuffer() {
+  static Map<String, String> initLiveBuffer([
+    int Function(int rawBytes)? resolveMaxBytes,
+  ]) {
     final liveBufMb = liveBufferSize;
-    final effectiveSizeMb = liveBufMb > 0 ? liveBufMb : bufferSize * 2;
+    final effectiveSizeMb = liveBufMb > 0
+        ? liveBufMb
+        : (bufferSize * 2).clamp(32.0, 2048.0);
+    final rawMaxBytes = (effectiveSizeMb * 0x100000).toInt();
+    final maxBytes =
+        resolveMaxBytes != null ? resolveMaxBytes(rawMaxBytes) : rawMaxBytes;
     final buffer = {
       'cache': 'yes',
-      'demuxer-max-bytes': (effectiveSizeMb * 0x100000).toStringAsFixed(0),
+      'demuxer-max-bytes': maxBytes.toString(),
       'demuxer-max-back-bytes': '0',
     };
     final sec = Pref.liveBufferSec;
@@ -1349,12 +1371,6 @@ abstract final class Pref {
     true,
   );
 
-  static bool get platformView =>
-      _setting.get(SettingBoxKey.platformView, defaultValue: false);
-
-  static bool get platformViewHCPP =>
-      _setting.get(SettingBoxKey.platformViewHCPP, defaultValue: true);
-
   static bool get enableLandscapeAutoFullscreen =>
       _setting.get(SettingBoxKey.enableLandscapeAutoFullscreen, defaultValue: false);
 
@@ -1362,14 +1378,16 @@ abstract final class Pref {
       _setting.get(SettingBoxKey.apiHKUrl, defaultValue: '');
 
   static int get forwardFastDuration => _asInt(
-    _setting.get(SettingBoxKey.forwardFastDuration, defaultValue: 10),
+    _setting.get(SettingBoxKey.forwardFastDuration) ??
+        _setting.get(SettingBoxKey.fastForBackwardDuration),
     10,
-  );
+  ).clamp(1, 600);
 
   static int get backwardFastDuration => _asInt(
-    _setting.get(SettingBoxKey.backwardFastDuration, defaultValue: 10),
+    _setting.get(SettingBoxKey.backwardFastDuration) ??
+        _setting.get(SettingBoxKey.fastForBackwardDuration),
     10,
-  );
+  ).clamp(1, 600);
 
   static String get renderGpuMode =>
       _setting.get(SettingBoxKey.renderGpuMode, defaultValue: 'auto');

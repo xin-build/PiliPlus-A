@@ -10,7 +10,7 @@ import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
 class SelectDialog<T> extends StatelessWidget {
@@ -69,12 +69,128 @@ class SelectDialog<T> extends StatelessWidget {
   }
 }
 
+const int kCdnSpeedTestMaxBytes = 4 * 1024 * 1024;
+const Duration kCdnSpeedTestTimeout = Duration(seconds: 6);
+const Duration kCdnSpeedTestConnectTimeout = Duration(seconds: 5);
+
+@visibleForTesting
+double? calculateCdnSpeedMBps(int downloadedBytes, int elapsedMicroseconds) {
+  if (downloadedBytes <= 0 || elapsedMicroseconds <= 0) {
+    return null;
+  }
+  return downloadedBytes / elapsedMicroseconds;
+}
+
+@visibleForTesting
+String? formatCdnSpeedResult(int downloadedBytes, int elapsedMicroseconds) {
+  if (downloadedBytes <= 0) {
+    return null;
+  }
+  final speed = calculateCdnSpeedMBps(downloadedBytes, elapsedMicroseconds);
+  if (speed == null || !speed.isFinite) {
+    final kb = (downloadedBytes / 1024).clamp(1, double.infinity);
+    return '${kb.toStringAsFixed(0)}KB (耗时过短)';
+  }
+  return '${speed.toStringAsPrecision(3)}MB/s';
+}
+
+@visibleForTesting
+Future<String> measureCdnByteStream(
+  Stream<List<int>> stream, {
+  int maxBytes = kCdnSpeedTestMaxBytes,
+  Duration timeout = kCdnSpeedTestTimeout,
+  CancelToken? cancelToken,
+  VoidCallback? onCancel,
+  int Function()? elapsedMicrosecondsOverride,
+  void Function(StreamSubscription<List<int>> sub)? onSubscriptionCreated,
+}) {
+  int downloaded = 0;
+  final stopwatch = Stopwatch()..start();
+  final completer = Completer<String>();
+  StreamSubscription<List<int>>? subscription;
+  Timer? timer;
+
+  void finishSuccess() {
+    if (completer.isCompleted) return;
+    timer?.cancel();
+    stopwatch.stop();
+    final elapsedUs =
+        elapsedMicrosecondsOverride?.call() ?? stopwatch.elapsedMicroseconds;
+    final formatted = formatCdnSpeedResult(downloaded, elapsedUs);
+    if (formatted != null) {
+      completer.complete(formatted);
+    } else {
+      completer.completeError(Exception('测速失败'));
+    }
+    onCancel?.call();
+    cancelToken?.cancel();
+    unawaited(subscription?.cancel());
+  }
+
+  void finishError(Object error, [StackTrace? st]) {
+    if (completer.isCompleted) return;
+    timer?.cancel();
+    stopwatch.stop();
+    completer.completeError(error, st);
+    onCancel?.call();
+    unawaited(subscription?.cancel());
+  }
+
+  timer = Timer(timeout, () {
+    if (downloaded > 0) {
+      finishSuccess();
+    } else {
+      finishError(TimeoutException('测速超时'));
+    }
+  });
+
+  if (cancelToken != null) {
+    unawaited(
+      cancelToken.whenCancel.then(finishError),
+    );
+  }
+
+  subscription = stream.listen(
+    (chunk) {
+      if (completer.isCompleted) return;
+      downloaded += chunk.length;
+      if (downloaded >= maxBytes) {
+        finishSuccess();
+      }
+    },
+    onDone: () {
+      if (completer.isCompleted) return;
+      if (downloaded > 0) {
+        finishSuccess();
+      } else {
+        finishError(Exception('测速无响应数据'));
+      }
+    },
+    onError: (Object error, StackTrace st) {
+      if (completer.isCompleted) return;
+      if (downloaded > 0 &&
+          error is DioException &&
+          CancelToken.isCancel(error)) {
+        finishSuccess();
+      } else {
+        finishError(error, st);
+      }
+    },
+    cancelOnError: true,
+  );
+  onSubscriptionCreated?.call(subscription);
+
+  return completer.future;
+}
+
 class CdnSelectDialog extends StatefulWidget {
   final BaseItem? sample;
+  final Dio Function()? dioBuilder;
 
   const CdnSelectDialog({
     super.key,
     this.sample,
+    this.dioBuilder,
   });
 
   @override
@@ -84,39 +200,48 @@ class CdnSelectDialog extends StatefulWidget {
 class _CdnSelectDialogState extends State<CdnSelectDialog> {
   late final List<ValueNotifier<String?>> _cdnResList;
   late final List<CancelToken?> _tokens;
+  late final List<StreamSubscription<List<int>>?> _subscriptions;
   late final bool _cdnSpeedTest;
+  late final Dio _dio;
 
   @override
   void initState() {
+    super.initState();
     _cdnSpeedTest = Pref.cdnSpeedTest;
     if (_cdnSpeedTest) {
       _dio =
-          Dio(
+          widget.dioBuilder?.call() ??
+          (Dio(
               BaseOptions(
-                connectTimeout: const Duration(seconds: 15),
-                receiveTimeout: const Duration(seconds: 15),
+                connectTimeout: kCdnSpeedTestConnectTimeout,
+                receiveTimeout: kCdnSpeedTestTimeout,
               ),
             )
             ..options.headers = {
               'user-agent': BrowserUa.pc,
               'referer': HttpString.baseUrl,
-            };
+            });
       final length = CDNService.values.length;
       _cdnResList = List.generate(
         length,
-        (_) => ValueNotifier<String?>(null),
+        (_) => ValueNotifier<String?>('等待测速'),
       );
       _tokens = List.generate(length, (_) => CancelToken());
+      _subscriptions = List.filled(length, null);
       _startSpeedTest();
     }
-    super.initState();
   }
 
   @override
   void dispose() {
     if (_cdnSpeedTest) {
-      for (final e in _tokens) {
-        e?.cancel();
+      for (int i = 0; i < _subscriptions.length; i++) {
+        _subscriptions[i]?.cancel();
+        _subscriptions[i] = null;
+      }
+      for (int i = 0; i < _tokens.length; i++) {
+        _tokens[i]?.cancel();
+        _tokens[i] = null;
       }
       for (final notifier in _cdnResList) {
         notifier.dispose();
@@ -132,19 +257,29 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
       bvid: 'BV1fK4y1t7hj',
       qn: VideoQuality.high1080.code,
       tryLook: false,
+      allowTrial: false,
       videoType: VideoType.ugc,
     );
-    final item = result.dataOrNull?.dash?.video?.first;
-    if (item == null) throw Exception('无法获取视频流');
+    final videos = result.dataOrNull?.dash?.video;
+    final item = (videos != null && videos.isNotEmpty) ? videos.first : null;
+    if (item == null) {
+      throw Exception('无法获取测速视频流');
+    }
     return item;
   }
 
   Future<void> _startSpeedTest() async {
     try {
       final videoItem = widget.sample ?? await _getSampleUrl();
+      if (!mounted) return;
       await _testAllCdnServices(videoItem);
     } catch (e) {
       if (kDebugMode) debugPrint('CDN speed test failed: $e');
+      if (!mounted) return;
+      final message = _formatSpeedTestError(e);
+      for (final item in _cdnResList) {
+        item.value = '样本获取失败: $message';
+      }
     }
   }
 
@@ -156,86 +291,70 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   }
 
   Future<void> _testSingleCdn(CDNService item, BaseItem videoItem) async {
+    if (!mounted) return;
+    final index = item.index;
+    _cdnResList[index].value = '测速中...';
     try {
       final cdnUrl = VideoUtils.getCdnUrl(
         videoItem.playUrls,
         defaultCDNService: item,
       );
-      await _measureDownloadSpeed(cdnUrl, item.index);
+      if (cdnUrl.isEmpty) {
+        throw Exception('无可用测速地址');
+      }
+      final result = await _measureDownloadSpeed(cdnUrl, index);
+      if (mounted) {
+        _cdnResList[index].value = result;
+      }
     } catch (e) {
-      _handleSpeedTestError(e, item.index);
+      _handleSpeedTestError(e, index);
     }
   }
 
-  late final Dio _dio;
-
-  Future<void> _measureDownloadSpeed(String url, int index) async {
-    const maxSize = 8 * 1024 * 1024;
-    int downloaded = 0;
-
+  Future<String> _measureDownloadSpeed(String url, int index) async {
     final cancelToken = _tokens[index];
-    final start = DateTime.now().microsecondsSinceEpoch;
-
-    void onClose() {
-      cancelToken?.cancel();
-      _tokens[index] = null;
-    }
-
-    await _dio.get(
+    final response = await _dio.get<ResponseBody>(
       url,
       cancelToken: cancelToken,
       options: Options(
+        responseType: ResponseType.stream,
         headers: {
           'user-agent': BrowserUa.pc,
           'referer': HttpString.baseUrl,
-          'range': 'bytes=0-2097151',
+          'range': 'bytes=0-${kCdnSpeedTestMaxBytes - 1}',
         },
       ),
-      onReceiveProgress: (count, total) {
-        if (!mounted) {
-          return;
-        }
-
-        final duration = DateTime.now().microsecondsSinceEpoch - start;
-
-        downloaded = count;
-
-        if (duration > 15000000) {
-          onClose();
-          if (downloaded > 0) {
-            _updateSpeedResult(index, downloaded, duration);
-            downloaded = 0;
-          } else {
-            throw TimeoutException('测速超时');
-          }
-        } else if (downloaded >= maxSize) {
-          onClose();
-          _updateSpeedResult(index, downloaded, duration);
-          downloaded = 0;
-        }
+    );
+    final body = response.data;
+    if (body == null) {
+      throw Exception('测速响应为空');
+    }
+    return measureCdnByteStream(
+      body.stream,
+      cancelToken: cancelToken,
+      onCancel: () {
+        _tokens[index] = null;
+        _subscriptions[index] = null;
+      },
+      onSubscriptionCreated: (sub) {
+        _subscriptions[index] = sub;
       },
     );
   }
 
-  void _updateSpeedResult(int index, int downloaded, int duration) {
-    final speed = (downloaded / duration).toStringAsPrecision(3);
-    _cdnResList[index].value = '${speed}MB/s';
-  }
-
-  void _handleSpeedTestError(dynamic error, int index) {
-    _tokens
-      ..[index]?.cancel()
-      ..[index] = null;
-    final item = _cdnResList[index];
-    if (item.value != null) return;
-
-    if (kDebugMode) debugPrint('CDN speed test error: $error');
-    if (!mounted) return;
+  String _formatSpeedTestError(dynamic error) {
     String message;
+    if (error is TimeoutException) {
+      return error.message ?? '测速超时';
+    }
     if (error is DioException) {
       final statusCode = error.response?.statusCode;
       if (statusCode != null && 400 <= statusCode && statusCode < 500) {
         message = '测速受限($statusCode)';
+      } else if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.receiveTimeout ||
+          error.type == DioExceptionType.sendTimeout) {
+        message = '测速超时';
       } else {
         message = error.message ?? error.toString();
       }
@@ -245,7 +364,19 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
     if (message.isEmpty) {
       message = '测速失败';
     }
-    item.value = message;
+    return message;
+  }
+
+  void _handleSpeedTestError(dynamic error, int index) {
+    _subscriptions[index]?.cancel();
+    _subscriptions[index] = null;
+    _tokens
+      ..[index]?.cancel()
+      ..[index] = null;
+
+    if (kDebugMode) debugPrint('CDN speed test error: $error');
+    if (!mounted) return;
+    _cdnResList[index].value = _formatSpeedTestError(error);
   }
 
   @override

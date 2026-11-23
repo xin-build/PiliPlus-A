@@ -44,7 +44,7 @@ import 'package:PiliPlus/utils/subtitle_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/wbi_sign.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:protobuf/protobuf.dart';
 
 /// view层根据 status 判断渲染逻辑
@@ -238,6 +238,17 @@ abstract final class VideoHttp {
     }
   }
 
+  @visibleForTesting
+  static bool shouldRequestGrpcTrial({
+    required bool allowTrial,
+    required bool trialVipQuality,
+    required int? aid,
+    required bool isLogin,
+    required bool fallback,
+  }) {
+    return allowTrial && trialVipQuality && aid != null && isLogin && !fallback;
+  }
+
   // 视频流
   @pragma('vm:notify-debugger-on-exception')
   static Future<LoadingState<PlayUrlModel>> videoUrl({
@@ -252,6 +263,7 @@ abstract final class VideoHttp {
     String? language,
     bool voiceBalance = false,
     bool fallback = false,
+    bool allowTrial = true,
   }) async {
     int effectiveCid = cid;
     final aid = avid ?? (bvid != null ? IdUtils.bv2av(bvid) : null);
@@ -272,11 +284,22 @@ abstract final class VideoHttp {
       return const Error('无法获取有效的视频 CID');
     }
 
+    bool isLogin = false;
+    try {
+      isLogin = Accounts.get(AccountType.video).isLogin;
+    } catch (_) {}
+
     PlayUrlModel? grpcTrialData;
-    if (Pref.trialVipQuality && aid != null) {
+    if (shouldRequestGrpcTrial(
+      allowTrial: allowTrial,
+      trialVipQuality: Pref.trialVipQuality,
+      aid: aid,
+      isLogin: isLogin,
+      fallback: fallback,
+    )) {
       try {
         final uniteRes = await PlayerUniteGrpc.playViewUnite(
-          aid: aid,
+          aid: aid!,
           cid: effectiveCid,
           qn: qn,
           isNeedTrial: true,
@@ -320,11 +343,6 @@ abstract final class VideoHttp {
           }
         }
       } catch (_) {}
-
-      // For pure UGC videos, return gRPC result directly if available
-      if (grpcTrialData != null && videoType == VideoType.ugc && epid == null) {
-        return Success(grpcTrialData);
-      }
     }
 
     final dmImgStr = Utils.base64EncodeRandomString(16, 64);
@@ -398,6 +416,7 @@ abstract final class VideoHttp {
                 language: language,
                 voiceBalance: voiceBalance,
                 fallback: true,
+                allowTrial: false,
               );
             } else {
               if (grpcTrialData != null) {
@@ -430,9 +449,18 @@ abstract final class VideoHttp {
           }
           grpcTrialData.lastPlayCid ??= data.lastPlayCid;
           grpcTrialData.volume ??= data.volume;
+          grpcTrialData.curLanguage ??= data.curLanguage;
           grpcTrialData.language ??= data.language;
+          grpcTrialData.supportFormats ??= data.supportFormats;
+          grpcTrialData.acceptQuality ??= data.acceptQuality;
+          grpcTrialData.acceptDesc ??= data.acceptDesc;
+          grpcTrialData.durl ??= data.durl;
+          grpcTrialData.dash ??= data.dash;
           grpcTrialData.dash?.video?.merge(data.dash?.video);
-          grpcTrialData.dash?.audio?.merge(data.dash?.audio);
+          if (grpcTrialData.curLanguage == null ||
+              grpcTrialData.curLanguage!.isEmpty) {
+            grpcTrialData.dash?.audio?.merge(data.dash?.audio);
+          }
           return Success(grpcTrialData);
         }
         return Success(data);
@@ -449,6 +477,7 @@ abstract final class VideoHttp {
           language: language,
           voiceBalance: voiceBalance,
           fallback: fallback,
+          allowTrial: false,
         );
       }
       if (grpcTrialData != null) {
