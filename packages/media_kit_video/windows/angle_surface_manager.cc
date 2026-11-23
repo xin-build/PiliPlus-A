@@ -7,7 +7,12 @@
 // LICENSE file.
 #include "angle_surface_manager.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <iostream>
+#include <stdexcept>
+#include <vector>
 
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d3d11.lib")
@@ -22,55 +27,128 @@
     FAIL(message);             \
   }
 
-int ANGLESurfaceManager::instance_count_ = 0;
+namespace {
 
-ANGLESurfaceManager::ANGLESurfaceManager(int32_t width, int32_t height)
-    : width_(width), height_(height) {
-  mutex_ = ::CreateMutex(NULL, FALSE, NULL);
-  Create();
-  instance_count_++;
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) {
+    return {};
+  }
+  const int needed = ::MultiByteToWideChar(
+      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) {
+    return {};
+  }
+  std::wstring wide(static_cast<size_t>(needed), L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
+                        wide.data(), needed);
+  return wide;
+}
+
+std::wstring ToLowerWide(std::wstring s) {
+  std::transform(s.begin(), s.end(), s.begin(),
+                 [](wchar_t c) { return static_cast<wchar_t>(::towlower(c)); });
+  return s;
+}
+
+}  // namespace
+
+int ANGLESurfaceManager::default_display_instance_count_ = 0;
+
+ANGLESurfaceManager::ANGLESurfaceManager(int32_t width,
+                                         int32_t height,
+                                         std::string preferred_adapter)
+    : width_(width),
+      height_(height),
+      preferred_adapter_(std::move(preferred_adapter)) {
+  if (!Create()) {
+    CleanUp(true);
+    throw std::runtime_error("ANGLESurfaceManager initialization failed.");
+  }
 }
 
 ANGLESurfaceManager::~ANGLESurfaceManager() {
+  std::lock_guard<std::mutex> lock(mutex_);
   CleanUp(true);
-  ::ReleaseMutex(mutex_);
-  ::CloseHandle(mutex_);
-  instance_count_--;
 }
 
-void ANGLESurfaceManager::SetSize(int32_t width, int32_t height) {
-  if (width == width_ && height == height_) {
-    return;
+bool ANGLESurfaceManager::SetSize(int32_t width, int32_t height, bool force) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!force && width == width_ && height == height_) {
+    return true;
   }
   width_ = width;
   height_ = height;
-  Create();
+  return Create();
 }
 
-void ANGLESurfaceManager::Draw(std::function<void()> callback) {
-  ::WaitForSingleObject(mutex_, INFINITE);
-  MakeCurrent(true);
+ANGLESurfaceManager::DrawStatus ANGLESurfaceManager::Draw(
+    const std::function<void()>& callback) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (d3d_11_device_ == nullptr ||
+      FAILED(d3d_11_device_->GetDeviceRemovedReason())) {
+    return DrawStatus::kContextLost;
+  }
+  if (!MakeCurrent(true)) {
+    const EGLint err = eglGetError();
+    if (err == EGL_CONTEXT_LOST) {
+      return DrawStatus::kContextLost;
+    }
+    return DrawStatus::kSurfaceLost;
+  }
   callback();
   SwapBuffers();
+  const EGLint err = eglGetError();
   MakeCurrent(false);
-  ::ReleaseMutex(mutex_);
+  if (err == EGL_CONTEXT_LOST ||
+      FAILED(d3d_11_device_->GetDeviceRemovedReason())) {
+    return DrawStatus::kContextLost;
+  }
+  return DrawStatus::kSuccess;
 }
 
 void ANGLESurfaceManager::Read() {
-  ::WaitForSingleObject(mutex_, INFINITE);
-  if (d3d_11_device_context_ != nullptr) {
-    d3d_11_device_context_->CopyResource(d3d_11_texture_2D_.Get(),
-                                         internal_d3d_11_texture_2D_.Get());
-    d3d_11_device_context_->Flush();
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (d3d_11_device_ == nullptr || d3d_11_device_context_ == nullptr ||
+      d3d_11_texture_2D_ == nullptr || internal_d3d_11_texture_2D_ == nullptr) {
+    return;
   }
-  ::ReleaseMutex(mutex_);
+  if (FAILED(d3d_11_device_->GetDeviceRemovedReason())) {
+    return;
+  }
+  d3d_11_device_context_->CopyResource(d3d_11_texture_2D_.Get(),
+                                       internal_d3d_11_texture_2D_.Get());
+  if (copy_sync_query_ != nullptr) {
+    d3d_11_device_context_->End(copy_sync_query_.Get());
+  }
+  d3d_11_device_context_->Flush();
+  if (copy_sync_query_ != nullptr) {
+    const ULONGLONG start_ms = ::GetTickCount64();
+    for (;;) {
+      const HRESULT hr = d3d_11_device_context_->GetData(
+          copy_sync_query_.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+      if (hr == S_OK || hr != S_FALSE) {
+        break;
+      }
+      if (::GetTickCount64() - start_ms >= 16) {
+        break;
+      }
+      ::SwitchToThread();
+    }
+  }
 }
 
-void ANGLESurfaceManager::MakeCurrent(bool value) {
+bool ANGLESurfaceManager::MakeCurrent(bool value) {
+  if (display_ == EGL_NO_DISPLAY) {
+    return !value;
+  }
   if (value) {
-    eglMakeCurrent(display_, surface_, surface_, context_);
+    if (surface_ == EGL_NO_SURFACE || context_ == EGL_NO_CONTEXT) {
+      return false;
+    }
+    return eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE;
   } else {
     eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    return true;
   }
 }
 
@@ -78,72 +156,106 @@ void ANGLESurfaceManager::SwapBuffers() {
   glFinish();
 }
 
-void ANGLESurfaceManager::Create() {
+bool ANGLESurfaceManager::Create() {
   CleanUp(false);
   if (!CreateD3DTexture()) {
-    throw std::runtime_error("Unable to create Windows Direct3D device.");
-    return;
+    return false;
   }
   if (!CreateEGLDisplay()) {
-    throw std::runtime_error("Unable to create ANGLE EGL display.");
-    return;
+    return false;
   }
   if (!CreateAndBindEGLSurface()) {
-    throw std::runtime_error("Unable to create ANGLE EGL surface.");
-    return;
+    // If a requested custom adapter conflicted with ANGLE's display adapter,
+    // fall back cleanly to the default system adapter instead of blacking out.
+    if (using_custom_adapter_) {
+      CleanUp(true);
+      preferred_adapter_.clear();
+      using_custom_adapter_ = false;
+      if (!CreateD3DTexture() || !CreateEGLDisplay() ||
+          !CreateAndBindEGLSurface()) {
+        return false;
+      }
+      return true;
+    }
+    return false;
   }
   if (internal_handle_ == nullptr || handle_ == nullptr) {
-    throw std::runtime_error("Unable to retrieve Direct3D shared HANDLE.");
-    return;
+    FAIL("Unable to retrieve Direct3D shared HANDLE.");
   }
+  return true;
 }
 
 void ANGLESurfaceManager::CleanUp(bool release_context) {
-  if (release_context) {
-    if (display_ != EGL_NO_DISPLAY && surface_ != EGL_NO_SURFACE) {
-      eglReleaseTexImage(display_, surface_, EGL_BACK_BUFFER);
-    }
-    if (display_ != EGL_NO_DISPLAY && context_ != EGL_NO_CONTEXT) {
-      eglDestroyContext(display_, context_);
-      context_ = EGL_NO_CONTEXT;
+  if (display_ != EGL_NO_DISPLAY) {
+    if (context_ != EGL_NO_CONTEXT) {
+      bool made_current =
+          eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, context_) ==
+          EGL_TRUE;
+      if (!made_current && surface_ != EGL_NO_SURFACE) {
+        made_current =
+            eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE;
+      }
+      if (made_current && texture_ != 0) {
+        glDeleteTextures(1, &texture_);
+        texture_ = 0;
+      }
+      eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     }
     if (surface_ != EGL_NO_SURFACE) {
+      eglReleaseTexImage(display_, surface_, EGL_BACK_BUFFER);
       eglDestroySurface(display_, surface_);
       surface_ = EGL_NO_SURFACE;
     }
-    if (instance_count_ == 1) {
-      eglTerminate(display_);
-    }
-    display_ = EGL_NO_DISPLAY;
-    // Release D3D device & context if the instance is being destroyed.
-    if (d3d_11_device_context_) {
-      d3d_11_device_context_->Release();
-      d3d_11_device_context_ = nullptr;
-    }
-    if (d3d_11_device_) {
-      d3d_11_device_->Release();
-      d3d_11_device_ = nullptr;
+    if (release_context) {
+      if (context_ != EGL_NO_CONTEXT) {
+        eglDestroyContext(display_, context_);
+        context_ = EGL_NO_CONTEXT;
+      }
+      config_ = nullptr;
+      if (custom_luid_display_) {
+        eglTerminate(display_);
+      } else if (registered_default_display_ref_) {
+        --default_display_instance_count_;
+        registered_default_display_ref_ = false;
+        if (default_display_instance_count_ <= 0) {
+          default_display_instance_count_ = 0;
+          eglTerminate(display_);
+        }
+      }
+      display_ = EGL_NO_DISPLAY;
+      custom_luid_display_ = false;
     }
   } else {
-    // Clear context & destroy existing |surface_|.
-    eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, context_);
-    if (display_ != EGL_NO_DISPLAY && surface_ != EGL_NO_SURFACE) {
-      eglDestroySurface(display_, surface_);
-    }
     surface_ = EGL_NO_SURFACE;
+    if (release_context) {
+      context_ = EGL_NO_CONTEXT;
+      config_ = nullptr;
+      texture_ = 0;
+      custom_luid_display_ = false;
+      registered_default_display_ref_ = false;
+    }
   }
-  // Release D3D 11 texture(s).
-  if (internal_d3d_11_texture_2D_) {
-    internal_d3d_11_texture_2D_->Release();
-    internal_d3d_11_texture_2D_ = nullptr;
-  }
-  if (d3d_11_texture_2D_) {
-    d3d_11_texture_2D_->Release();
-    d3d_11_texture_2D_ = nullptr;
+
+  internal_d3d_11_texture_2D_.Reset();
+  d3d_11_texture_2D_.Reset();
+  internal_handle_ = nullptr;
+  handle_ = nullptr;
+
+  if (release_context) {
+    copy_sync_query_.Reset();
+    d3d_11_device_context_.Reset();
+    d3d_11_device_.Reset();
   }
 }
 
 bool ANGLESurfaceManager::CreateD3DTexture() {
+  if (d3d_11_device_ != nullptr &&
+      FAILED(d3d_11_device_->GetDeviceRemovedReason())) {
+    copy_sync_query_.Reset();
+    d3d_11_device_context_.Reset();
+    d3d_11_device_.Reset();
+  }
+
   if (d3d_11_device_ == nullptr) {
     // NOTE: Not enabling Feature Level 12. It crashes directly on Windows 7.
     const auto feature_levels = {
@@ -153,42 +265,98 @@ bool ANGLESurfaceManager::CreateD3DTexture() {
         D3D_FEATURE_LEVEL_9_3,
     };
 
-    IDXGIAdapter* adapter = nullptr;
-    D3D_DRIVER_TYPE driver_type = D3D_DRIVER_TYPE_UNKNOWN;
+    Microsoft::WRL::ComPtr<IDXGIAdapter> matched_adapter;
+    D3D_DRIVER_TYPE driver_type = D3D_DRIVER_TYPE_HARDWARE;
+    using_custom_adapter_ = false;
 
-    // NOTE: Automatically selecting adapter on Windows 10 RTM or greater.
-    if (Utils::IsWindows10RTMOrGreater()) {
-      adapter = NULL;
-      driver_type = D3D_DRIVER_TYPE_HARDWARE;
-    } else {
-      IDXGIFactory* dxgi = nullptr;
-      ::CreateDXGIFactory(__uuidof(IDXGIFactory), (void**)&dxgi);
-      // As far as my experience goes, this is the safest approach. Passing NULL
-      // (so-called default) seems to cause issues on Windows 7 or maybe some
-      // older graphics drivers. First adapter is the default.
-      // D3D_DRIVER_TYPE_UNKNOWN| must be passed with manual adapter selection.
-      dxgi->EnumAdapters(0, &adapter);
-      dxgi->Release();
+    if (!preferred_adapter_.empty()) {
+      const std::wstring target_w = ToLowerWide(Utf8ToWide(preferred_adapter_));
+      Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+      if (SUCCEEDED(::CreateDXGIFactory1(
+              __uuidof(IDXGIFactory1),
+              reinterpret_cast<void**>(factory.GetAddressOf()))) &&
+          !target_w.empty()) {
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> fallback_sub;
+        for (UINT i = 0;; ++i) {
+          Microsoft::WRL::ComPtr<IDXGIAdapter1> cand;
+          if (factory->EnumAdapters1(i, cand.GetAddressOf()) ==
+              DXGI_ERROR_NOT_FOUND) {
+            break;
+          }
+          DXGI_ADAPTER_DESC1 desc = {};
+          if (SUCCEEDED(cand->GetDesc1(&desc))) {
+            const std::wstring desc_w = ToLowerWide(desc.Description);
+            if (desc_w == target_w) {
+              matched_adapter = cand;
+              break;
+            }
+            if (fallback_sub == nullptr &&
+                desc_w.find(target_w) != std::wstring::npos) {
+              fallback_sub = cand;
+            }
+          }
+        }
+        if (matched_adapter == nullptr && fallback_sub != nullptr) {
+          matched_adapter = fallback_sub;
+        }
+      }
+      if (matched_adapter != nullptr) {
+        driver_type = D3D_DRIVER_TYPE_UNKNOWN;
+        using_custom_adapter_ = true;
+      }
     }
 
-    auto hr = ::D3D11CreateDevice(
-        adapter, driver_type, 0, 0, feature_levels.begin(),
+    if (matched_adapter == nullptr) {
+      if (Utils::IsWindows10RTMOrGreater()) {
+        driver_type = D3D_DRIVER_TYPE_HARDWARE;
+      } else {
+        Microsoft::WRL::ComPtr<IDXGIFactory> dxgi;
+        if (SUCCEEDED(::CreateDXGIFactory(
+                __uuidof(IDXGIFactory),
+                reinterpret_cast<void**>(dxgi.GetAddressOf()))) &&
+            dxgi != nullptr) {
+          dxgi->EnumAdapters(0, matched_adapter.GetAddressOf());
+          if (matched_adapter != nullptr) {
+            driver_type = D3D_DRIVER_TYPE_UNKNOWN;
+          }
+        }
+      }
+    }
+
+    HRESULT hr = ::D3D11CreateDevice(
+        matched_adapter.Get(), driver_type, 0, 0, feature_levels.begin(),
         static_cast<UINT>(feature_levels.size()), D3D11_SDK_VERSION,
-        &d3d_11_device_, 0, &d3d_11_device_context_);
+        d3d_11_device_.GetAddressOf(), 0, d3d_11_device_context_.GetAddressOf());
+    if (FAILED(hr) && using_custom_adapter_) {
+      using_custom_adapter_ = false;
+      d3d_11_device_.Reset();
+      d3d_11_device_context_.Reset();
+      hr = ::D3D11CreateDevice(
+          nullptr, D3D_DRIVER_TYPE_HARDWARE, 0, 0, feature_levels.begin(),
+          static_cast<UINT>(feature_levels.size()), D3D11_SDK_VERSION,
+          d3d_11_device_.GetAddressOf(), 0,
+          d3d_11_device_context_.GetAddressOf());
+    }
     CHECK_HRESULT("D3D11CreateDevice");
   }
 
-  Microsoft::WRL::ComPtr<IDXGIDevice> dxgi_device = nullptr;
-  auto dxgi_device_success = d3d_11_device_->QueryInterface(
-      __uuidof(IDXGIDevice), (void**)&dxgi_device);
+  Microsoft::WRL::ComPtr<IDXGIDevice> dxgi_device;
+  const HRESULT dxgi_device_success = d3d_11_device_.As(&dxgi_device);
   if (SUCCEEDED(dxgi_device_success) && dxgi_device != nullptr) {
     dxgi_device->SetGPUThreadPriority(5);  // Must be in interval [-7, 7].
+  }
+
+  if (copy_sync_query_ == nullptr) {
+    D3D11_QUERY_DESC query_desc = {};
+    query_desc.Query = D3D11_QUERY_EVENT;
+    d3d_11_device_->CreateQuery(&query_desc, copy_sync_query_.GetAddressOf());
   }
 
   auto level = d3d_11_device_->GetFeatureLevel();
   std::cout << "media_kit: ANGLESurfaceManager: Direct3D Feature Level: "
             << (((unsigned)level) >> 12) << "_"
             << ((((unsigned)level) >> 8) & 0xf) << std::endl;
+
   auto d3d11_texture2D_desc = D3D11_TEXTURE2D_DESC{0};
   d3d11_texture2D_desc.Width = width_;
   d3d11_texture2D_desc.Height = height_;
@@ -203,35 +371,30 @@ bool ANGLESurfaceManager::CreateD3DTexture() {
   d3d11_texture2D_desc.CPUAccessFlags = 0;
   d3d11_texture2D_desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
 
-  // The general idea is to create two textures, one that is used to |Draw|
-  // using ANGLE & another one that is used for |Read| the rendered content
-  // using |handle|.
-  // The internal texture is copied to the public texture once a frame is
-  // requested using |ID3D11DeviceContext::CopyResource|. This prevents any kind
-  // of synchronization issues.
+  internal_d3d_11_texture_2D_.Reset();
+  d3d_11_texture_2D_.Reset();
+  internal_handle_ = nullptr;
+  handle_ = nullptr;
 
   // Internal.
-  auto hr = d3d_11_device_->CreateTexture2D(&d3d11_texture2D_desc, nullptr,
-                                            &internal_d3d_11_texture_2D_);
+  HRESULT hr = d3d_11_device_->CreateTexture2D(
+      &d3d11_texture2D_desc, nullptr, internal_d3d_11_texture_2D_.GetAddressOf());
   CHECK_HRESULT("ID3D11Device::CreateTexture2D");
-  auto resource = Microsoft::WRL::ComPtr<IDXGIResource>{};
+  Microsoft::WRL::ComPtr<IDXGIResource> resource;
   hr = internal_d3d_11_texture_2D_.As(&resource);
   CHECK_HRESULT("ID3D11Texture2D::As");
-  // Retrieve the shared |HANDLE| for interop.
   hr = resource->GetSharedHandle(&internal_handle_);
   CHECK_HRESULT("IDXGIResource::GetSharedHandle");
-  internal_d3d_11_texture_2D_->AddRef();
 
   // External.
-  hr = d3d_11_device_->CreateTexture2D(&d3d11_texture2D_desc, nullptr,
-                                       &d3d_11_texture_2D_);
+  hr = d3d_11_device_->CreateTexture2D(
+      &d3d11_texture2D_desc, nullptr, d3d_11_texture_2D_.GetAddressOf());
   CHECK_HRESULT("ID3D11Device::CreateTexture2D");
+  resource.Reset();
   hr = d3d_11_texture_2D_.As(&resource);
   CHECK_HRESULT("ID3D11Texture2D::As");
-  // Retrieve the shared |HANDLE| for interop.
   hr = resource->GetSharedHandle(&handle_);
   CHECK_HRESULT("IDXGIResource::GetSharedHandle");
-  d3d_11_texture_2D_->AddRef();
 
   return true;
 }
@@ -241,31 +404,67 @@ bool ANGLESurfaceManager::CreateEGLDisplay() {
     auto eglGetPlatformDisplayEXT =
         reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(
             eglGetProcAddress("eglGetPlatformDisplayEXT"));
-    if (eglGetPlatformDisplayEXT) {
-      display_ = eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE,
-                                          EGL_DEFAULT_DISPLAY,
-                                          kD3D11DisplayAttributes);
-      if (eglInitialize(display_, 0, 0) == EGL_FALSE) {
-        display_ = eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE,
-                                            EGL_DEFAULT_DISPLAY,
-                                            kD3D11_9_3DisplayAttributes);
-        if (eglInitialize(display_, 0, 0) == EGL_FALSE) {
-          display_ = eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE,
-                                              EGL_DEFAULT_DISPLAY,
-                                              kD3D9DisplayAttributes);
-          if (eglInitialize(display_, 0, 0) == EGL_FALSE) {
-            display_ = eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE,
-                                                EGL_DEFAULT_DISPLAY,
-                                                kWrapDisplayAttributes);
-            if (eglInitialize(display_, 0, 0) == EGL_FALSE) {
-              FAIL("eglGetPlatformDisplayEXT");
-            }
-          }
-        }
-      }
-    } else {
+    if (!eglGetPlatformDisplayEXT) {
       FAIL("eglGetProcAddress");
     }
+
+#ifdef EGL_PLATFORM_ANGLE_D3D_LUID_HIGH_ANGLE
+    if (using_custom_adapter_ && d3d_11_device_ != nullptr) {
+      const char* client_exts = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+      if (client_exts != nullptr &&
+          std::strstr(client_exts, "EGL_ANGLE_platform_angle_d3d_luid") !=
+              nullptr) {
+        Microsoft::WRL::ComPtr<IDXGIDevice> dxgi_dev;
+        Microsoft::WRL::ComPtr<IDXGIAdapter> dxgi_adapter;
+        DXGI_ADAPTER_DESC adapter_desc = {};
+        if (SUCCEEDED(d3d_11_device_.As(&dxgi_dev)) &&
+            SUCCEEDED(dxgi_dev->GetAdapter(dxgi_adapter.GetAddressOf())) &&
+            SUCCEEDED(dxgi_adapter->GetDesc(&adapter_desc))) {
+          const EGLint luid_attrs[] = {
+              EGL_PLATFORM_ANGLE_TYPE_ANGLE,
+              EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
+              EGL_PLATFORM_ANGLE_D3D_LUID_HIGH_ANGLE,
+              static_cast<EGLint>(adapter_desc.AdapterLuid.HighPart),
+              EGL_PLATFORM_ANGLE_D3D_LUID_LOW_ANGLE,
+              static_cast<EGLint>(adapter_desc.AdapterLuid.LowPart),
+              EGL_PLATFORM_ANGLE_ENABLE_AUTOMATIC_TRIM_ANGLE,
+              EGL_TRUE,
+              EGL_NONE,
+          };
+          display_ = eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE,
+                                              EGL_DEFAULT_DISPLAY, luid_attrs);
+          if (display_ != EGL_NO_DISPLAY &&
+              eglInitialize(display_, nullptr, nullptr) == EGL_TRUE) {
+            custom_luid_display_ = true;
+            return true;
+          }
+          display_ = EGL_NO_DISPLAY;
+        }
+      }
+    }
+#endif
+
+    const EGLint* attribute_sets[] = {
+        kD3D11DisplayAttributes,
+        kD3D11_9_3DisplayAttributes,
+        kD3D9DisplayAttributes,
+        kWarpDisplayAttributes,
+    };
+    for (const EGLint* attrs : attribute_sets) {
+      display_ = eglGetPlatformDisplayEXT(EGL_PLATFORM_ANGLE_ANGLE,
+                                          EGL_DEFAULT_DISPLAY, attrs);
+      if (display_ != EGL_NO_DISPLAY &&
+          eglInitialize(display_, nullptr, nullptr) == EGL_TRUE) {
+        custom_luid_display_ = false;
+        if (!registered_default_display_ref_) {
+          ++default_display_instance_count_;
+          registered_default_display_ref_ = true;
+        }
+        return true;
+      }
+      display_ = EGL_NO_DISPLAY;
+    }
+    FAIL("eglGetPlatformDisplayEXT");
   }
   return true;
 }
@@ -273,7 +472,6 @@ bool ANGLESurfaceManager::CreateEGLDisplay() {
 bool ANGLESurfaceManager::CreateAndBindEGLSurface() {
   // Do not create |context_| again, likely due to |Resize|.
   if (context_ == EGL_NO_CONTEXT) {
-    // First time from the constructor itself.
     auto count = 0;
     auto result = eglChooseConfig(display_, kEGLConfigurationAttributes,
                                   &config_, 1, &count);
@@ -297,11 +495,25 @@ bool ANGLESurfaceManager::CreateAndBindEGLSurface() {
   if (surface_ == EGL_NO_SURFACE) {
     FAIL("eglCreatePbufferFromClientBuffer");
   }
-  GLuint t;
-  glGenTextures(1, &t);
-  glBindTexture(GL_TEXTURE_2D, t);
-  eglBindTexImage(display_, surface_, EGL_BACK_BUFFER);
+  if (!MakeCurrent(true)) {
+    eglDestroySurface(display_, surface_);
+    surface_ = EGL_NO_SURFACE;
+    FAIL("eglMakeCurrent");
+  }
+  if (texture_ == 0) {
+    glGenTextures(1, &texture_);
+  }
+  glBindTexture(GL_TEXTURE_2D, texture_);
+  if (eglBindTexImage(display_, surface_, EGL_BACK_BUFFER) == EGL_FALSE) {
+    glBindTexture(GL_TEXTURE_2D, 0);
+    MakeCurrent(false);
+    eglDestroySurface(display_, surface_);
+    surface_ = EGL_NO_SURFACE;
+    FAIL("eglBindTexImage");
+  }
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  MakeCurrent(false);
   return true;
 }

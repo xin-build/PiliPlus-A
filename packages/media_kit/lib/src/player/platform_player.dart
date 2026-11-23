@@ -84,7 +84,11 @@ abstract class PlatformPlayer {
     ]);
   }
 
-  Future<void> open(Playable playable, {bool play = true}) {
+  Future<void> open(
+    Playable playable, {
+    bool play = true,
+    bool keepPreviousFrame = false,
+  }) {
     throw UnimplementedError('[PlatformPlayer.open] is not implemented');
   }
 

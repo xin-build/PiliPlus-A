@@ -152,7 +152,9 @@ class AndroidVideoController extends PlatformVideoController {
           height = event.dw ?? 0;
         }
 
-        rect.value = Rect.zero;
+        if (rect.value == null) {
+          updateOutput(rect: Rect.zero);
+        }
         try {
           if (vo == 'gpu') {
             // NOTE: Only required for --vo=gpu
@@ -175,11 +177,13 @@ class AndroidVideoController extends PlatformVideoController {
           debugPrint(exception.toString());
           debugPrint(stacktrace.toString());
         }
-        rect.value = Rect.fromLTRB(
-          0.0,
-          0.0,
-          width.toDouble(),
-          height.toDouble(),
+        updateOutput(
+          rect: Rect.fromLTRB(
+            0.0,
+            0.0,
+            width.toDouble(),
+            height.toDouble(),
+          ),
         );
       }),
     );
@@ -240,7 +244,7 @@ class AndroidVideoController extends PlatformVideoController {
     }
     // ----------------------------------------------
 
-    controller.id.value = id;
+    controller.updateOutput(id: id);
 
     // Return the [PlatformVideoController].
     return controller;
