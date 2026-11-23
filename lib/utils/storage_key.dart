@@ -172,8 +172,6 @@ abstract final class SettingBoxKey {
       autoWearMedal = 'autoWearMedal',
       videoOutput = 'videoOutput',
       enableHDR = 'enableHDR',
-      platformView = 'platformView',
-      platformViewHCPP = 'platformViewHCPP',
       searchTypeSort = 'searchTypeSort',
       enableLandscapeAutoFullscreen = 'enableLandscapeAutoFullscreen',
       apiHKUrl = 'apiHKUrl',

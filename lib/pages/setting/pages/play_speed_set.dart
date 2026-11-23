@@ -88,20 +88,20 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
           ),
           TextButton(
             onPressed: () {
-              try {
-                final val = double.parse(initialValue);
-                if (speedList.contains(val)) {
-                  SmartDialog.showToast('该倍速已存在');
-                } else {
-                  Get.back();
-                  speedList
-                    ..add(val)
-                    ..sort();
-                  video.put(VideoBoxKey.speedsList, speedList);
-                  setState(() {});
-                }
-              } catch (e) {
-                SmartDialog.showToast(e.toString());
+              final val = double.tryParse(initialValue.trim());
+              if (val == null || !val.isFinite || val <= 0 || val > 16.0) {
+                SmartDialog.showToast('请输入 0 ~ 16 之间的有效倍速');
+                return;
+              }
+              if (speedList.contains(val)) {
+                SmartDialog.showToast('该倍速已存在');
+              } else {
+                Get.back();
+                speedList
+                  ..add(val)
+                  ..sort();
+                video.put(VideoBoxKey.speedsList, speedList);
+                setState(() {});
               }
             },
             child: const Text('确认'),

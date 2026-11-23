@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/services/gpu/gpu_device_manager.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -9,6 +10,32 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
+
+List<SettingsModel> get gpuSettingSearchEntries => [
+  if (PlatformUtils.isDesktop) ...[
+    NormalModel(
+      title: 'GPU 渲染调度策略',
+      subtitle: '自动调度 / 独显高性能 / 核显节能 / 手动指定渲染显卡 (renderGpuMode)',
+      leading: const Icon(Icons.tune),
+      onTap: (context, setState) => Get.toNamed('/gpuSetting'),
+    ),
+    if (Platform.isWindows) ...[
+      NormalModel(
+        title: 'Direct3D 11 Flip 翻转呈现模型',
+        subtitle: '利用 DXGI 翻转交换链递交画面，降低窗口化和双显卡切换微掉帧 (d3d11FlipModel)',
+        leading: const Icon(Icons.speed),
+        onTap: (context, setState) => Get.toNamed('/gpuSetting'),
+      ),
+      NormalModel(
+        title: '显存预算自适应 (Adaptive VRAM)',
+        subtitle: '核显、虚拟显卡或显存低于 2GB 时限制前向缓存 (adaptiveGpuVram)',
+        leading: const Icon(Icons.memory),
+        onTap: (context, setState) => Get.toNamed('/gpuSetting'),
+      ),
+    ],
+  ],
+];
 
 class GpuSettingPage extends StatefulWidget {
   const GpuSettingPage({super.key});
@@ -32,11 +59,17 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     _selectedGpuName = Pref.renderGpuName;
     _d3d11FlipModel = Pref.d3d11FlipModel;
     _adaptiveGpuVram = Pref.adaptiveGpuVram;
-    _loadGpus(force: false);
+    _isLoading = _manager.adapters.isEmpty;
+    _loadGpus(force: false, updateLoading: false);
   }
 
-  Future<void> _loadGpus({bool force = false}) async {
-    setState(() => _isLoading = true);
+  Future<void> _loadGpus({
+    bool force = false,
+    bool updateLoading = true,
+  }) async {
+    if (updateLoading && mounted) {
+      setState(() => _isLoading = true);
+    }
     await _manager.probeAdapters(force: force);
     if (mounted) {
       setState(() => _isLoading = false);
@@ -383,7 +416,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    '当前渲染活跃设备',
+                                    '当前选定目标设备',
                                     style: TextStyle(
                                       color: colorScheme.primary,
                                       fontWeight: FontWeight.bold,
@@ -610,6 +643,11 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                 setState(() => _adaptiveGpuVram = val);
                 await GStorage.setting.put(SettingBoxKey.adaptiveGpuVram, val);
                 await PlPlayerController.instance?.applyGpuSettings();
+                SmartDialog.showToast(
+                  val
+                      ? '已开启显存预算自适应，下次播放时生效'
+                      : '已关闭显存预算自适应，下次播放时生效',
+                );
               },
             ),
             const Divider(height: 16),

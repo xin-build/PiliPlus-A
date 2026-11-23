@@ -30,7 +30,7 @@ abstract final class DownloadHttp {
       seasonId: entry.seasonId,
       epid: ep?.episodeId,
       qn: entry.preferedVideoQuality,
-      tryLook: Pref.trialVipQuality || (!isLogin && Pref.p1080),
+      tryLook: !isLogin && Pref.p1080,
       videoType: switch (ep?.from) {
         'pugv' => VideoType.pugv,
         != null when isLogin => VideoType.pgc,

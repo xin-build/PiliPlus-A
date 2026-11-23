@@ -67,7 +67,7 @@ List<SettingsModel> get playSettings => [
     title: '超分辨率',
     leading: const Icon(Icons.stay_current_landscape_outlined),
     getSubtitle: () =>
-        '当前:「${Pref.superResolutionType.label}」\n默认设置对番剧生效, 其他视频默认关闭\n超分辨率需要启用硬件解码, 若启用硬件解码后仍然不生效, 尝试切换硬件解码器为 auto-copy',
+        '当前:「${Pref.superResolutionType.label}」\n默认设置对番剧生效，其他视频默认关闭\n支持自适应锐化 (CAS) 与 Anime4K 着色器，启用硬解获得最佳性能',
     onTap: showSuperResolutionDialog,
   ),
   const SwitchModel(
@@ -141,8 +141,8 @@ List<SettingsModel> get playSettings => [
     defaultVal: true,
   ),
   const SwitchModel(
-    title: '显示高能进度条',
-    subtitle: '高能进度条反应了在时域上，单位时间内弹幕发送量的变化趋势',
+    title: '显示高能进度条（弹幕趋势图）',
+    subtitle: '播放器底部显示弹幕趋势图，反映单位时间内弹幕发送量的变化趋势',
     leading: Icon(Icons.show_chart),
     setKey: SettingBoxKey.showDmChart,
     defaultVal: false,
@@ -240,7 +240,7 @@ List<SettingsModel> get playSettings => [
     suffix: 's',
     key: SettingBoxKey.forwardFastDuration,
     values: [5, 10, 15, 20, 30],
-    defaultValue: 10,
+    defaultValue: Pref.fastForBackwardDuration,
     isFilter: false,
   ),
   getVideoFilterSelectModel(
@@ -248,7 +248,7 @@ List<SettingsModel> get playSettings => [
     suffix: 's',
     key: SettingBoxKey.backwardFastDuration,
     values: [5, 10, 15, 20, 30],
-    defaultValue: 10,
+    defaultValue: Pref.fastForBackwardDuration,
     isFilter: false,
   ),
   const SwitchModel(
@@ -274,7 +274,7 @@ List<SettingsModel> get playSettings => [
   ),
   const SwitchModel(
     title: 'AI 原声翻译',
-    subtitle: '在视频播放器底栏显示 AI 原声翻译/多语言配音切换按钮',
+    subtitle: '在视频播放器中支持哔哩哔哩 AI 多语言原声翻译音轨选择并在底栏显示切换按钮',
     leading: Icon(Icons.translate),
     setKey: SettingBoxKey.enableAiTranslate,
     defaultVal: true,
@@ -458,13 +458,6 @@ List<SettingsModel> get playSettings => [
     subtitle: '自定义播放器底栏控制按钮（AI原声翻译、超分、字幕等）显隐与排序',
     leading: const Icon(Icons.tune_outlined),
   ),
-  const SwitchModel(
-    title: '弹幕趋势图',
-    subtitle: '播放器底部显示弹幕趋势图（高能进度条）',
-    leading: Icon(Icons.show_chart),
-    setKey: SettingBoxKey.showDmChart,
-    defaultVal: false,
-  ),
   if (PlatformUtils.isMobile)
     const SwitchModel(
       title: '平板模式竖屏播放页转横屏时全屏',
@@ -473,13 +466,14 @@ List<SettingsModel> get playSettings => [
       setKey: SettingBoxKey.enableLandscapeAutoFullscreen,
       defaultVal: false,
     ),
-  const SwitchModel(
-    title: '启用 HDR 视频',
-    subtitle: '在 HDR 视频中覆盖设置，调用合适的解码与输出参数',
-    leading: Icon(Icons.settings_brightness_outlined),
-    setKey: SettingBoxKey.enableHDR,
-    defaultVal: true,
-  ),
+  if (Platform.isAndroid)
+    const SwitchModel(
+      title: '启用 HDR 视频',
+      subtitle: '在 HDR 视频中覆盖设置，调用合适的解码与输出参数',
+      leading: Icon(Icons.settings_brightness_outlined),
+      setKey: SettingBoxKey.enableHDR,
+      defaultVal: true,
+    ),
 ];
 
 Future<void> _showSubtitleDialog(

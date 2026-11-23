@@ -72,8 +72,32 @@ abstract final class VideoUtils {
 
     final targetUrl = uposUrl ?? mcdnUpgcxcode ?? (mcdnTf != null ? null : last);
 
-    if (defaultCDNService == CDNService.backupUrl ||
-        (isAudio && disableAudioCDN)) {
+    if (defaultCDNService == CDNService.backupUrl) {
+      final firstHost = Uri.tryParse(urls.first)?.host;
+      String? alternateUpos;
+      String? alternateAny;
+      for (final url in urls.skip(1)) {
+        final uri = Uri.tryParse(url);
+        final isDifferentHost =
+            firstHost == null || uri?.host != firstHost;
+        final isMcdn =
+            uri?.queryParameters['os'] == 'mcdn' || _mCdnTfRegex.hasMatch(url);
+        if (!isMcdn &&
+            isDifferentHost &&
+            (_mirrorRegex.hasMatch(url) ||
+                url.contains('.bilivideo.com/upgcxcode/') ||
+                url.contains('.akamaized.net/upgcxcode/'))) {
+          alternateUpos = url;
+          break;
+        }
+        if (alternateAny == null && !isMcdn && isDifferentHost) {
+          alternateAny = url;
+        }
+      }
+      return alternateUpos ?? alternateAny ?? targetUrl ?? last;
+    }
+
+    if (isAudio && disableAudioCDN) {
       return targetUrl ?? last;
     }
 

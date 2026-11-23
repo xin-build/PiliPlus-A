@@ -235,13 +235,6 @@ List<SettingsModel> get extraSettings => [
     defaultVal: false,
   ),
   const SwitchModel(
-    title: '启用AI原声翻译',
-    subtitle: '在视频播放器中支持哔哩哔哩 AI 多语言原声翻译音轨选择与切换',
-    leading: Icon(Icons.translate),
-    setKey: SettingBoxKey.enableAiTranslate,
-    defaultVal: true,
-  ),
-  const SwitchModel(
     title: '消息页禁用"收到的赞"功能',
     subtitle: '禁止打开入口，降低网络社交依赖',
     leading: Icon(Icons.beach_access_outlined),

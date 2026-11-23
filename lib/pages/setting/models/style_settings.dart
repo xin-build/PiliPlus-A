@@ -32,12 +32,12 @@ import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/ordered_multi_select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
-import 'package:PiliPlus/plugin/pl_player/models/bottom_control_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -434,19 +434,6 @@ List<SettingsModel> get styleSettings => [
     subtitle: '删除或调换搜索分类',
     leading: const Icon(Icons.manage_search_outlined),
   ),
-  NormalModel(
-    onTap: (context, setState) => Get.toNamed(
-      '/barSetting',
-      arguments: {
-        'key': SettingBoxKey.playerBottomBarSort,
-        'defaultBars': BottomControlType.values,
-        'title': '播放器底栏控制项',
-      },
-    ),
-    title: '播放器底栏控件编辑',
-    subtitle: '自定义播放器底栏控制按钮（AI原声翻译、超分、字幕等）显隐与排序',
-    leading: const Icon(Icons.tune_outlined),
-  ),
   SwitchModel(
     title: '返回时直接退出',
     subtitle: '开启后在主页任意tab按返回键都直接退出，关闭则先回到Navbar的第一个tab',
@@ -529,7 +516,7 @@ void _showUiScaleDialog(
               keyboardType: const .numberWithOptions(decimal: true),
               inputFormatters: [
                 LengthLimitingTextInputFormatter(4),
-                FilteringTextInputFormatter.allow(RegExp(r'[\d.]+')),
+                ...FilteringText.decimal,
               ],
               decoration: const InputDecoration(
                 labelText: '缩放比例',
@@ -571,6 +558,15 @@ void _showUiScaleDialog(
         ),
         TextButton(
           onPressed: () {
+            final parsed = double.tryParse(textController.text.trim());
+            if (parsed == null ||
+                !parsed.isFinite ||
+                parsed < minUiScale ||
+                parsed > maxUiScale) {
+              SmartDialog.showToast('请输入 $minUiScale - $maxUiScale 之间的缩放比例');
+              return;
+            }
+            uiScale = parsed.toPrecision(2);
             Navigator.pop(context);
             GStorage.setting.put(SettingBoxKey.uiScale, uiScale).whenComplete(
               () {
