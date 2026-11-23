@@ -173,6 +173,12 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
   late int? _width = widget.controller.player.state.width;
   late int? _height = widget.controller.player.state.height;
   late bool _visible = (_width ?? 0) > 0 && (_height ?? 0) > 0;
+  late bool _hasRenderedFrame =
+      _visible &&
+      widget.controller.id.value != null &&
+      widget.controller.rect.value != null &&
+      widget.controller.rect.value!.width > 1.0 &&
+      widget.controller.rect.value!.height > 1.0;
 
   bool _pauseDueToPauseUponEnteringBackgroundMode = false;
   // Public API:
@@ -328,10 +334,19 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
       widget.controller.player.stream.size.listen((value) {
         _width = value.$1;
         _height = value.$2;
-        final visible = _width! > 0 && _height! > 0;
-        if (_visible != visible) {
+        final hasSize = (_width ?? 0) > 0 && (_height ?? 0) > 0;
+        bool nextVisible = _visible;
+        if (hasSize) {
+          _hasRenderedFrame = true;
+          nextVisible = true;
+        } else if (!_hasRenderedFrame ||
+            widget.controller.player.state.playlist.medias.isEmpty) {
+          _hasRenderedFrame = false;
+          nextVisible = false;
+        }
+        if (_visible != nextVisible) {
           setState(() {
-            _visible = visible;
+            _visible = nextVisible;
           });
         }
       }),
@@ -416,51 +431,50 @@ class VideoState extends State<Video> with WidgetsBindingObserver {
                         child: FittedBox(
                           fit: videoViewParameters.fit,
                           alignment: videoViewParameters.alignment,
-                          child: ValueListenableBuilder<int?>(
-                            valueListenable: widget.controller.id,
-                            builder: (context, id, _) {
-                              return ValueListenableBuilder<Rect?>(
-                                valueListenable: widget.controller.rect,
-                                builder: (context, rect, _) {
-                                  if (id != null && rect != null && _visible) {
-                                    return SizedBox(
-                                      // Apply aspect ratio if provided.
-                                      width:
-                                          videoViewParameters.aspectRatio ==
-                                              null
+                          child: ValueListenableBuilder<({int? id, Rect? rect})>(
+                            valueListenable: widget.controller.output,
+                            builder: (context, output, _) {
+                              final id = output.id;
+                              final rect = output.rect;
+                              if (id != null && rect != null && _visible) {
+                                if (rect.width > 1.0 && rect.height > 1.0) {
+                                  _hasRenderedFrame = true;
+                                }
+                                final showPlaceholder =
+                                    !_hasRenderedFrame &&
+                                    rect.width <= 1.0 &&
+                                    rect.height <= 1.0;
+                                return SizedBox(
+                                  // Apply aspect ratio if provided.
+                                  width:
+                                      videoViewParameters.aspectRatio == null
                                           ? rect.width / devicePixelRatio
                                           : rect.height /
                                                 devicePixelRatio *
-                                                videoViewParameters
-                                                    .aspectRatio!,
-                                      height: rect.height / devicePixelRatio,
-                                      child: Stack(
-                                        children: [
-                                          const SizedBox(),
-                                          Positioned.fill(
-                                            child: Texture(
-                                              textureId: id,
-                                              filterQuality: videoViewParameters
-                                                  .filterQuality,
-                                            ),
-                                          ),
-                                          // Keep the |Texture| hidden before the first frame renders. In native implementation, if no default frame size is passed (through VideoController), a starting 1 pixel sized texture/surface is created to initialize the render context & check for H/W support.
-                                          // This is then resized based on the video dimensions & accordingly texture ID, texture, EGLDisplay, EGLSurface etc. (depending upon platform) are also changed. Just don't show that 1 pixel texture to the UI.
-                                          // NOTE: Unmounting |Texture| causes the |MarkTextureFrameAvailable| to not do anything on GNU/Linux.
-                                          if (rect.width <= 1.0 &&
-                                              rect.height <= 1.0)
-                                            Positioned.fill(
-                                              child: Container(
-                                                color: videoViewParameters.fill,
-                                              ),
-                                            ),
-                                        ],
+                                                videoViewParameters.aspectRatio!,
+                                  height: rect.height / devicePixelRatio,
+                                  child: Stack(
+                                    children: [
+                                      const SizedBox(),
+                                      Positioned.fill(
+                                        child: Texture(
+                                          textureId: id,
+                                          filterQuality:
+                                              videoViewParameters.filterQuality,
+                                        ),
                                       ),
-                                    );
-                                  }
-                                  return const SizedBox.shrink();
-                                },
-                              );
+                                      // Keep the |Texture| hidden before the first frame renders.
+                                      if (showPlaceholder)
+                                        Positioned.fill(
+                                          child: Container(
+                                            color: videoViewParameters.fill,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                );
+                              }
+                              return const SizedBox.shrink();
                             },
                           ),
                         ),

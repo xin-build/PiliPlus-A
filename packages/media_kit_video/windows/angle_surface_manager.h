@@ -19,12 +19,15 @@
 
 #include <d3d.h>
 #include <d3d11.h>
+#include <dxgi.h>
 #include <wrl.h>
 
 #include "utils.h"
 
 #include <cstdint>
 #include <functional>
+#include <mutex>
+#include <string>
 
 // |ANGLESurfaceManager| provides an abstraction around ANGLE to easily draw
 // OpenGL ES 2.0 content & read as D3D 11 texture using shared |HANDLE|.
@@ -37,26 +40,34 @@
 
 class ANGLESurfaceManager {
  public:
-  const int32_t width() const { return width_; }
-  const int32_t height() const { return height_; }
-  const HANDLE handle() const { return handle_; }
+  enum class DrawStatus {
+    kSuccess,
+    kSurfaceLost,
+    kContextLost,
+  };
 
-  ANGLESurfaceManager(int32_t width, int32_t height);
+  int32_t width() const { return width_; }
+  int32_t height() const { return height_; }
+  HANDLE handle() const { return handle_; }
+
+  ANGLESurfaceManager(int32_t width,
+                      int32_t height,
+                      std::string preferred_adapter = {});
 
   ~ANGLESurfaceManager();
 
-  void SetSize(int32_t width, int32_t height);
+  bool SetSize(int32_t width, int32_t height, bool force = false);
 
-  void Draw(std::function<void()> callback);
+  DrawStatus Draw(const std::function<void()>& callback);
 
   void Read();
 
-  void MakeCurrent(bool value);
+  bool MakeCurrent(bool value);
 
  private:
   void SwapBuffers();
 
-  void Create();
+  bool Create();
 
   void CleanUp(bool release_context);
 
@@ -68,20 +79,27 @@ class ANGLESurfaceManager {
 
   int32_t width_ = 1;
   int32_t height_ = 1;
+  std::string preferred_adapter_;
+  bool using_custom_adapter_ = false;
+  bool custom_luid_display_ = false;
+  bool registered_default_display_ref_ = false;
+
   HANDLE internal_handle_ = nullptr;
   HANDLE handle_ = nullptr;
 
-  // Sync |Draw| & |Read| calls.
-  HANDLE mutex_ = nullptr;
+  // Sync |Draw|, |Read|, & |SetSize| calls.
+  std::mutex mutex_;
   // D3D 11
-  ID3D11Device* d3d_11_device_ = nullptr;
-  ID3D11DeviceContext* d3d_11_device_context_ = nullptr;
+  Microsoft::WRL::ComPtr<ID3D11Device> d3d_11_device_;
+  Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d_11_device_context_;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> internal_d3d_11_texture_2D_;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> d3d_11_texture_2D_;
+  Microsoft::WRL::ComPtr<ID3D11Query> copy_sync_query_;
   // ANGLE
+  GLuint texture_ = 0;
   EGLSurface surface_ = EGL_NO_SURFACE;
   EGLDisplay display_ = EGL_NO_DISPLAY;
-  EGLContext context_ = nullptr;
+  EGLContext context_ = EGL_NO_CONTEXT;
   EGLConfig config_ = nullptr;
 
   static constexpr EGLint kEGLConfigurationAttributes[] = {
@@ -119,16 +137,20 @@ class ANGLESurfaceManager {
       EGL_PLATFORM_ANGLE_DEVICE_TYPE_HARDWARE_ANGLE,
       EGL_NONE,
   };
-  static constexpr EGLint kWrapDisplayAttributes[] = {
+  static constexpr EGLint kWarpDisplayAttributes[] = {
       EGL_PLATFORM_ANGLE_TYPE_ANGLE,
       EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
+#ifdef EGL_PLATFORM_ANGLE_DEVICE_TYPE_D3D_WARP_ANGLE
+      EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE,
+      EGL_PLATFORM_ANGLE_DEVICE_TYPE_D3D_WARP_ANGLE,
+#endif
       EGL_PLATFORM_ANGLE_ENABLE_AUTOMATIC_TRIM_ANGLE,
       EGL_TRUE,
       EGL_NONE,
   };
 
-  // Number of active instances of ANGLESurfaceManager.
-  static int32_t instance_count_;
+  // Number of active instances using shared EGL_DEFAULT_DISPLAY.
+  static int32_t default_display_instance_count_;
 };
 
 #endif  // ANGLE_SURFACE_MANAGER_H_
