@@ -35,6 +35,27 @@ abstract class PlatformVideoController {
   /// [Rect] of the video output, received from the native implementation.
   final ValueNotifier<Rect?> rect = ValueNotifier<Rect?>(null);
 
+  /// Coalesced texture ID & output [Rect] for single-pass widget rebuilds.
+  final ValueNotifier<({int? id, Rect? rect})> output =
+      ValueNotifier<({int? id, Rect? rect})>((id: null, rect: null));
+
+  /// Updates [id], [rect], and the coalesced [output] notifier together.
+  @protected
+  void updateOutput({int? id, Rect? rect}) {
+    final nextId = id ?? this.id.value;
+    final nextRect = rect ?? this.rect.value;
+    if (this.rect.value != nextRect) {
+      this.rect.value = nextRect;
+    }
+    if (this.id.value != nextId) {
+      this.id.value = nextId;
+    }
+    final next = (id: nextId, rect: nextRect);
+    if (output.value != next) {
+      output.value = next;
+    }
+  }
+
   /// {@macro platform_video_controller}
   PlatformVideoController(this.player, this.configuration);
 

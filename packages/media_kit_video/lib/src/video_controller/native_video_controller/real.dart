@@ -173,8 +173,7 @@ class NativeVideoController extends PlatformVideoController {
                     (rectArgs['height'] as num).toDouble(),
                   );
                   final int id = args['id'];
-                  _controllers[handle]?.rect.value = rect;
-                  _controllers[handle]?.id.value = id;
+                  _controllers[handle]?.updateOutput(id: id, rect: rect);
                   // Notify about the first frame being rendered.
                   if (rect.width > 0 && rect.height > 0) {
                     final completer = _controllers[handle]

@@ -757,16 +757,16 @@ class VideoDetailController extends GetxController
   Future<void> changeVideoQuality(VideoQuality newQa) async {
     if (currentVideoQa.value == newQa) return;
 
-    if (newQa.code > 80 && !isLoginVideo && !Pref.trialVipQuality) {
+    // 如果当前 Dash 列表已经包含目标画质，直接内存切换
+    final hasQualityInMemory =
+        data.dash?.video?.any((e) => e.quality.code == newQa.code) ?? false;
+    if (newQa.code > 80 && !isLoginVideo && !hasQualityInMemory) {
       SmartDialog.showToast('该画质需要登录账号才可使用');
       return;
     }
 
     final isWiFi = await ConnectivityUtils.isWiFi;
 
-    // 如果当前 Dash 列表已经包含目标画质，直接内存切换
-    final hasQualityInMemory =
-        data.dash?.video?.any((e) => e.quality.code == newQa.code) ?? false;
     if (hasQualityInMemory) {
       plPlayerController.cacheVideoQa = newQa.code;
       currentVideoQa.value = newQa;
@@ -936,7 +936,7 @@ class VideoDetailController extends GetxController
   final currLang = Rxn<String>();
   void setLanguage(String language) {
     if (currLang.value == language) return;
-    if (!isLoginVideo && !Pref.trialVipQuality) {
+    if (!isLoginVideo) {
       SmartDialog.showToast('账号未登录');
       return;
     }

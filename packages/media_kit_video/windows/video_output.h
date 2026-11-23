@@ -15,8 +15,12 @@
 #include <render.h>
 #include <render_gl.h>
 
+#include <atomic>
 #include <future>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 
 #include <flutter/method_channel.h>
 #include <flutter/plugin_registrar_windows.h>
@@ -40,26 +44,35 @@ typedef struct _VideoOutputConfiguration {
 
 class VideoOutput {
  public:
-  int64_t texture_id() const { return texture_id_; }
+  int64_t texture_id() const {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    return state_->current_id;
+  }
   int64_t width() const {
-    // H/W
-    if (surface_manager_ != nullptr && texture_id_) {
-      return surface_manager_->width();
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    const auto tex_id = state_->current_id;
+    if (state_->surface_manager != nullptr && tex_id != 0) {
+      return state_->surface_manager->width();
     }
-    // S/W
-    if (pixel_buffer_ != nullptr && texture_id_) {
-      return pixel_buffer_textures_.at(texture_id_)->width;
+    if (pixel_buffer_ != nullptr && tex_id != 0) {
+      auto it = state_->pixel_buffer_textures.find(tex_id);
+      if (it != state_->pixel_buffer_textures.end()) {
+        return it->second->width;
+      }
     }
     return width_.value_or(1);
   }
   int64_t height() const {
-    // H/W
-    if (surface_manager_ != nullptr && texture_id_) {
-      return surface_manager_->height();
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    const auto tex_id = state_->current_id;
+    if (state_->surface_manager != nullptr && tex_id != 0) {
+      return state_->surface_manager->height();
     }
-    // S/W
-    if (pixel_buffer_ != nullptr && texture_id_) {
-      return pixel_buffer_textures_.at(texture_id_)->height;
+    if (pixel_buffer_ != nullptr && tex_id != 0) {
+      auto it = state_->pixel_buffer_textures.find(tex_id);
+      if (it != state_->pixel_buffer_textures.end()) {
+        return it->second->height;
+      }
     }
     return height_.value_or(1);
   }
@@ -77,13 +90,35 @@ class VideoOutput {
   void SetSize(std::optional<int64_t> width, std::optional<int64_t> height);
 
  private:
+  struct TextureState {
+    std::mutex mutex;
+    bool destroyed = false;
+    int64_t current_id = 0;
+    std::shared_ptr<ANGLESurfaceManager> surface_manager;
+    std::unordered_map<int64_t, std::unique_ptr<flutter::TextureVariant>>
+        texture_variants;
+    std::unordered_map<int64_t,
+                       std::unique_ptr<FlutterDesktopGpuSurfaceDescriptor>>
+        textures;
+    std::unordered_map<int64_t, std::unique_ptr<FlutterDesktopPixelBuffer>>
+        pixel_buffer_textures;
+  };
+
   void NotifyRender();
 
   void Render();
 
   void CheckAndResize();
 
-  void Resize(int64_t required_width, int64_t required_height);
+  void Resize(int64_t required_width,
+              int64_t required_height,
+              bool force = false);
+
+  bool InitializeHWContext(int64_t initial_width, int64_t initial_height);
+
+  bool RecoverGLAndRenderContext();
+
+  void FreeRenderContext();
 
   int64_t GetVideoWidth();
 
@@ -92,34 +127,23 @@ class VideoOutput {
   std::optional<int64_t> height_ = std::nullopt;
   std::optional<int64_t> width_ = std::nullopt;
   VideoOutputConfiguration configuration_ = VideoOutputConfiguration{};
+  std::string preferred_adapter_;
 
   mpv_handle* handle_ = nullptr;
   mpv_render_context* render_context_ = nullptr;
-  int64_t texture_id_ = 0;
   flutter::PluginRegistrarWindows* registrar_ = nullptr;
   ThreadPool* thread_pool_ref_ = nullptr;
-  // For preventing any asynchronous operations (primarily texture objects
-  // deletion after unregister in |Resize|) access this object after
-  // destruction.
-  bool destroyed_ = false;
 
-  std::mutex textures_mutex_ = std::mutex();
+  std::atomic<bool> destroyed_{false};
+  std::atomic<bool> render_pending_{false};
 
-  std::unordered_map<int64_t, std::unique_ptr<flutter::TextureVariant>>
-      texture_variants_ = {};
+  std::shared_ptr<TextureState> state_ = std::make_shared<TextureState>();
 
   // H/W rendering.
-
-  std::unique_ptr<ANGLESurfaceManager> surface_manager_ = nullptr;
-  std::unordered_map<int64_t,
-                     std::unique_ptr<FlutterDesktopGpuSurfaceDescriptor>>
-      textures_ = {};
+  std::shared_ptr<ANGLESurfaceManager> surface_manager_;
 
   // S/W rendering.
-
   std::unique_ptr<uint8_t[]> pixel_buffer_ = nullptr;
-  std::unordered_map<int64_t, std::unique_ptr<FlutterDesktopPixelBuffer>>
-      pixel_buffer_textures_ = {};
 
   // Public notifier. This is called when a new texture is registered & texture
   // ID is changed. Only happens when video output resolution changes.

@@ -14,7 +14,7 @@ import 'package:flutter/services.dart'
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
-class PlayerFocus extends StatelessWidget {
+class PlayerFocus extends StatefulWidget {
   const PlayerFocus({
     super.key,
     required this.child,
@@ -34,6 +34,19 @@ class PlayerFocus extends StatelessWidget {
   final ValueGetter<bool>? onSkipSegment;
   final VoidCallback? onRefresh;
 
+  @override
+  State<PlayerFocus> createState() => _PlayerFocusState();
+}
+
+class _PlayerFocusState extends State<PlayerFocus> {
+  PlPlayerController get plPlayerController => widget.plPlayerController;
+  CommonIntroController? get introController => widget.introController;
+
+  Timer? _volumeRepeatTimer;
+  Timer? _seekBackwardTimer;
+  Timer? _speedupHoldTimer;
+  bool _isHoldingBackward = false;
+
   static bool _shouldHandle(LogicalKeyboardKey logicalKey) {
     return logicalKey == LogicalKeyboardKey.tab ||
         logicalKey == LogicalKeyboardKey.arrowLeft ||
@@ -42,10 +55,51 @@ class PlayerFocus extends StatelessWidget {
         logicalKey == LogicalKeyboardKey.arrowDown;
   }
 
+  void _cancelVolumeRepeat() {
+    _volumeRepeatTimer?.cancel();
+    _volumeRepeatTimer = null;
+  }
+
+  void _cancelSeekBackward({bool finishSeek = false}) {
+    _seekBackwardTimer?.cancel();
+    _seekBackwardTimer = null;
+    if (_isHoldingBackward) {
+      _isHoldingBackward = false;
+      if (finishSeek && hasPlayer) {
+        plPlayerController.multiBackwardEnd();
+      }
+    }
+  }
+
+  void _cancelSpeedupHold({bool releaseSpeedup = false}) {
+    _speedupHoldTimer?.cancel();
+    _speedupHoldTimer = null;
+    if (releaseSpeedup && plPlayerController.longPressStatus.value) {
+      plPlayerController.setLongPressStatus(false);
+    }
+  }
+
+  void _cancelAllKeyHolds() {
+    _cancelVolumeRepeat();
+    _cancelSeekBackward(finishSeek: true);
+    _cancelSpeedupHold(releaseSpeedup: true);
+  }
+
+  @override
+  void dispose() {
+    _cancelAllKeyHolds();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Focus(
       autofocus: true,
+      onFocusChange: (hasFocus) {
+        if (!hasFocus) {
+          _cancelAllKeyHolds();
+        }
+      },
       onKeyEvent: (node, event) {
         final handled = _handleKey(context, event);
         if (handled || _shouldHandle(event.logicalKey)) {
@@ -53,7 +107,7 @@ class PlayerFocus extends StatelessWidget {
         }
         return KeyEventResult.ignored;
       },
-      child: child,
+      child: widget.child,
     );
   }
 
@@ -86,15 +140,14 @@ class PlayerFocus extends StatelessWidget {
     if (event is KeyDownEvent) {
       if (hasPlayer) {
         _setVolume(isIncrease: isIncrease);
-        plPlayerController
-          ..longPressTimer?.cancel()
-          ..longPressTimer = Timer.periodic(
-            const Duration(milliseconds: 150),
-            (_) => _setVolume(isIncrease: isIncrease),
-          );
+        _cancelVolumeRepeat();
+        _volumeRepeatTimer = Timer.periodic(
+          const Duration(milliseconds: 150),
+          (_) => _setVolume(isIncrease: isIncrease),
+        );
       }
     } else if (event is KeyUpEvent) {
-      plPlayerController.cancelLongPressTimer();
+      _cancelVolumeRepeat();
     }
   }
 
@@ -111,7 +164,7 @@ class PlayerFocus extends StatelessWidget {
       }
       if (event is KeyDownEvent) {
         if (plPlayerController.isLive) {
-          onRefresh?.call();
+          widget.onRefresh?.call();
         } else {
           introController!.onStartTriple();
         }
@@ -137,18 +190,16 @@ class PlayerFocus extends StatelessWidget {
           if (hasPlayer) {
             plPlayerController
               ..hidePreviewIfNeeded()
-              ..seekPosition.value = plPlayerController.position.value
-              ..longPressTimer?.cancel()
-              ..longPressTimer = Timer.periodic(
-                const Duration(milliseconds: 200),
-                plPlayerController.multiBackwardStart,
-              );
+              ..seekPosition.value = plPlayerController.position.value;
+            _seekBackwardTimer?.cancel();
+            _isHoldingBackward = true;
+            _seekBackwardTimer = Timer.periodic(
+              const Duration(milliseconds: 200),
+              plPlayerController.multiBackwardStart,
+            );
           }
         } else if (event is KeyUpEvent) {
-          plPlayerController.cancelLongPressTimer();
-          if (hasPlayer) {
-            plPlayerController.multiBackwardEnd();
-          }
+          _cancelSeekBackward(finishSeek: true);
         }
       }
       return true;
@@ -158,17 +209,18 @@ class PlayerFocus extends StatelessWidget {
       if (!plPlayerController.isLive) {
         if (event is KeyDownEvent) {
           if (hasPlayer && !plPlayerController.longPressStatus.value) {
-            plPlayerController
-              ..longPressTimer?.cancel()
-              ..longPressTimer = Timer(
-                const Duration(milliseconds: 200),
-                () => plPlayerController
-                  ..cancelLongPressTimer()
-                  ..setLongPressStatus(true),
-              );
+            _speedupHoldTimer?.cancel();
+            _speedupHoldTimer = Timer(
+              const Duration(milliseconds: 200),
+              () {
+                _speedupHoldTimer = null;
+                plPlayerController.setLongPressStatus(true);
+              },
+            );
           }
         } else if (event is KeyUpEvent) {
-          plPlayerController.cancelLongPressTimer();
+          _speedupHoldTimer?.cancel();
+          _speedupHoldTimer = null;
           if (hasPlayer) {
             if (plPlayerController.longPressStatus.value) {
               plPlayerController.setLongPressStatus(false);
@@ -186,7 +238,7 @@ class PlayerFocus extends StatelessWidget {
     if (event is KeyDownEvent) {
       switch (key) {
         case LogicalKeyboardKey.space:
-          if (plPlayerController.isLive || canPlay!()) {
+          if (plPlayerController.isLive || widget.canPlay!()) {
             if (hasPlayer) {
               plPlayerController.onDoubleTapCenter();
             }
@@ -255,10 +307,10 @@ class PlayerFocus extends StatelessWidget {
           return true;
 
         case LogicalKeyboardKey.enter:
-          if (onSkipSegment?.call() ?? false) {
+          if (widget.onSkipSegment?.call() ?? false) {
             return true;
           }
-          onSendDanmaku();
+          widget.onSendDanmaku();
           return true;
       }
 

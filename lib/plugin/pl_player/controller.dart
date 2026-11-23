@@ -76,9 +76,10 @@ typedef PlayOwner = ({String tag, Type? type});
 
 class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? _videoPlayerController;
-  VideoController? _videoController;
+  final Rxn<VideoController> rxVideoController = Rxn<VideoController>();
 
   static PlPlayerController? _instance;
+  static final Rx<PlayOwner?> rxPlayOwner = Rx<PlayOwner?>(null);
 
   PlayerStatus playerStatus = .paused;
 
@@ -174,7 +175,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? get videoPlayerController => _videoPlayerController;
 
   /// [videoController] instance of Player
-  VideoController? get videoController => _videoController;
+  VideoController? get videoController => rxVideoController.value;
 
   bool isMuted = false;
 
@@ -485,15 +486,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       : Pref.defaultVideoQa;
   late int cacheAudioQa = Pref.defaultAudioQa;
   bool enableHeart = true;
-  late final bool enableHDR = Pref.enableHDR;
+  late final bool enableHDR = Platform.isAndroid && Pref.enableHDR;
 
   bool? _canHDR;
   String? get hwdec =>
-      Platform.isAndroid && enableHDR && _canHDR == true
+      enableHDR && _canHDR == true
           ? 'mediacodec,auto'
           : (Pref.enableHA ? Pref.hardwareDecoding : null);
   String get vo =>
-      Platform.isAndroid && enableHDR && _canHDR == true
+      enableHDR && _canHDR == true
           ? 'mediacodec_embed,gpu'
           : Pref.videoOutput;
 
@@ -573,6 +574,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }) {
     _playCallBack = playCallBack;
     _playOwner = playOwner;
+    rxPlayOwner.value = playOwner;
   }
 
   static PlayOwner? _playOwner;
@@ -785,8 +787,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         _clearPreview();
       }
       cancelLongPressTimer();
-      if (_videoPlayerController != null &&
-          _videoPlayerController!.state.playing) {
+      if (longPressStatus.value) {
+        await setLongPressStatus(false);
+      }
+      final existingPlayer = _videoPlayerController;
+      final canReplaceSeamlessly =
+          !_needReinitPlayer &&
+          existingPlayer != null &&
+          existingPlayer.current.isNotEmpty;
+      if (!canReplaceSeamlessly &&
+          existingPlayer != null &&
+          existingPlayer.state.playing) {
         await pause(notify: false);
       }
 
@@ -798,9 +809,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       if (_playerCount == 0) {
         _removeListeners();
+        _lastShaderPlayer = null;
+        _lastAppliedShaderType = null;
         _videoPlayerController?.dispose();
         _videoPlayerController = null;
-        _videoController = null;
+        rxVideoController.value = null;
         return;
       }
 
@@ -847,6 +860,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
               ? Pref.superResolutionType
               : SuperResolutionType.disable)
           .obs;
+  NativePlayer? _lastShaderPlayer;
+  SuperResolutionType? _lastAppliedShaderType;
+
   Future<void> setShader([SuperResolutionType? type, NativePlayer? pp]) async {
     if (type == null) {
       type = superResolutionType.value;
@@ -861,11 +877,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
     final targetPlayer = pp ?? _videoPlayerController;
     if (targetPlayer == null) return;
+    if (identical(_lastShaderPlayer, targetPlayer) &&
+        _lastAppliedShaderType == type) {
+      return;
+    }
     switch (type) {
       case SuperResolutionType.disable:
-        return targetPlayer.command(const ['change-list', 'glsl-shaders', 'clr', '']);
+        await targetPlayer.command(const ['change-list', 'glsl-shaders', 'clr', '']);
       case SuperResolutionType.efficiency:
-        return targetPlayer.command([
+        await targetPlayer.command([
           'change-list',
           'glsl-shaders',
           'set',
@@ -875,7 +895,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           ),
         ]);
       case SuperResolutionType.quality:
-        return targetPlayer.command([
+        await targetPlayer.command([
           'change-list',
           'glsl-shaders',
           'set',
@@ -885,7 +905,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           ),
         ]);
       case SuperResolutionType.cas:
-        return targetPlayer.command([
+        await targetPlayer.command([
           'change-list',
           'glsl-shaders',
           'set',
@@ -895,9 +915,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           ),
         ]);
     }
+    _lastShaderPlayer = targetPlayer;
+    _lastAppliedShaderType = type;
   }
 
   bool _needReinitPlayer = false;
+  bool get needReinitPlayer => _needReinitPlayer;
+  String? _initGpuAdapter;
+  bool? _initD3d11Flip;
 
   Future<void> applyGpuSettings() async {
     await GpuDeviceManager.instance.probeAdapters();
@@ -905,29 +930,32 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (player == null) return;
     if (_playerCount == 0) {
       _removeListeners();
+      _lastShaderPlayer = null;
+      _lastAppliedShaderType = null;
       _videoPlayerController = null;
-      _videoController = null;
+      rxVideoController.value = null;
       await player.dispose();
       return;
     }
-    _needReinitPlayer = true;
     try {
       final adapter = GpuDeviceManager.instance.getEffectiveGpuAdapter();
-      if (Platform.isWindows) {
-        player
-          ..setProperty('d3d11-adapter', adapter ?? '')
-          ..setProperty('vulkan-device', adapter ?? '')
-          ..setProperty(
-            'd3d11-flip',
-            Pref.d3d11FlipModel ? 'yes' : 'no',
-          );
-      } else if (Platform.isLinux) {
-        player.setProperty('vulkan-device', adapter ?? '');
+      final flip = Pref.d3d11FlipModel;
+      final backendChanged =
+          (Platform.isWindows &&
+              (adapter != _initGpuAdapter || flip != _initD3d11Flip)) ||
+          (Platform.isLinux && adapter != _initGpuAdapter);
+      if (backendChanged) {
+        // Defer GPU adapter / flip model rebinding to next playback instead of
+        // mutating d3d11-adapter/d3d11-flip on a live ANGLE surface.
+        _needReinitPlayer = true;
       }
       if (PlatformUtils.isDesktop) {
         player.setProperty(
           'demuxer-max-bytes',
-          _resolvedDemuxerMaxBytes().toString(),
+          (isLive
+                  ? _resolvedLiveDemuxerMaxBytes(liveBuffer)
+                  : _resolvedDemuxerMaxBytes())
+              .toString(),
         );
       }
     } catch (_) {}
@@ -939,6 +967,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       await GpuDeviceManager.instance.probeAdapters();
     }
     final effectiveGpu = GpuDeviceManager.instance.getEffectiveGpuAdapter();
+    final d3d11Flip = Pref.d3d11FlipModel;
+    _initGpuAdapter = effectiveGpu;
+    _initD3d11Flip = d3d11Flip;
+    final lavcThreads = Platform.numberOfProcessors
+        .clamp(2, PlatformUtils.isMobile ? 4 : 8)
+        .toString();
     final opt = {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
@@ -947,7 +981,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       'demuxer-hysteresis-secs': '0',
       'cache-pause-initial': 'no',
       'cache-pause-wait': '0.4',
-      'target-colorspace-hint': (enableHDR && _canHDR == true) ? 'yes' : 'no',
+      'framedrop': 'vo',
+      'hr-seek-framedrop': 'yes',
+      'mc': '0.5',
+      'vd-lavc-threads': lavcThreads,
+      'target-colorspace-hint':
+          (Platform.isAndroid && enableHDR && _canHDR == true) ? 'yes' : 'no',
       if (PlatformUtils.isDesktop) ...{
         'scale': 'bilinear',
         'cscale': 'bilinear',
@@ -965,7 +1004,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           'd3d11-adapter': effectiveGpu,
           'vulkan-device': effectiveGpu,
         },
-        'd3d11-flip': Pref.d3d11FlipModel ? 'yes' : 'no',
+        'd3d11-flip': d3d11Flip ? 'yes' : 'no',
         'd3d11-exclusive-fs': 'no',
       },
       if (Platform.isLinux) ...{
@@ -991,9 +1030,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       PlatformUtils.isMobile ? Pref.playerVolume / 100 : volume.value,
     );
 
-    assert(_videoController == null);
+    assert(rxVideoController.value == null);
 
-    _videoController = await VideoController.create(
+    rxVideoController.value = await VideoController.create(
       player,
       configuration: VideoControllerConfiguration(
         enableHardwareAcceleration: hwdec != null,
@@ -1021,6 +1060,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       GpuDeviceManager.instance.resolveDemuxerMaxBytes(
         (Pref.bufferSize.clamp(32.0, 2048.0) * 0x100000).toInt(),
       );
+
+  int _resolvedLiveDemuxerMaxBytes(Map<String, String> liveBuf) {
+    final parsed = int.tryParse(liveBuf['demuxer-max-bytes'] ?? '');
+    final userBytes = parsed ?? _resolvedDemuxerMaxBytes();
+    return GpuDeviceManager.instance.resolveDemuxerMaxBytes(userBytes);
+  }
+
   Map<String, String> get liveBuffer => Pref.initLiveBuffer();
 
   // 配置播放器
@@ -1039,8 +1085,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (_needReinitPlayer && player != null) {
       _needReinitPlayer = false;
       _removeListeners();
+      _lastShaderPlayer = null;
+      _lastAppliedShaderType = null;
       _videoPlayerController = null;
-      _videoController = null;
+      rxVideoController.value = null;
       await player.dispose();
       player = null;
     }
@@ -1049,9 +1097,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       player = await _initPlayer();
       if (_playerCount == 0) {
         _removeListeners();
+        _lastShaderPlayer = null;
+        _lastAppliedShaderType = null;
         player.dispose();
         player = null;
-        _videoController = null;
+        rxVideoController.value = null;
         return;
       }
       _videoPlayerController = player;
@@ -1060,18 +1110,21 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     try {
       player.setProperty(
         'target-colorspace-hint',
-        (enableHDR && _canHDR == true) ? 'yes' : 'no',
+        (Platform.isAndroid && enableHDR && _canHDR == true) ? 'yes' : 'no',
       );
     } catch (_) {}
 
     await setShader(null, player);
 
+    final liveBuf = isLive ? liveBuffer : const <String, String>{};
     final Map<String, String> extras = {
       if (dataSource is FileSource)
         'cache': 'no'
-      else if (isLive)
-        ...liveBuffer
-      else ...{
+      else if (isLive) ...{
+        ...liveBuf,
+        if (PlatformUtils.isDesktop)
+          'demuxer-max-bytes': _resolvedLiveDemuxerMaxBytes(liveBuf).toString(),
+      } else ...{
         ...buffer,
         if (PlatformUtils.isDesktop)
           'demuxer-max-bytes': _resolvedDemuxerMaxBytes().toString(),
@@ -1079,7 +1132,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       'video-rotate': ?rotate?.toString(),
     };
 
-    clearNormAf();
+    clearNormAf(player);
     String video = dataSource.videoSource;
     if (dataSource.audioSource case final audio? when (audio.isNotEmpty)) {
       if (onlyPlayAudio.value) {
@@ -1126,6 +1179,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         extras: extras.isEmpty ? null : extras,
       ),
       play: false,
+      keepPreviousFrame: player.current.isNotEmpty,
     );
   }
 
@@ -1136,7 +1190,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (_videoPlayerController case final ctr? when (ctr.current.isNotEmpty)) {
       var media = ctr.current.last;
       if (!isLive) media = media.copyWith(start: ctr.state.position);
-      return ctr.open(media, play: true);
+      return ctr.open(
+        media,
+        play: true,
+        keepPreviousFrame: true,
+      );
     }
     return null;
   }
@@ -1178,8 +1236,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _wakeLockTimer = null;
   }
 
+  void _setWakeLock(bool enable) {
+    WakelockPlus.toggle(enable: enable).catchError((_) {});
+  }
+
   void _stopWakeLock() {
-    WakelockPlus.disable();
+    _setWakeLock(false);
     _updatePlaybackState(debugLabel: 'onVideoPaused');
   }
 
@@ -1206,7 +1268,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           playerStatus = .playing;
           _stopWakeLockTimer();
           _updatePlaybackState();
-          WakelockPlus.enable();
+          _setWakeLock(true);
 
           if (_isAutoEnterPip) {
             if (_isCurrVideoPage) {
@@ -1368,46 +1430,38 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  late final PlaybackSpeedCoordinator _speedCoordinator =
+      PlaybackSpeedCoordinator(initialSpeed: _playbackSpeed.value);
+
   /// 设置倍速
   Future<void> setPlaybackSpeed(double speed) async {
     if (!longPressStatus.value) {
-      lastPlaybackSpeed = playbackSpeed;
+      lastPlaybackSpeed = speed;
     }
-
-    final player = _videoPlayerController;
-    final prevSpeed = _playbackSpeed.value;
     if (!isLive) {
       _playbackSpeed.value = speed;
     }
+    await _speedCoordinator.enqueue(speed, _applyNativePlaybackSpeed);
+  }
 
-    if (player != null) {
-      if (!isLive && speed != prevSpeed) {
-        final readahead = Pref.bufferSec.clamp(
-          8.0,
-          speed > 1.05 ? 40.0 : 20.0,
-        );
-        try {
-          player
-            ..setProperty(
-              'demuxer-readahead-secs',
-              readahead.toStringAsFixed(3),
-            )
-            ..setProperty('demuxer-donate-buffer', 'no')
-            ..setProperty('demuxer-hysteresis-secs', '0');
-        } catch (_) {}
-      }
-      if (speed != prevSpeed || speed != player.state.rate) {
-        await player.setRate(speed);
+  Future<void> _applyNativePlaybackSpeed(
+    double targetSpeed,
+    bool Function() isLatest,
+  ) async {
+    final player = _videoPlayerController;
+    if (player != null && isLatest()) {
+      if (targetSpeed != player.state.rate) {
+        await player.setRate(targetSpeed);
       }
     }
-
+    if (!isLatest()) return;
     _updatePlaybackState();
     if (danmakuController != null) {
       try {
         danmakuController?.updateOption(
           danmakuController!.option.copyWith(
-            duration: DanmakuOptions.danmakuDuration / speed,
-            staticDuration: DanmakuOptions.danmakuStaticDuration / speed,
+            duration: DanmakuOptions.danmakuDuration / targetSpeed,
+            staticDuration: DanmakuOptions.danmakuStaticDuration / targetSpeed,
           ),
         );
       } catch (_) {}
@@ -1433,6 +1487,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 暂停播放
   Future<void> pause({bool notify = true, bool isInterrupt = false}) async {
+    if (longPressStatus.value) {
+      await setLongPressStatus(false);
+    }
     await _videoPlayerController?.pause();
     playerStatus = .paused;
 
@@ -1544,7 +1601,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (isLive) {
       return;
     }
-    if (controlsLock.value) {
+    if (val && controlsLock.value) {
       return;
     }
     if (longPressStatus.value == val) {
@@ -1552,18 +1609,24 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
     if (val) {
       if (playerStatus.isPlaying) {
-        lastPlaybackSpeed = playbackSpeed;
-        longPressStatus.value = val;
+        final baseSpeed = playbackSpeed;
+        final targetSpeed = enableAutoLongPressSpeed
+            ? baseSpeed * 2
+            : longPressSpeed;
+        lastPlaybackSpeed = baseSpeed;
+        longPressStatus.value = true;
+        _playbackSpeed.value = targetSpeed;
         HapticFeedback.lightImpact();
-        await setPlaybackSpeed(
-          enableAutoLongPressSpeed ? playbackSpeed * 2 : longPressSpeed,
+        await _speedCoordinator.enterLongPress(
+          targetSpeed,
+          _applyNativePlaybackSpeed,
         );
       }
     } else {
-      // if (kDebugMode) debugPrint('$playbackSpeed');
       final restoreSpeed = lastPlaybackSpeed;
-      longPressStatus.value = val;
-      await setPlaybackSpeed(restoreSpeed);
+      longPressStatus.value = false;
+      _playbackSpeed.value = restoreSpeed;
+      await _speedCoordinator.exitLongPress(_applyNativePlaybackSpeed);
     }
   }
 
@@ -1888,16 +1951,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     _removeListeners();
+    _lastShaderPlayer = null;
+    _lastAppliedShaderType = null;
     _positionListeners.clear();
     _statusListeners.clear();
     _stopWakeLockTimer();
-    WakelockPlus.disable();
+    _setWakeLock(false);
     if (kDebugMode) {
       debugPrint('dispose player');
     }
     final playerToDispose = _videoPlayerController;
     _videoPlayerController = null;
-    _videoController = null;
+    rxVideoController.value = null;
     _instance = null;
     videoPlayerServiceHandler?.clear();
     playerToDispose?.dispose();
@@ -2082,5 +2147,60 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       return;
     }
     Get.back();
+  }
+}
+
+/// Serializes playback rate updates and coalesces superseded transitions
+/// (such as rapid long-press speedup press/release) so the native player
+/// always settles on the latest requested speed in strict order.
+class PlaybackSpeedCoordinator {
+  PlaybackSpeedCoordinator({double initialSpeed = 1.0})
+    : _targetSpeed = initialSpeed,
+      _lastRegularSpeed = initialSpeed;
+
+  int _token = 0;
+  Future<void> _queue = Future<void>.value();
+  double _targetSpeed;
+  double _lastRegularSpeed;
+  bool _longPressActive = false;
+
+  double get targetSpeed => _targetSpeed;
+  double get lastRegularSpeed => _lastRegularSpeed;
+  bool get isLongPressActive => _longPressActive;
+
+  Future<void> enqueue(
+    double speed,
+    Future<void> Function(double targetSpeed, bool Function() isLatest) apply,
+  ) {
+    final token = ++_token;
+    _targetSpeed = speed;
+    if (!_longPressActive) {
+      _lastRegularSpeed = speed;
+    }
+    final next = _queue.catchError((_) {}).then((_) async {
+      if (token != _token) return;
+      await apply(speed, () => token == _token);
+    });
+    _queue = next;
+    return next;
+  }
+
+  Future<void> enterLongPress(
+    double speedupTarget,
+    Future<void> Function(double targetSpeed, bool Function() isLatest) apply,
+  ) {
+    if (_longPressActive) return _queue;
+    _lastRegularSpeed = _targetSpeed;
+    _longPressActive = true;
+    return enqueue(speedupTarget, apply);
+  }
+
+  Future<void> exitLongPress(
+    Future<void> Function(double targetSpeed, bool Function() isLatest) apply,
+  ) {
+    if (!_longPressActive) return _queue;
+    final restore = _lastRegularSpeed;
+    _longPressActive = false;
+    return enqueue(restore, apply);
   }
 }

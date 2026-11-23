@@ -46,5 +46,7 @@ enum HwDecType {
       ? kDebugMode
             ? autoSafe.hwdec
             : [mediacodec.hwdec, autoSafe.hwdec].join(',')
+      : Platform.isWindows
+      ? d3d11vaCopy.hwdec
       : auto.hwdec;
 }

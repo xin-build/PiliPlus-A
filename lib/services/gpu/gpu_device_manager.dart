@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:PiliPlus/services/gpu/native_gpu_compute.dart';
+import 'package:PiliPlus/services/gpu/windows_gpu_probe.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart';
@@ -275,6 +277,10 @@ class GpuDeviceManager {
         }
       }
 
+      if (WindowsGpuProbe.syncDirectXUserGpuPreference(exe, prefValue)) {
+        return;
+      }
+
       if (prefValue != null) {
         await Process.run('reg', [
           'add',
@@ -304,12 +310,24 @@ class GpuDeviceManager {
   /// Cap the user's forward cache only for iGPU, virtual, or low-VRAM adapters.
   /// Discrete GPUs keep the configured buffer.
   int resolveDemuxerMaxBytes(int userBytes) {
-    if (!Pref.adaptiveGpuVram || !PlatformUtils.isDesktop) return userBytes;
-    final active = getActiveAdapterInfo();
-    if (active == null) return userBytes;
-    final lowVram = active.vramBytes > 0 && active.vramMB < 2048;
+    if (!PlatformUtils.isDesktop) return userBytes;
+    return resolveDemuxerMaxBytesForAdapter(
+      getActiveAdapterInfo(),
+      userBytes,
+      adaptiveGpuVram: Pref.adaptiveGpuVram,
+    );
+  }
+
+  /// Pure adapter-based demuxer budget calculation used by [resolveDemuxerMaxBytes].
+  int resolveDemuxerMaxBytesForAdapter(
+    GpuAdapterInfo? active,
+    int userBytes, {
+    required bool adaptiveGpuVram,
+  }) {
+    if (!adaptiveGpuVram || active == null) return userBytes;
+    final lowVram = active.vramBytes > 0 && active.vramMB < 1900;
     if (active.isIntegrated || active.isVirtual || lowVram) {
-      final cap = getAdaptiveDemuxerBytes();
+      final cap = getAdaptiveDemuxerBytesForAdapter(active);
       return userBytes < cap ? userBytes : cap;
     }
     return userBytes;
@@ -318,8 +336,11 @@ class GpuDeviceManager {
   /// Calculate adaptive demuxer buffer limit based on selected GPU VRAM
   int getAdaptiveDemuxerBytes() {
     if (!PlatformUtils.isDesktop) return 134217728; // 128MB
-    final activeGpu = getActiveAdapterInfo();
+    return getAdaptiveDemuxerBytesForAdapter(getActiveAdapterInfo());
+  }
 
+  /// Calculate adaptive demuxer buffer limit for a given [activeGpu].
+  int getAdaptiveDemuxerBytesForAdapter(GpuAdapterInfo? activeGpu) {
     if (activeGpu != null) {
       if (activeGpu.isDedicated && activeGpu.vramMB >= 3800) {
         // High-end dedicated GPU (>=4GB VRAM): 256MB demuxer cache
@@ -327,8 +348,8 @@ class GpuDeviceManager {
       } else if (activeGpu.isDedicated && activeGpu.vramMB >= 1900) {
         // Standard dedicated GPU (2GB-4GB VRAM): 160MB demuxer cache
         return 167772160;
-      } else if (activeGpu.isIntegrated) {
-        // Integrated GPU: conservative 96MB cache to prevent shared RAM pressure
+      } else if (activeGpu.isIntegrated || activeGpu.isVirtual) {
+        // Integrated or virtual GPU: conservative 96MB cache to prevent shared RAM pressure
         return 100663296;
       }
     }
@@ -449,124 +470,101 @@ class GpuDeviceManager {
   Future<List<GpuAdapterInfo>> _probeWindowsGpus() async {
     final List<GpuAdapterInfo> list = [];
 
-    try {
-      const psScript = r'''
-$regVram = @{}
-Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*" -ErrorAction SilentlyContinue | ForEach-Object {
-  $desc = $_."DriverDesc"
-  $qw = $_."HardwareInformation.qwMemorySize"
-  if ($desc -and $qw) { $regVram[$desc] = [int64]$qw }
-}
-Get-CimInstance Win32_VideoController | ForEach-Object {
-  $cap = $_.Caption
-  $ram = [int64]($_.AdapterRAM)
-  if ($regVram.ContainsKey($cap) -and $regVram[$cap] -gt $ram) {
-    $ram = $regVram[$cap]
-  }
-  [PSCustomObject]@{
-    Caption = $cap
-    AdapterRAM = $ram
-    DriverVersion = $_.DriverVersion
-    PNPDeviceID = $_.PNPDeviceID
-  }
-} | ConvertTo-Json -Compress
-''';
-      final res = await Process.run(
-        'powershell',
-        ['-NoProfile', '-Command', psScript],
-      ).timeout(const Duration(seconds: 4));
+    // Run DXGI adapter enumeration + OpenCL probing off the UI isolate without spawning PowerShell.
+    final dxgiFuture = Isolate.run(WindowsGpuProbe.enumerateAdapters).catchError(
+      (_) => const <WindowsRawGpuInfo>[],
+    );
+    final openClFuture = NativeGpuCompute.detectDevicesAsync().catchError(
+      (_) => const <GpuDeviceInfo>[],
+    );
 
-      if (res.exitCode == 0 && res.stdout != null) {
-        final raw = (res.stdout as String).trim();
-        if (raw.isNotEmpty) {
-          final dynamic parsed = jsonDecode(raw);
-          final items = parsed is List ? parsed : [parsed];
+    final results = await Future.wait([dxgiFuture, openClFuture]);
+    final rawAdapters = results[0] as List<WindowsRawGpuInfo>;
+    final openClDevs = results[1] as List<GpuDeviceInfo>;
 
-          int index = 0;
-          for (final item in items) {
-            final caption = (item['Caption']?.toString() ?? '').trim();
-            if (caption.isEmpty) continue;
+    final seenNames = <String>{};
+    int index = 0;
+    for (final raw in rawAdapters) {
+      final key = raw.name.toLowerCase();
+      if (!seenNames.add(key)) continue;
 
-            var ram = int.tryParse(item['AdapterRAM']?.toString() ?? '') ?? 0;
-            if (ram < 0) {
-              ram = ram & 0xFFFFFFFF;
-            }
-            final driver = (item['DriverVersion']?.toString() ?? '').trim();
-            final pnp = (item['PNPDeviceID']?.toString() ?? '').trim();
-
-            final vendor = _detectVendor(caption, pnp);
-            final type = _detectGpuType(caption, pnp, ram, vendor);
-
-            list.add(
-              GpuAdapterInfo(
-                id: 'win_gpu_$index',
-                name: caption,
-                vendor: vendor,
-                type: type,
-                vramBytes: ram,
-                driverVersion: driver,
-                pnpDeviceId: pnp,
-              ),
+      final vendor = _detectVendor(raw.name, raw.pnpDeviceId);
+      final type = raw.isSoftwareAdapter
+          ? GpuType.virtual
+          : _detectGpuType(
+              raw.name,
+              raw.pnpDeviceId,
+              raw.dedicatedVideoMemory,
+              vendor,
             );
-            index++;
-          }
-        }
-      }
-    } catch (e) {
-      if (kDebugMode) debugPrint('_probeWindowsGpus CIM error: $e');
+
+      list.add(
+        GpuAdapterInfo(
+          id: 'win_gpu_$index',
+          name: raw.name,
+          vendor: vendor,
+          type: type,
+          vramBytes: raw.dedicatedVideoMemory,
+          driverVersion: raw.driverVersion,
+          pnpDeviceId: raw.pnpDeviceId,
+        ),
+      );
+      index++;
     }
 
     // Enrich with OpenCL 64-bit VRAM & Compute Units
-    try {
-      final openClDevs = NativeGpuCompute.detectedDevices;
-      int idx = list.length;
-      for (final dev in openClDevs) {
-        final devNameLower = dev.name.toLowerCase();
-        final matchIdx = list.indexWhere(
-          (a) =>
-              a.name.toLowerCase() == devNameLower ||
-              a.name.toLowerCase().contains(devNameLower) ||
-              devNameLower.contains(a.name.toLowerCase()),
+    int idx = list.length;
+    for (final dev in openClDevs) {
+      final devNameLower = dev.name.toLowerCase();
+      final matchIdx = list.indexWhere(
+        (a) =>
+            a.name.toLowerCase() == devNameLower ||
+            a.name.toLowerCase().contains(devNameLower) ||
+            devNameLower.contains(a.name.toLowerCase()),
+      );
+      if (matchIdx >= 0) {
+        final existing = list[matchIdx];
+        final betterVram =
+            (!existing.isIntegrated &&
+                    dev.globalMemSizeInBytes > existing.vramBytes) ||
+                existing.vramBytes <= 0
+            ? dev.globalMemSizeInBytes
+            : existing.vramBytes;
+        list[matchIdx] = existing.copyWith(
+          vramBytes: betterVram,
+          computeUnits: dev.maxComputeUnits,
+          type: existing.isVirtual
+              ? GpuType.virtual
+              : _detectGpuType(
+                  existing.name,
+                  existing.pnpDeviceId,
+                  betterVram,
+                  existing.vendor,
+                ),
         );
-        if (matchIdx >= 0) {
-          final existing = list[matchIdx];
-          final betterVram = dev.globalMemSizeInBytes > existing.vramBytes
-              ? dev.globalMemSizeInBytes
-              : existing.vramBytes;
-          list[matchIdx] = existing.copyWith(
-            vramBytes: betterVram,
+      } else if (list.isEmpty) {
+        final vendor = _detectVendor(dev.name, dev.vendor);
+        final type = _detectGpuType(
+          dev.name,
+          '',
+          dev.globalMemSizeInBytes,
+          vendor,
+        );
+        list.add(
+          GpuAdapterInfo(
+            id: 'opencl_gpu_$idx',
+            name: dev.name,
+            vendor: vendor,
+            type: type,
+            vramBytes: dev.globalMemSizeInBytes,
+            driverVersion: dev.driverVersion,
+            pnpDeviceId: '',
             computeUnits: dev.maxComputeUnits,
-            type: _detectGpuType(
-              existing.name,
-              existing.pnpDeviceId,
-              betterVram,
-              existing.vendor,
-            ),
-          );
-        } else if (list.isEmpty) {
-          final vendor = _detectVendor(dev.name, dev.vendor);
-          final type = _detectGpuType(
-            dev.name,
-            '',
-            dev.globalMemSizeInBytes,
-            vendor,
-          );
-          list.add(
-            GpuAdapterInfo(
-              id: 'opencl_gpu_$idx',
-              name: dev.name,
-              vendor: vendor,
-              type: type,
-              vramBytes: dev.globalMemSizeInBytes,
-              driverVersion: dev.driverVersion,
-              pnpDeviceId: '',
-              computeUnits: dev.maxComputeUnits,
-            ),
-          );
-          idx++;
-        }
+          ),
+        );
+        idx++;
       }
-    } catch (_) {}
+    }
 
     return list;
   }
@@ -606,7 +604,7 @@ Get-CimInstance Win32_VideoController | ForEach-Object {
     } catch (_) {}
 
     try {
-      final openClDevs = NativeGpuCompute.detectedDevices;
+      final openClDevs = await NativeGpuCompute.detectDevicesAsync();
       int idx = list.length;
       for (final dev in openClDevs) {
         final devNameLower = dev.name.toLowerCase();

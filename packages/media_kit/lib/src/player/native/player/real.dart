@@ -118,20 +118,32 @@ class NativePlayer extends PlatformPlayer {
     Playable playable, {
     bool play = true,
     bool synchronized = true,
+    bool keepPreviousFrame = false,
   }) {
     Future<void> function() async {
       throwIfDisposed();
 
+      final List<Media> nextMedias;
       final int index;
-      current.clear();
       switch (playable) {
         case Media():
+          nextMedias = [playable];
           index = 0;
-          current.add(playable);
         case Playlist():
-          index = playable.index;
-          current.addAll(playable.medias);
+          nextMedias = playable.medias;
+          index = playable.medias.isEmpty
+              ? 0
+              : playable.index.clamp(0, playable.medias.length - 1);
       }
+
+      if (keepPreviousFrame && current.isNotEmpty && nextMedias.isNotEmpty) {
+        await _openKeepingPreviousFrame(nextMedias, index, play: play);
+        return;
+      }
+
+      current
+        ..clear()
+        ..addAll(nextMedias);
 
       // NOTE: Handled as part of [stop] logic.
       // final commands = [
@@ -161,7 +173,7 @@ class NativePlayer extends PlatformPlayer {
       // isPlayingStateChangeAllowed = false;
 
       for (int i = 0; i < current.length; i++) {
-        _add(current[i]);
+        await _add(current[i]);
       }
 
       // If [play] is `true`, then exit paused state.
@@ -182,6 +194,118 @@ class NativePlayer extends PlatformPlayer {
       return lock.synchronized(function);
     } else {
       return function();
+    }
+  }
+
+  Future<void> _openKeepingPreviousFrame(
+    List<Media> nextMedias,
+    int index, {
+    required bool play,
+  }) async {
+    isShuffleEnabled = false;
+    isBufferingStateChangeAllowed = false;
+
+    state
+      ..completed = false
+      ..subtitle = const Subtitle.raw();
+    if (!_isDisposing) {
+      if (!completedController.isClosed) {
+        completedController.add(false);
+      }
+      if (!subtitleController.isClosed) {
+        subtitleController.add(const Subtitle.raw());
+      }
+    }
+
+    if (!play) {
+      isPlayingStateChangeAllowed = false;
+      await _setPropertyFlag('pause', true);
+      if (state.playing) {
+        state.playing = false;
+        if (!_isDisposing && !playingController.isClosed) {
+          playingController.add(false);
+        }
+      }
+    } else {
+      isPlayingStateChangeAllowed = true;
+      state.playing = true;
+      if (!_isDisposing && !playingController.isClosed) {
+        playingController.add(true);
+      }
+    }
+
+    // Shrink existing playlist down to the active entry (if > 1) so `current`
+    // stays aligned with mpv's playlist indices during replacement.
+    if (current.length > 1) {
+      final posStr = getProperty('playlist-pos');
+      final activePos = (int.tryParse(posStr) ?? 0).clamp(0, current.length - 1);
+      for (int i = current.length - 1; i >= 0; i--) {
+        if (i != activePos) {
+          await command(['playlist-remove', i.toString()]);
+          current.removeAt(i);
+        }
+      }
+    }
+
+    final target = nextMedias[index];
+    final options = await _prepareMediaLoadOptions(target);
+
+    if (apiVersion >= 0x20003) {
+      current[0] = target;
+      await command([
+        'loadfile',
+        target.uri,
+        'replace',
+        '-1',
+        if (options.isNotEmpty) options,
+      ]);
+    } else {
+      final count = int.tryParse(getProperty('playlist-count')) ?? 0;
+      if (count == 1) {
+        current.add(target);
+        await command([
+          'loadfile',
+          target.uri,
+          'append',
+          if (options.isNotEmpty) options,
+        ]);
+        await _setPropertyInt64('playlist-pos', 1);
+        await command(const ['playlist-remove', '0']);
+        current.removeAt(0);
+      } else {
+        current
+          ..clear()
+          ..add(target);
+        await command([
+          'loadfile',
+          target.uri,
+          'append',
+          if (options.isNotEmpty) options,
+        ]);
+        await _setPropertyInt64('playlist-pos', 0);
+      }
+    }
+
+    if (nextMedias.length > 1) {
+      for (int i = index + 1; i < nextMedias.length; i++) {
+        current.add(nextMedias[i]);
+        await _add(nextMedias[i]);
+      }
+      for (int i = 0; i < index; i++) {
+        final appendIdx = current.length;
+        current.insert(i, nextMedias[i]);
+        await _add(nextMedias[i]);
+        await command(['playlist-move', appendIdx.toString(), i.toString()]);
+      }
+    }
+
+    state.playlist = Playlist(List.of(current), index: index);
+    if (!_isDisposing && !playlistController.isClosed) {
+      playlistController.add(state.playlist);
+    }
+
+    if (play) {
+      await _setPropertyFlag('pause', false);
     }
   }
 
@@ -399,19 +523,61 @@ class NativePlayer extends PlatformPlayer {
     }
   }
 
-  Future<void> _add(Media media) {
+  final Map<String, String> _lastCommaExtraValues = {};
+
+  Future<String> _prepareMediaLoadOptions(Media media) async {
+    final extras = media.extras;
+    if (_lastCommaExtraValues.isNotEmpty) {
+      final staleKeys = _lastCommaExtraValues.keys.where((key) {
+        final nextVal = extras?[key];
+        return nextVal == null ||
+            (!nextVal.contains(',') &&
+                !nextVal.contains('"') &&
+                !nextVal.contains('\n') &&
+                !nextVal.contains('\r'));
+      }).toList();
+      for (final key in staleKeys) {
+        final applied = _lastCommaExtraValues.remove(key);
+        if (applied != null && getProperty(key) == applied) {
+          try {
+            await _setPropertyString(key, '');
+          } catch (_) {}
+        }
+      }
+    }
+
+    final parts = <String>[
+      if (media.start != null)
+        'start=${(media.start!.inMilliseconds / 1000).toStringAsFixed(3)}',
+      if (media.end != null)
+        'end=${(media.end!.inMilliseconds / 1000).toStringAsFixed(3)}',
+    ];
+    if (extras != null) {
+      for (final entry in extras.entries) {
+        final value = entry.value;
+        if (value.contains(',') ||
+            value.contains('"') ||
+            value.contains('\n') ||
+            value.contains('\r')) {
+          _lastCommaExtraValues[entry.key] = value;
+          await _setPropertyString(entry.key, value);
+        } else {
+          _lastCommaExtraValues.remove(entry.key);
+          parts.add('${entry.key}=$value');
+        }
+      }
+    }
+    return parts.join(',');
+  }
+
+  Future<void> _add(Media media) async {
+    final options = await _prepareMediaLoadOptions(media);
     return command([
       'loadfile',
       media.uri,
       'append',
       if (apiVersion >= 0x20003) '-1',
-      [
-        if (media.start != null)
-          'start=${(media.start!.inMilliseconds / 1000).toStringAsFixed(3)}',
-        if (media.end != null)
-          'end=${(media.end!.inMilliseconds / 1000).toStringAsFixed(3)}',
-        ...?media.extras?.entries.map((e) => '${e.key}=${e.value}'),
-      ].join(','),
+      if (options.isNotEmpty) options,
     ]);
   }
 

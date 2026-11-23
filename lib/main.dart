@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io';
 
 import 'package:PiliPlus/build_config.dart';
@@ -153,7 +154,6 @@ void main() async {
     _initDownPath(),
     _initTmpPath(),
     CacheManager.ensureInitialized(),
-    if (PlatformUtils.isDesktop) GpuDeviceManager.instance.probeAdapters(),
     ?FontUtils.init(),
   ]);
   Get
@@ -267,15 +267,20 @@ void main() async {
         ..title = Constants.appName;
       if (useContentUnderTitleBar) window.setContentUnderTitleBar(true);
       if (Pref.isWindowMaximized) window.maximize();
-      void show([_]) => window
-        ..focus()
-        ..show();
+      void show([_]) {
+        window
+          ..focus()
+          ..show();
+        unawaited(GpuDeviceManager.instance.probeAdapters());
+      }
       switch (WidgetsBinding.instance.schedulerPhase) {
         case .idle || .postFrameCallbacks:
           WidgetsBinding.instance.scheduleFrameCallback(show);
         case .transientCallbacks || .midFrameMicrotasks || .persistentCallbacks:
           WidgetsBinding.instance.addPostFrameCallback(show);
       }
+    } else {
+      unawaited(GpuDeviceManager.instance.probeAdapters());
     }
   }
 }

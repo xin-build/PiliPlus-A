@@ -80,6 +80,7 @@ class VideoOutputManager {
   std::unique_ptr<ThreadPool> thread_pool_ = std::make_unique<ThreadPool>(1);
   flutter::PluginRegistrarWindows* registrar_ = nullptr;
   std::unordered_map<int64_t, std::unique_ptr<VideoOutput>> video_outputs_ = {};
+  std::unique_ptr<ThreadPool> control_pool_ = std::make_unique<ThreadPool>(1);
 };
 
 #endif  // VIDEO_OUTPUT_MANAGER_H_

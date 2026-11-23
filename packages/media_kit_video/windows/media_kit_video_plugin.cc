@@ -12,6 +12,67 @@
 
 namespace media_kit_video {
 
+namespace {
+constexpr wchar_t kDispatcherClassName[] = L"MEDIA_KIT_VIDEO_DISPATCHER";
+}
+
+LRESULT CALLBACK MediaKitVideoPlugin::DispatcherWndProc(HWND hwnd,
+                                                        UINT msg,
+                                                        WPARAM wparam,
+                                                        LPARAM lparam) {
+  if (msg == kMsgVideoOutputResize) {
+    std::unique_ptr<ResizePayload> payload(
+        reinterpret_cast<ResizePayload*>(lparam));
+    auto* state = reinterpret_cast<DispatcherState*>(
+        ::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    flutter::MethodChannel<flutter::EncodableValue>* channel = nullptr;
+    bool alive = false;
+    if (state != nullptr) {
+      std::lock_guard<std::mutex> lock(state->mutex);
+      alive = state->alive;
+      channel = state->channel;
+    }
+    if (alive && channel != nullptr && payload != nullptr) {
+      channel->InvokeMethod(
+          "VideoOutput.Resize",
+          std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+              {
+                  flutter::EncodableValue("handle"),
+                  flutter::EncodableValue(payload->handle),
+              },
+              {
+                  flutter::EncodableValue("id"),
+                  flutter::EncodableValue(payload->id),
+              },
+              {
+                  flutter::EncodableValue("rect"),
+                  flutter::EncodableValue(flutter::EncodableMap{
+                      {
+                          flutter::EncodableValue("left"),
+                          flutter::EncodableValue(0),
+                      },
+                      {
+                          flutter::EncodableValue("top"),
+                          flutter::EncodableValue(0),
+                      },
+                      {
+                          flutter::EncodableValue("width"),
+                          flutter::EncodableValue(payload->width),
+                      },
+                      {
+                          flutter::EncodableValue("height"),
+                          flutter::EncodableValue(payload->height),
+                      },
+                  }),
+              },
+          }),
+          nullptr);
+    }
+    return 0;
+  }
+  return ::DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
 void MediaKitVideoPlugin::RegisterWithRegistrar(
     flutter::PluginRegistrarWindows* registrar) {
   auto plugin = std::make_unique<MediaKitVideoPlugin>(registrar);
@@ -28,9 +89,47 @@ MediaKitVideoPlugin::MediaKitVideoPlugin(
   channel_->SetMethodCallHandler([&](const auto& call, auto result) {
     HandleMethodCall(call, std::move(result));
   });
+
+  HINSTANCE hinst = ::GetModuleHandleW(nullptr);
+  WNDCLASSEXW wc = {};
+  if (!::GetClassInfoExW(hinst, kDispatcherClassName, &wc)) {
+    wc.cbSize = sizeof(WNDCLASSEXW);
+    wc.lpfnWndProc = DispatcherWndProc;
+    wc.hInstance = hinst;
+    wc.lpszClassName = kDispatcherClassName;
+    ::RegisterClassExW(&wc);
+  }
+  HWND hwnd = ::CreateWindowExW(0, kDispatcherClassName, L"", 0, 0, 0, 0, 0,
+                                HWND_MESSAGE, nullptr, hinst, nullptr);
+  if (hwnd != nullptr) {
+    ::SetWindowLongPtrW(hwnd, GWLP_USERDATA,
+                        reinterpret_cast<LONG_PTR>(dispatcher_state_.get()));
+  }
+  std::lock_guard<std::mutex> lock(dispatcher_state_->mutex);
+  dispatcher_state_->hwnd = hwnd;
+  dispatcher_state_->channel = channel_.get();
 }
 
-MediaKitVideoPlugin::~MediaKitVideoPlugin() {}
+MediaKitVideoPlugin::~MediaKitVideoPlugin() {
+  HWND hwnd = nullptr;
+  if (dispatcher_state_ != nullptr) {
+    std::lock_guard<std::mutex> lock(dispatcher_state_->mutex);
+    dispatcher_state_->alive = false;
+    dispatcher_state_->channel = nullptr;
+    hwnd = dispatcher_state_->hwnd;
+    dispatcher_state_->hwnd = nullptr;
+  }
+  video_output_manager_.reset();
+  if (hwnd != nullptr) {
+    MSG msg;
+    while (::PeekMessageW(&msg, hwnd, kMsgVideoOutputResize,
+                          kMsgVideoOutputResize, PM_REMOVE)) {
+      delete reinterpret_cast<ResizePayload*>(msg.lParam);
+    }
+    ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+    ::DestroyWindow(hwnd);
+  }
+}
 
 void MediaKitVideoPlugin::HandleMethodCall(
     const flutter::MethodCall<flutter::EncodableValue>& method_call,
@@ -64,42 +163,20 @@ void MediaKitVideoPlugin::HandleMethodCall(
 
     video_output_manager_->Create(
         handle_value, configuration_value,
-        [channel_ptr = channel_.get(), handle = handle_value](
-            auto id, auto width, auto height) {
-          channel_ptr->InvokeMethod(
-              "VideoOutput.Resize",
-              std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
-                  {
-                      flutter::EncodableValue("handle"),
-                      flutter::EncodableValue(handle),
-                  },
-                  {
-                      flutter::EncodableValue("id"),
-                      flutter::EncodableValue(id),
-                  },
-                  {
-                      flutter::EncodableValue("rect"),
-                      flutter::EncodableValue(flutter::EncodableMap{
-                          {
-                              flutter::EncodableValue("left"),
-                              flutter::EncodableValue(0),
-                          },
-                          {
-                              flutter::EncodableValue("top"),
-                              flutter::EncodableValue(0),
-                          },
-                          {
-                              flutter::EncodableValue("width"),
-                              flutter::EncodableValue(width),
-                          },
-                          {
-                              flutter::EncodableValue("height"),
-                              flutter::EncodableValue(height),
-                          },
-                      }),
-                  },
-              }),
-              nullptr);
+        [state = dispatcher_state_, handle = handle_value](
+            int64_t id, int64_t width, int64_t height) {
+          if (state == nullptr) {
+            return;
+          }
+          std::lock_guard<std::mutex> lock(state->mutex);
+          if (!state->alive || state->hwnd == nullptr) {
+            return;
+          }
+          auto* payload = new ResizePayload{handle, id, width, height};
+          if (!::PostMessageW(state->hwnd, kMsgVideoOutputResize, 0,
+                              reinterpret_cast<LPARAM>(payload))) {
+            delete payload;
+          }
         });
     result->Success(flutter::EncodableValue(std::monostate{}));
   } else if (method_call.method_name().compare("VideoOutputManager.Dispose") ==

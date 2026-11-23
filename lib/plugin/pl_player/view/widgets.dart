@@ -296,7 +296,7 @@ class _VideoShotImageState extends State<VideoShotImage> {
     }
   }
 
-  late final _imgPaint = Paint()..filterQuality = FilterQuality.medium;
+  late final _imgPaint = Paint()..filterQuality = FilterQuality.low;
   late final _borderPaint = Paint()
     ..color = Colors.white
     ..style = PaintingStyle.stroke
@@ -409,10 +409,12 @@ class _VideoTime extends LeafRenderObjectWidget {
   const _VideoTime({
     required this.position,
     required this.duration,
+    this.hidden = false,
   });
 
   final String position;
   final String duration;
+  final bool hidden;
 
   static final double _fontSize = PlatformUtils.isDesktop ? 12 : 10;
 
@@ -421,6 +423,7 @@ class _VideoTime extends LeafRenderObjectWidget {
     fontSize: MediaQuery.textScalerOf(context).scale(_fontSize),
     position: position,
     duration: duration,
+    hidden: hidden,
   );
 
   @override
@@ -429,6 +432,7 @@ class _VideoTime extends LeafRenderObjectWidget {
     covariant _RenderVideoTime renderObject,
   ) {
     renderObject
+      ..hidden = hidden
       ..position = position
       ..duration = duration;
   }
@@ -439,9 +443,17 @@ class _RenderVideoTime extends RenderBox {
     required this._fontSize,
     required this._position,
     required this._duration,
+    required this._hidden,
   });
 
   final double _fontSize;
+
+  bool _hidden;
+  set hidden(bool value) {
+    if (_hidden == value) return;
+    _hidden = value;
+    markNeedsPaint();
+  }
 
   String _duration;
   set duration(String value) {
@@ -459,7 +471,10 @@ class _RenderVideoTime extends RenderBox {
 
   String _position;
   set position(String value) {
+    if (_position == value) return;
     _position = value;
+    _posCache?.dispose();
+    _posCache = null;
     markNeedsPaint();
     markNeedsSemanticsUpdate();
   }
@@ -468,6 +483,7 @@ class _RenderVideoTime extends RenderBox {
   static const _durationColor = Color(0xFFD0D0D0);
 
   ui.Paragraph? _cache;
+  ui.Paragraph? _posCache;
 
   static ui.Paragraph _buildParagraph(
     Color color,
@@ -521,23 +537,34 @@ class _RenderVideoTime extends RenderBox {
 
   @override
   void paint(PaintingContext context, ui.Offset offset) {
-    final para = _buildParagraph(_positionColor, _position, _fontSize);
+    if (_hidden) return;
+    final durPara = _cache ??= _buildParagraph(
+      _durationColor,
+      _duration,
+      _fontSize,
+    );
+    final posPara = _posCache ??= _buildParagraph(
+      _positionColor,
+      _position,
+      _fontSize,
+    );
     context.canvas
       ..drawParagraph(
-        para,
+        posPara,
         Offset(
-          offset.dx + _cache!.maxIntrinsicWidth - para.maxIntrinsicWidth,
+          offset.dx + durPara.maxIntrinsicWidth - posPara.maxIntrinsicWidth,
           offset.dy,
         ),
       )
-      ..drawParagraph(_cache!, Offset(offset.dx, offset.dy + para.height));
-    para.dispose();
+      ..drawParagraph(durPara, Offset(offset.dx, offset.dy + posPara.height));
   }
 
   @override
   void dispose() {
     _cache?.dispose();
     _cache = null;
+    _posCache?.dispose();
+    _posCache = null;
     super.dispose();
   }
 
