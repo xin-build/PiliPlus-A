@@ -59,10 +59,19 @@ abstract final class VideoHttp {
   // fresh_type 表示操作类型（0 初次 / 3 刷新 / 4 加载更多）、x_num 与 y_num
   // 为可视网格的行列数、pc_wx_install 等标记。参数取自该客户端自身渲染层的
   // 请求代码，不涉及私有接口与设备指纹。
+  static int desktopRcmdFreshType({
+    required int freshIdx,
+    bool isRefresh = false,
+  }) {
+    if (freshIdx > 0) return 4;
+    return isRefresh ? 3 : 0;
+  }
+
   static Future<LoadingState<List<RcmdVideoItemModel>>> rcmdVideoList({
     required int ps,
     required int freshIdx,
     bool desktop = false,
+    int? desktopFreshType,
   }) async {
     final Map<String, Object> params;
     if (desktop) {
@@ -72,7 +81,8 @@ abstract final class VideoHttp {
         'ps': ps,
         'fresh_idx': freshIdx,
         // 0 初次进入、3 下拉刷新、4 加载更多
-        'fresh_type': freshIdx == 0 ? 0 : 4,
+        'fresh_type':
+            desktopFreshType ?? desktopRcmdFreshType(freshIdx: freshIdx),
         'x_num': 3,
         'y_num': 4,
         'pc_wx_install': 0,
@@ -298,9 +308,11 @@ abstract final class VideoHttp {
       fallback: fallback,
     )) {
       try {
+        final effectiveBvid = bvid ?? (aid != null ? IdUtils.av2bv(aid) : null);
         final uniteRes = await PlayerUniteGrpc.playViewUnite(
           aid: aid!,
           cid: effectiveCid,
+          bvid: effectiveBvid,
           qn: qn,
           isNeedTrial: true,
           fromScene: 'normal',
@@ -314,7 +326,9 @@ abstract final class VideoHttp {
               response.durl?.isNotEmpty == true) {
             if (language != null && language.isNotEmpty) {
               final matchedLang = response.language?.items
-                  ?.where((e) => e.lang == language || e.subtitleLang == language)
+                  ?.where(
+                    (e) => e.lang == language || e.subtitleLang == language,
+                  )
                   .firstOrNull;
               if (matchedLang?.audioItems?.isNotEmpty == true) {
                 response.curLanguage = language;
@@ -407,7 +421,7 @@ abstract final class VideoHttp {
               return await videoUrl(
                 avid: avid,
                 bvid: bvid,
-                cid: cid,
+                cid: effectiveCid,
                 qn: qn,
                 epid: epid,
                 seasonId: seasonId,
@@ -421,6 +435,25 @@ abstract final class VideoHttp {
             } else {
               if (grpcTrialData != null) {
                 return Success(grpcTrialData);
+              }
+              if (!tryLook) {
+                final retry = await videoUrl(
+                  avid: avid,
+                  bvid: bvid,
+                  cid: effectiveCid,
+                  qn: qn,
+                  epid: epid,
+                  seasonId: seasonId,
+                  tryLook: true,
+                  videoType: videoType,
+                  language: language,
+                  voiceBalance: voiceBalance,
+                  fallback: fallback,
+                  allowTrial: false,
+                );
+                if (retry is Success<PlayUrlModel>) {
+                  return retry;
+                }
               }
               final reason = result['not_playable_reason'];
               if (reason != null) {
@@ -447,6 +480,7 @@ abstract final class VideoHttp {
           if (grpcTrialData.lastPlayTime == 0 && data.lastPlayTime > 0) {
             grpcTrialData.lastPlayTime = data.lastPlayTime;
           }
+          grpcTrialData.isPreview ??= data.isPreview;
           grpcTrialData.lastPlayCid ??= data.lastPlayCid;
           grpcTrialData.volume ??= data.volume;
           grpcTrialData.curLanguage ??= data.curLanguage;
@@ -456,10 +490,16 @@ abstract final class VideoHttp {
           grpcTrialData.acceptDesc ??= data.acceptDesc;
           grpcTrialData.durl ??= data.durl;
           grpcTrialData.dash ??= data.dash;
-          grpcTrialData.dash?.video?.merge(data.dash?.video);
-          if (grpcTrialData.curLanguage == null ||
-              grpcTrialData.curLanguage!.isEmpty) {
-            grpcTrialData.dash?.audio?.merge(data.dash?.audio);
+          if (grpcTrialData.dash case final dash?) {
+            dash.video?.merge(data.dash?.video);
+            if (grpcTrialData.curLanguage == null ||
+                grpcTrialData.curLanguage!.isEmpty) {
+              if (dash.audio == null) {
+                dash.audio = data.dash?.audio;
+              } else {
+                dash.audio!.merge(data.dash?.audio);
+              }
+            }
           }
           return Success(grpcTrialData);
         }
@@ -482,6 +522,29 @@ abstract final class VideoHttp {
       }
       if (grpcTrialData != null) {
         return Success(grpcTrialData);
+      }
+      if (!tryLook &&
+          (videoType == .pgc || videoType == .pugv) &&
+          (res.data['code'] == -10403 ||
+              res.data['code'] == -403 ||
+              res.data['code'] == 87008)) {
+        final retry = await videoUrl(
+          avid: avid,
+          bvid: bvid,
+          cid: effectiveCid,
+          qn: qn,
+          epid: epid,
+          seasonId: seasonId,
+          tryLook: true,
+          videoType: videoType,
+          language: language,
+          voiceBalance: voiceBalance,
+          fallback: fallback,
+          allowTrial: false,
+        );
+        if (retry is Success<PlayUrlModel>) {
+          return retry;
+        }
       }
       return Error(_parseVideoErr(res.data['code'], res.data['message']));
     } catch (e, s) {
@@ -813,12 +876,23 @@ abstract final class VideoHttp {
       },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
-    if (res.data['code'] == 0) {
+    final code = res.data is Map ? res.data['code'] : null;
+    if (code == 0) {
       GStorage.reply?.delete(rpid.toString());
       return const Success(null);
-    } else {
+    }
+    if (code == 12022) {
+      GStorage.reply?.delete(rpid.toString());
+    }
+    if (code == -101 || code == -111) {
       return const Error('请退出账号后重新登录');
     }
+    final msg = res.data is Map ? res.data['message']?.toString() : null;
+    return Error(
+      (msg != null && msg.isNotEmpty)
+          ? '$msg (code=$code)'
+          : '删除失败 (code=$code)',
+    );
   }
 
   // 操作用户关系
@@ -1058,6 +1132,7 @@ abstract final class VideoHttp {
   static Future<String?> getSubtitles(
     String subtitleUrl, {
     SubtitleFormat format = .vtt,
+    bool convertToSimp = false,
   }) async {
     final res = await Request().get(subtitleUrl.http2https);
     if (res.data?['body'] case List list) {
@@ -1065,9 +1140,15 @@ abstract final class VideoHttp {
         case .json:
           throw UnimplementedError();
         case .vtt:
-          return compute<List, String>(SubtitleUtils.json2Vtt, list);
+          return compute<List, String>(
+            convertToSimp ? SubtitleUtils.json2VttSimp : SubtitleUtils.json2Vtt,
+            list,
+          );
         case .srt:
-          return compute<List, String>(SubtitleUtils.json2Srt, list);
+          return compute<List, String>(
+            convertToSimp ? SubtitleUtils.json2SrtSimp : SubtitleUtils.json2Srt,
+            list,
+          );
       }
     }
     return null;
@@ -1295,5 +1376,230 @@ abstract final class VideoHttp {
       }
     }
     return Error(res.data['message']);
+  }
+
+  /// 实时同时在看人数（同时返回全端估计 `total` 与网页端实时计数 `count`）
+  static Future<LoadingState<({String total, String count})>> onlineTotalDetailed({
+    int? aid,
+    String? bvid,
+    required int cid,
+  }) async {
+    assert(aid != null || bvid != null);
+    final res = await Request().get(
+      Api.onlineTotal,
+      queryParameters: {
+        if (aid != null && aid > 0) 'aid': aid,
+        if (bvid != null && bvid.isNotEmpty) 'bvid': bvid,
+        'cid': cid,
+      },
+    );
+    if (res.data is Map && res.data['code'] == 0 && res.data['data'] is Map) {
+      final d = res.data['data'] as Map;
+      return Success((
+        total: d['total']?.toString() ?? '0',
+        count: d['count']?.toString() ?? '0',
+      ));
+    }
+    return Error(res.data is Map ? res.data['message']?.toString() : null);
+  }
+
+  static int _parseDurationToSec(dynamic raw) {
+    if (raw is num) return raw.toInt();
+    final parts = raw?.toString().trim().split(':') ?? const [];
+    if (parts.isEmpty) return 0;
+    int total = 0;
+    for (final part in parts) {
+      final v = int.tryParse(part.trim()) ?? 0;
+      total = total * 60 + v;
+    }
+    return total;
+  }
+
+  /// VIP 高清画质试看次数上报（对齐 APK `VipTrialApi.modifyTrial` -> `/x/vip/hd/trial_modify`）
+  static Future<bool> modifyVipTrial({
+    String modifyType = 'reduce_cnt',
+  }) async {
+    try {
+      final res = await Request().post(
+        Api.vipTrialModify,
+        data: {'modify_type': modifyType},
+        options: Options(contentType: Headers.formUrlEncodedContentType),
+      );
+      return res.data is Map && res.data['code'] == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 指定子分区实时最新与热门稿件（经典分区 `app.bilibili.com/x/v2/region/show/child/list` 支持多页与排序；
+  /// 话题 Tag `>= 100000` 自动走 `/x/web-interface/tag/top` & `/x/tag/detail` 多页流；首屏空页再兜底榜单）
+  static Future<LoadingState<List<HotVideoItemModel>>> dynamicRegion({
+    required int rid,
+    int pn = 1,
+    int ps = 20,
+    String order = 'view',
+  }) async {
+    String? lastErrMsg;
+
+    List<HotVideoItemModel> parseArchiveList(dynamic rawList) {
+      if (rawList is! List) return const [];
+      final out = <HotVideoItemModel>[];
+      for (final item in rawList) {
+        if (item is! Map) continue;
+        final m = item.cast<String, dynamic>();
+        final aid = (m['aid'] is num)
+            ? (m['aid'] as num).toInt()
+            : int.tryParse('${m['aid'] ?? m['param'] ?? 0}') ?? 0;
+        if (aid <= 0) continue;
+        final rawCover = (m['pic'] ?? m['cover'] ?? '').toString().trim();
+        final fixedCover = rawCover.startsWith('//')
+            ? 'https:$rawCover'
+            : (rawCover.startsWith('http://')
+                  ? 'https://${rawCover.substring(7)}'
+                  : rawCover);
+        final rawBvid = (m['bvid'] ?? '').toString().trim();
+        final bvid = rawBvid.isNotEmpty ? rawBvid : IdUtils.av2bv(aid);
+        final normalizedMap = <String, dynamic>{
+          ...m,
+          'aid': aid,
+          'bvid': bvid,
+          'pic': fixedCover,
+          'tid': (m['tid'] as num?)?.toInt() ??
+              (m['rid'] as num?)?.toInt() ??
+              rid,
+          'tname': m['tname'] ?? m['rname'] ?? m['typename'],
+          'desc': m['desc'] ?? m['description'] ?? '',
+          'duration': _parseDurationToSec(m['duration']),
+          'owner': m['owner'] ??
+              <String, dynamic>{
+                'mid': (m['mid'] is num)
+                    ? (m['mid'] as num).toInt()
+                    : int.tryParse('${m['mid'] ?? 0}') ?? 0,
+                'name': (m['name'] ?? m['author'] ?? '').toString(),
+                'face': (m['face'] ?? '').toString(),
+              },
+          'stat': m['stat'] ??
+              <String, dynamic>{
+                'view': (m['play'] as num?)?.toInt() ?? 0,
+                'danmaku': (m['danmaku'] as num?)?.toInt() ??
+                    (m['video_review'] as num?)?.toInt() ??
+                    0,
+                'coin': (m['coins'] as num?)?.toInt() ?? 0,
+                'favorite': (m['favourite'] as num?)?.toInt() ??
+                    (m['favorites'] as num?)?.toInt() ??
+                    0,
+                'reply': (m['reply'] as num?)?.toInt() ??
+                    (m['review'] as num?)?.toInt() ??
+                    0,
+                'like': (m['like'] as num?)?.toInt() ?? 0,
+                'share': (m['share'] as num?)?.toInt() ?? 0,
+              },
+        };
+        final model = HotVideoItemModel.fromJson(normalizedMap);
+        if (_filterHotAndRank(normalizedMap)) {
+          out.add(model);
+        }
+      }
+      return out;
+    }
+
+    if (rid >= 100000) {
+      // 新版话题/Tag 分区 (#2300073 等)
+      try {
+        final tagTopRes = await Request().get(
+          Api.tagTop,
+          queryParameters: {'tid': rid, 'pn': pn, 'ps': ps},
+        );
+        if (tagTopRes.data is Map && tagTopRes.data['code'] == 0) {
+          final parsed = parseArchiveList(tagTopRes.data['data']);
+          if (parsed.isNotEmpty) {
+            return Success(parsed);
+          }
+        }
+      } catch (_) {}
+
+      try {
+        final tagDetailRes = await Request().get(
+          Api.tagDetail,
+          queryParameters: {'tag_id': rid, 'pn': pn, 'ps': ps},
+        );
+        if (tagDetailRes.data is Map && tagDetailRes.data['code'] == 0) {
+          final news = tagDetailRes.data['data']?['news'];
+          final parsed = parseArchiveList(news is Map ? news['archives'] : null);
+          if (parsed.isNotEmpty) {
+            return Success(parsed);
+          }
+        }
+      } catch (_) {}
+      return const Success(<HotVideoItemModel>[]);
+    }
+
+    // 经典分区：优先 App V2 多页子分区流 (支持 view / reply / danmaku / favorite 排序及多页翻页)
+    final normalizedOrder = switch (order) {
+      'click' || 'totalrank' || 'view' => 'view',
+      'reply' || 'scores' => 'reply',
+      'dm' || 'danmaku' => 'danmaku',
+      'stow' || 'favorite' => 'favorite',
+      _ => 'view',
+    };
+    try {
+      final childRes = await Request().get(
+        Api.appRegionChildList,
+        queryParameters: {
+          'rid': rid,
+          'order': normalizedOrder,
+          'pn': pn,
+          'ps': ps,
+          'build': 8430300,
+          'mobi_app': 'android',
+        },
+      );
+      if (childRes.data is Map && childRes.data['code'] == 0) {
+        final parsed = parseArchiveList(childRes.data['data']);
+        if (parsed.isNotEmpty) {
+          return Success(parsed);
+        }
+      } else if (childRes.data is Map) {
+        lastErrMsg = childRes.data['message']?.toString();
+      }
+    } catch (_) {}
+
+    // 兼容 `/x/web-interface/newlist`
+    try {
+      final res = await Request().get(
+        Api.dynamicRegion,
+        queryParameters: {'rid': rid, 'pn': pn, 'ps': ps},
+      );
+      if (res.data is Map && res.data['code'] == 0) {
+        final parsed = parseArchiveList(res.data['data']?['archives']);
+        if (parsed.isNotEmpty) {
+          return Success(parsed);
+        }
+      } else if (res.data is Map) {
+        lastErrMsg ??= res.data['message']?.toString();
+      }
+    } catch (_) {}
+
+    if (pn == 1) {
+      try {
+        final rankRes = await Request().get(
+          Api.rankingRegion,
+          queryParameters: {'rid': rid, 'day': 3},
+        );
+        if (rankRes.data is Map && rankRes.data['code'] == 0) {
+          final parsed = parseArchiveList(rankRes.data['data']);
+          if (parsed.isNotEmpty) {
+            return Success(parsed);
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (lastErrMsg != null &&
+        lastErrMsg.isNotEmpty &&
+        lastErrMsg.toUpperCase() != 'OK') {
+      return Error(lastErrMsg);
+    }
+    return const Success(<HotVideoItemModel>[]);
   }
 }

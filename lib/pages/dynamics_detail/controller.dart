@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show ReloadMixin;
 import 'package:PiliPlus/http/dynamics.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -35,7 +36,8 @@ class DynamicDetailController extends CommonDynController
   @override
   void onInit() {
     super.onInit();
-    dynItem = args['item'];
+    final dynArgs = (RouteScope.argumentsOf() as Map?) ?? args;
+    dynItem = dynArgs['item'];
     final commentType = dynItem.basic?.commentType;
     final commentIdStr = dynItem.basic?.commentIdStr;
     if (commentType != null &&

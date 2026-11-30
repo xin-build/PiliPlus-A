@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/colored_box_transition.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show MainListReply, ReplyInfo, SubjectControl, Mode, CursorReply;
 import 'package:PiliPlus/http/loading_state.dart';
@@ -20,7 +21,9 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 mixin MainReplyLocateMixin on ReplyLocateMixin<MainListReply> {
-  final Map args = Get.arguments ?? const {};
+  final Map args = RouteScope.argumentsOf() is Map
+      ? Map.from(RouteScope.argumentsOf() as Map)
+      : <String, dynamic>{};
 
   Int64? targetRootRpId; // highlight
   void clearTargetRootRpId() {
@@ -98,6 +101,7 @@ mixin ReplyLocateMixin<T>
 
 abstract class ReplyController<R> extends CommonListController<R, ReplyInfo> {
   ReplyController({int count = -1}) : count = RxInt(count);
+  late final Object? _scopeArguments = RouteScope.argumentsOf();
 
   int get oid;
   int get replyType;
@@ -285,7 +289,7 @@ abstract class ReplyController<R> extends CommonListController<R, ReplyInfo> {
                 },
               );
             },
-            settings: RouteSettings(arguments: Get.arguments),
+            settings: RouteSettings(arguments: _scopeArguments),
           ),
         )
         .then(

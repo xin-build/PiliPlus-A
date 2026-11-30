@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -24,7 +25,13 @@ class HotPage extends StatefulWidget {
 
 class _HotPageState extends State<HotPage>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  final HotController controller = Get.put(HotController());
+  late final HotController controller;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = RouteScope.putScoped(context, HotController.new);
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -59,7 +66,7 @@ class _HotPageState extends State<HotPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return refreshIndicator(
+    final body = refreshIndicator(
       key: controller.refreshKey,
       onRefresh: controller.onRefresh,
       child: CustomScrollView(
@@ -78,17 +85,21 @@ class _HotPageState extends State<HotPage>
                       title: '排行榜',
                       onTap: () {
                         try {
-                          final homeController = Get.find<HomeController>();
-                          final index = homeController.tabs.indexOf(
-                            HomeTabType.rank,
-                          );
-                          if (index != -1) {
+                          final homeController = Get.isRegistered<HomeController>()
+                              ? Get.find<HomeController>()
+                              : null;
+                          final index =
+                              homeController?.tabs.indexOf(HomeTabType.rank) ??
+                              -1;
+                          if (index != -1 && homeController != null) {
                             homeController.tabController.animateTo(index);
                           } else {
-                            Get.to(
-                              SimpleScaffold(
-                                appBar: AppBar(title: const Text('排行榜')),
-                                body: const ViewSafeArea(child: RankPage()),
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => SimpleScaffold(
+                                  appBar: AppBar(title: const Text('排行榜')),
+                                  body: const ViewSafeArea(child: RankPage()),
+                                ),
                               ),
                             );
                           }
@@ -98,12 +109,12 @@ class _HotPageState extends State<HotPage>
                     _buildEntranceItem(
                       iconUrl: 'https://i0.hdslb.com/bfs/archive/552ebe8c4794aeef30ebd1568b59ad35f15e21ad.png',
                       title: '每周必看',
-                      onTap: () => Get.toNamed('/popularSeries'),
+                      onTap: () => RouteScope.pushNamed(context, '/popularSeries'),
                     ),
                     _buildEntranceItem(
                       iconUrl: 'https://i0.hdslb.com/bfs/archive/3693ec9335b78ca57353ac0734f36a46f3d179a9.png',
                       title: '入站必刷',
-                      onTap: () => Get.toNamed('/popularPrecious'),
+                      onTap: () => RouteScope.pushNamed(context, '/popularPrecious'),
                     ),
                   ],
                 ),
@@ -118,6 +129,10 @@ class _HotPageState extends State<HotPage>
         ],
       ),
     );
+    if (RouteScope.isInMiniWindow(context)) {
+      return Scaffold(body: body);
+    }
+    return body;
   }
 
   Widget _buildBody(LoadingState<List<HotVideoItemModel>?> loadingState) {

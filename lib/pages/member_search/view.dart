@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -15,10 +16,17 @@ class MemberSearchPage extends StatefulWidget {
 }
 
 class _MemberSearchPageState extends State<MemberSearchPage> {
-  final _controller = Get.put(
-    MemberSearchController(),
-    tag: Utils.generateRandomString(8),
-  );
+  late final MemberSearchController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RouteScope.putScoped(
+      context,
+      MemberSearchController.new,
+      baseTag: Utils.generateRandomString(8),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

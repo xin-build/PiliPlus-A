@@ -46,6 +46,55 @@ class DynamicsDataModel {
   static bool enableFilter = banWordForDyn.pattern.isNotEmpty;
 
   static bool antiGoodsDyn = Pref.antiGoodsDyn;
+  static bool filterDynBlocked = Pref.filterDynBlocked;
+  static bool filterDynReservation = Pref.filterDynReservation;
+
+  static bool _isBlockedItem(DynamicItemModel item) {
+    if (item.basic?.onlyFansNoPrivilege == true) return true;
+    if (item.modules.moduleBlocked != null) return true;
+    final major = item.modules.moduleDynamic?.major;
+    if (major == null) return false;
+    return major.blocked != null ||
+        major.upowerCommon != null ||
+        major.type == 'MAJOR_TYPE_BLOCKED' ||
+        major.type == 'MAJOR_TYPE_UPOWER_COMMON';
+  }
+
+  static bool _isReservationItem(DynamicItemModel item) {
+    final add = item.modules.moduleDynamic?.additional;
+    if (add == null) return false;
+    return add.reserve != null ||
+        add.upowerLottery != null ||
+        add.type == 'ADDITIONAL_TYPE_RESERVE' ||
+        add.type == 'ADDITIONAL_TYPE_UPOWER_LOTTERY';
+  }
+
+  /// 判断单条动态是否应被过滤（供动态流解析与单元测试复用）
+  static bool shouldFilterItem(
+    DynamicItemModel item, {
+    bool? antiGoods,
+    bool? filterBlocked,
+    bool? filterReservation,
+  }) {
+    if ((antiGoods ?? antiGoodsDyn) &&
+        (item.orig?.modules.moduleDynamic?.additional?.type ==
+                'ADDITIONAL_TYPE_GOODS' ||
+            item.modules.moduleDynamic?.additional?.type ==
+                'ADDITIONAL_TYPE_GOODS')) {
+      return true;
+    }
+    if ((filterBlocked ?? filterDynBlocked) &&
+        (_isBlockedItem(item) ||
+            (item.orig != null && _isBlockedItem(item.orig!)))) {
+      return true;
+    }
+    if ((filterReservation ?? filterDynReservation) &&
+        (_isReservationItem(item) ||
+            (item.orig != null && _isReservationItem(item.orig!)))) {
+      return true;
+    }
+    return false;
+  }
 
   DynamicsDataModel.fromJson(
     Map<String, dynamic> json, {
@@ -61,11 +110,7 @@ class DynamicsDataModel {
           type != DynamicsTabType.up && tempBannedList?.isNotEmpty == true;
       for (final e in list) {
         DynamicItemModel item = DynamicItemModel.fromJson(e);
-        if (antiGoodsDyn &&
-            (item.orig?.modules.moduleDynamic?.additional?.type ==
-                    'ADDITIONAL_TYPE_GOODS' ||
-                item.modules.moduleDynamic?.additional?.type ==
-                    'ADDITIONAL_TYPE_GOODS')) {
+        if (shouldFilterItem(item)) {
           continue;
         }
         if (enableFilter) {
@@ -193,6 +238,9 @@ class ItemModulesModel {
         : null;
     moduleFold = json['module_fold'] != null
         ? ModuleFold.fromJson(json['module_fold'])
+        : null;
+    moduleBlocked = json['module_blocked'] != null
+        ? ModuleBlocked.fromJson(json['module_blocked'])
         : null;
     if (showDynInteraction) {
       moduleInteraction = json['module_interaction'] != null
@@ -433,6 +481,7 @@ class Basic {
   String? commentIdStr;
   int? commentType;
   String? ridStr;
+  bool? onlyFansNoPrivilege;
 
   ({int oid, int replyType})? get replyInfo {
     if (commentIdStr != null && commentType != null) {
@@ -450,6 +499,11 @@ class Basic {
     commentIdStr = json['comment_id_str'];
     commentType = safeToInt(json['comment_type']);
     ridStr = json['rid_str'];
+    if (json['only_fans_property'] case final Map prop) {
+      if (prop['has_privilege'] == false) {
+        onlyFansNoPrivilege = true;
+      }
+    }
   }
 }
 

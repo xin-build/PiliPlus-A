@@ -1,6 +1,8 @@
 import 'dart:math' show max;
 
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
+import 'package:PiliPlus/pages/setting/common_setting.dart';
+import 'package:PiliPlus/models/common/setting_type.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
@@ -14,6 +16,10 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart' hide RefreshIndicator;
 
 List<SettingsModel> get dmSettings => [
+  const SectionModel(
+    title: '显示与交互',
+    leading: Icon(CustomIcons.dm_settings),
+  ),
   const SwitchModel(
     title: '弹幕开关',
     subtitle: '是否展示弹幕',
@@ -29,6 +35,10 @@ List<SettingsModel> get dmSettings => [
       setKey: SettingBoxKey.enableTapDm,
       defaultVal: true,
     ),
+  const SectionModel(
+    title: '样式与智能合并（Pakku）',
+    leading: Icon(Icons.merge),
+  ),
   NormalModel(
     title: '弹幕行高',
     subtitle: '默认1.6',
@@ -47,10 +57,19 @@ List<SettingsModel> get dmSettings => [
   ),
   const SwitchModel(
     title: '合并弹幕',
-    subtitle: '合并一段时间内获取到的相同弹幕',
+    subtitle: '聚合并计数时间窗口内的相同/相似弹幕（支持 Pakku 智能合并与拼音匹配）',
     leading: Icon(Icons.merge),
     setKey: SettingBoxKey.mergeDanmaku,
     defaultVal: false,
+  ),
+  NormalModel(
+    title: 'Pakku 弹幕合并高阶规则',
+    leading: const Icon(Icons.science_outlined),
+    getSubtitle: () =>
+        '${Pref.danmakuMergeSmart ? '智能合并已开启' : '仅精确相同匹配'} · 窗口 ${Pref.danmakuMergeWindowSec}s · ${Pref.danmakuMergeEnablePinyin ? '含拼音相似' : '不含拼音'}',
+    onTap: (context, setState) => Get.to(
+      () => const CommonSetting(settingType: SettingType.experimentalSetting),
+    )?.whenComplete(setState),
   ),
 ];
 
@@ -77,17 +96,15 @@ void _showDmHeightDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = max(
-                1.0,
-                double.parse(danmakuLineHeight).toPrecision(1),
-              );
-              Get.back();
-              await GStorage.setting.put(SettingBoxKey.danmakuLineHeight, val);
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final parsed = double.tryParse(danmakuLineHeight.trim());
+            if (parsed == null || !parsed.isFinite || parsed < 1.0 || parsed > 5.0) {
+              SmartDialog.showToast('请输入 1.0~5.0 之间的数值');
+              return;
             }
+            final val = max(1.0, parsed.toPrecision(1));
+            Get.back();
+            await GStorage.setting.put(SettingBoxKey.danmakuLineHeight, val);
+            setState();
           },
           child: const Text('确定'),
         ),

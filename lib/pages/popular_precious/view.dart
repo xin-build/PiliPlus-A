@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
@@ -21,7 +22,13 @@ class PopularPreciousPage extends StatefulWidget {
 
 class _PopularPreciousPageState extends State<PopularPreciousPage>
     with GridMixin {
-  final _controller = Get.put(PopularPreciousController());
+  late final PopularPreciousController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RouteScope.putScoped(context, PopularPreciousController.new);
+  }
 
   @override
   Widget build(BuildContext context) {

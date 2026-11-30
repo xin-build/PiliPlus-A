@@ -11,6 +11,7 @@ import 'package:PiliPlus/common/widgets/emote_tooltip.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/common/widgets/text_ellipsis/text_ellipsis.dart';
 import 'package:PiliPlus/common/widgets/text_more/text_more.dart';
@@ -25,6 +26,7 @@ import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/vote.dart';
 import 'package:PiliPlus/pages/member/widget/medal_widget.dart';
 import 'package:PiliPlus/pages/save_panel/view.dart';
+import 'package:PiliPlus/pages/story/controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_threaded_indent_box.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/zan_grpc.dart';
@@ -1148,12 +1150,21 @@ class ReplyItemGrpc extends StatelessWidget {
           matchStr = matchStr.replaceAll('：', ':');
           bool isValid = false;
           try {
-            final tag = getTag?.call() ?? Get.arguments?['heroTag'];
-            if (tag != null) {
+            final rawArgs = RouteScope.argumentsOf(context);
+            final tag =
+                getTag?.call() ??
+                (rawArgs is Map ? rawArgs['heroTag']?.toString() : null) ??
+                RouteScope.scopeTagOf(context);
+            if (tag != null && Get.isRegistered<VideoDetailController>(tag: tag)) {
               final ctr = Get.find<VideoDetailController>(tag: tag);
               isValid =
                   DurationUtils.parseDuration(matchStr) * 1000 <=
                   ctr.data.timeLength!;
+            } else if (Get.isRegistered<StoryController>()) {
+              final storyCtr = Get.find<StoryController>();
+              final sec = DurationUtils.parseDuration(matchStr);
+              final totalSec = storyCtr.duration.value.inSeconds;
+              isValid = totalSec <= 0 || sec <= totalSec;
             }
           } catch (e) {
             if (kDebugMode) debugPrint('failed to validate: $e');
@@ -1166,14 +1177,27 @@ class ReplyItemGrpc extends StatelessWidget {
                   ? (NoDeadlineTapGestureRecognizer()
                       ..onTap = () {
                         try {
-                          SmartDialog.showToast('跳转至：$matchStr');
-                          Get.find<VideoDetailController>(
-                            tag: Get.arguments['heroTag'],
-                          ).plPlayerController.seekTo(
-                            Duration(
-                              seconds: DurationUtils.parseDuration(matchStr),
-                            ),
+                          final target = Duration(
+                            seconds: DurationUtils.parseDuration(matchStr),
                           );
+                          SmartDialog.showToast('跳转至：$matchStr');
+                          final rawArgs = RouteScope.argumentsOf(context);
+                          final tag =
+                              getTag?.call() ??
+                              (rawArgs is Map
+                                  ? rawArgs['heroTag']?.toString()
+                                  : null) ??
+                              RouteScope.scopeTagOf(context);
+                          if (tag != null &&
+                              Get.isRegistered<VideoDetailController>(
+                                tag: tag,
+                              )) {
+                            Get.find<VideoDetailController>(
+                              tag: tag,
+                            ).plPlayerController.seekTo(target);
+                          } else if (Get.isRegistered<StoryController>()) {
+                            Get.find<StoryController>().seekTo(target);
+                          }
                         } catch (e) {
                           SmartDialog.showToast('跳转失败: $e');
                         }

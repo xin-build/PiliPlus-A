@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/later_view_type.dart';
 import 'package:PiliPlus/models/common/video/source_type.dart';
@@ -28,15 +29,25 @@ class LaterViewChildPage extends StatefulWidget {
 class _LaterViewChildPageState extends State<LaterViewChildPage>
     with AutomaticKeepAliveClientMixin, GridMixin {
   late final LaterController _laterController;
-  late final _baseCtr = Get.putOrFind(LaterBaseController.new);
+  late final LaterBaseController _baseCtr;
 
   @override
   void initState() {
     super.initState();
-    _laterController = Get.put(
-      LaterController(widget.laterViewType),
-      tag: widget.laterViewType.type.toString(),
+    _baseCtr = RouteScope.putOrFindScoped(context, LaterBaseController.new);
+    final tag = RouteScope.tagOf(context, widget.laterViewType.type.toString());
+    _laterController = RouteScope.runWithContext(
+      context,
+      () => Get.putOrFind(
+        () => LaterController(widget.laterViewType),
+        tag: tag,
+      ),
     );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<LaterController>(tag: tag)) {
+        Get.delete<LaterController>(tag: tag, force: true);
+      }
+    });
   }
 
   @override

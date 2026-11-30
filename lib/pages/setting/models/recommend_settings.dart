@@ -13,6 +13,10 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide StatefulBuilder;
 
 List<SettingsModel> get recommendSettings => [
+  const SectionModel(
+    title: '推荐源与刷新体验',
+    leading: Icon(Icons.explore_outlined),
+  ),
   NormalModel(
     title: '首页推荐来源',
     getSubtitle: () => Pref.rcmdSource.label,
@@ -50,6 +54,10 @@ List<SettingsModel> get recommendSettings => [
         if (kDebugMode) debugPrint('$e');
       }
     },
+  ),
+  const SectionModel(
+    title: '关键词与数据过滤器',
+    leading: Icon(Icons.filter_alt_outlined),
   ),
   getVideoFilterSelectModel(
     title: '点赞率',

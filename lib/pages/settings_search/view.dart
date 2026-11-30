@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/pages/search/controller.dart' show DebounceStreamState;
 import 'package:PiliPlus/pages/setting/models/dm_settings.dart';
 import 'package:PiliPlus/pages/setting/models/dyn_settings.dart';
+import 'package:PiliPlus/pages/setting/models/experimental_settings.dart';
 import 'package:PiliPlus/pages/setting/models/extra_settings.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/models/play_settings.dart';
@@ -33,6 +34,7 @@ class _SettingsSearchPageState
   final RxList<SettingsModel> _list = <SettingsModel>[].obs;
   late final _settings = [
     ...extraSettings,
+    ...experimentalSettings,
     ...dmSettings,
     ...replySettings,
     ...dynSettings,
@@ -42,7 +44,7 @@ class _SettingsSearchPageState
     ...gpuSettingSearchEntries,
     ...playSettings,
     ...styleSettings,
-  ];
+  ].where((item) => item is! SectionModel).toList();
 
   @override
   void onValueChanged(String value) {

@@ -23,12 +23,9 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 
 List<SettingsModel> get videoSettings => [
-  const SwitchModel(
-    title: '开启硬解',
-    subtitle: '以较低功耗播放视频，若异常卡死请关闭',
-    leading: Icon(Icons.flash_on_outlined),
-    setKey: SettingBoxKey.enableHA,
-    defaultVal: true,
+  const SectionModel(
+    title: '画质、音质与大会员试看',
+    leading: Icon(Icons.high_quality_outlined),
   ),
   const SwitchModel(
     title: '免登录1080P',
@@ -43,52 +40,6 @@ List<SettingsModel> get videoSettings => [
     leading: Icon(Icons.auto_awesome_outlined),
     setKey: SettingBoxKey.trialVipQuality,
     defaultVal: true,
-  ),
-  NormalModel(
-    title: 'B站定向流量支持',
-    subtitle: '若套餐含B站定向流量，则会自动使用。可查阅运营商的流量记录确认。',
-    leading: const Icon(Icons.perm_data_setting_outlined),
-    getTrailing: (theme) => IgnorePointer(
-      child: Transform.scale(
-        scale: 0.8,
-        alignment: Alignment.centerRight,
-        child: Switch(
-          value: true,
-          onChanged: (_) {},
-          thumbIcon: WidgetStateProperty.all(
-            const Icon(Icons.lock_outline_rounded),
-          ),
-        ),
-      ),
-    ),
-  ),
-  NormalModel(
-    title: 'CDN 设置',
-    leading: const Icon(MdiIcons.cloudPlusOutline),
-    getSubtitle: () =>
-        '当前使用：${VideoUtils.cdnService.desc}，部分 CDN 可能失效，如无法播放请尝试切换',
-    onTap: _showCDNDialog,
-  ),
-  NormalModel(
-    title: '直播 CDN 设置',
-    leading: const Icon(MdiIcons.cloudPlusOutline),
-    getSubtitle: () => '当前使用：${Pref.liveCdnUrl ?? "默认"}',
-    onTap: _showLiveCDNDialog,
-  ),
-  const SwitchModel(
-    title: 'CDN 测速',
-    leading: Icon(Icons.speed),
-    subtitle: '测速通过模拟加载视频实现，注意流量消耗，结果仅供参考',
-    setKey: SettingBoxKey.cdnSpeedTest,
-    defaultVal: false,
-  ),
-  SwitchModel(
-    title: '音频不跟随 CDN 设置',
-    subtitle: '直接采用备用 URL，可解决部分视频无声',
-    leading: const Icon(MdiIcons.musicNotePlus),
-    setKey: SettingBoxKey.disableAudioCDN,
-    defaultVal: false,
-    onChanged: (value) => VideoUtils.disableAudioCDN = value,
   ),
   NormalModel(
     title: '默认画质',
@@ -130,6 +81,67 @@ List<SettingsModel> get videoSettings => [
     getSubtitle: () =>
         '当前画质：${LiveQuality.fromCode(Pref.liveQualityCellular).desc}',
     onTap: _showLiveCellularQaDialog,
+  ),
+  const SectionModel(
+    title: '网络线路与 CDN 测速',
+    leading: Icon(Icons.speed),
+  ),
+  NormalModel(
+    title: 'B站定向流量支持',
+    subtitle: '若套餐含B站定向流量，则会自动使用。可查阅运营商的流量记录确认。',
+    leading: const Icon(Icons.perm_data_setting_outlined),
+    getTrailing: (theme) => IgnorePointer(
+      child: Transform.scale(
+        scale: 0.8,
+        alignment: Alignment.centerRight,
+        child: Switch(
+          value: true,
+          onChanged: (_) {},
+          thumbIcon: WidgetStateProperty.all(
+            const Icon(Icons.lock_outline_rounded),
+          ),
+        ),
+      ),
+    ),
+  ),
+  NormalModel(
+    title: 'CDN 设置',
+    leading: const Icon(MdiIcons.cloudPlusOutline),
+    getSubtitle: () =>
+        '当前使用：${VideoUtils.cdnService.desc}，部分 CDN 可能失效，如无法播放请尝试切换',
+    onTap: _showCDNDialog,
+  ),
+  NormalModel(
+    title: '直播 CDN 设置',
+    leading: const Icon(MdiIcons.cloudPlusOutline),
+    getSubtitle: () => '当前使用：${Pref.liveCdnUrl ?? "默认"}',
+    onTap: _showLiveCDNDialog,
+  ),
+  const SwitchModel(
+    title: 'CDN 测速',
+    leading: Icon(Icons.speed),
+    subtitle: '打开 CDN 设置弹窗时自动并发测速并推荐最快节点',
+    setKey: SettingBoxKey.cdnSpeedTest,
+    defaultVal: true,
+  ),
+  SwitchModel(
+    title: '音频不跟随 CDN 设置',
+    subtitle: '直接采用备用 URL，可解决部分视频无声',
+    leading: const Icon(MdiIcons.musicNotePlus),
+    setKey: SettingBoxKey.disableAudioCDN,
+    defaultVal: false,
+    onChanged: (value) => VideoUtils.disableAudioCDN = value,
+  ),
+  const SectionModel(
+    title: '解码、缓冲与渲染性能',
+    leading: Icon(Icons.memory_outlined),
+  ),
+  const SwitchModel(
+    title: '开启硬解',
+    subtitle: '以较低功耗播放视频，若异常卡死请关闭',
+    leading: Icon(Icons.flash_on_outlined),
+    setKey: SettingBoxKey.enableHA,
+    defaultVal: true,
   ),
   NormalModel(
     title: '首选解码格式',
@@ -259,11 +271,12 @@ Future<void> _showLiveCDNDialog(
     ),
   );
   if (res != null) {
+    res = res.trim();
     if (res.isEmpty) {
       res = null;
       await GStorage.setting.delete(SettingBoxKey.liveCdnUrl);
     } else {
-      if (!res.startsWith('http')) {
+      if (!res.startsWith('http://') && !res.startsWith('https://')) {
         res = 'https://$res';
       }
       await GStorage.setting.put(SettingBoxKey.liveCdnUrl, res);
@@ -433,14 +446,13 @@ Future<void> _showAudioOutputDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
+  final values = {for (final e in AudioOutput.values) e.name: e.label};
   final res = await showDialog<List<String>>(
     context: context,
     builder: (context) => OrderedMultiSelectDialog<String>(
       title: const Text('音频输出设备'),
-      initValues: Pref.audioOutput.split(','),
-      values: {
-        for (final e in AudioOutput.values) e.name: e.label,
-      },
+      initValues: Pref.audioOutput.split(',').where(values.containsKey),
+      values: values,
     ),
   );
   if (res != null && res.isNotEmpty) {

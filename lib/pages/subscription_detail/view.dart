@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/sub/sub/list.dart';
 import 'package:PiliPlus/models_new/sub/sub_detail/data.dart';
@@ -46,9 +47,11 @@ class _SubDetailPageState extends State<SubDetailPage>
   @override
   void initState() {
     super.initState();
-    controller = Get.put(
-      SubDetailController(),
-      tag: Utils.makeHeroTag(Get.parameters['id']),
+    final id = RouteScope.parametersOf(context)['id'];
+    controller = RouteScope.putScoped(
+      context,
+      SubDetailController.new,
+      baseTag: Utils.makeHeroTag(id),
     );
   }
 

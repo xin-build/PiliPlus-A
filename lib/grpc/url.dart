@@ -57,9 +57,20 @@ abstract final class GrpcUrl {
   static const audio = '/bilibili.app.listener.v1.Listener';
   static const audioPlayUrl = '$audio/PlayURL';
   static const audioPlayList = '$audio/Playlist';
+  static const audioPlaylistAdd = '$audio/PlaylistAdd';
+  static const audioPlaylistDel = '$audio/PlaylistDel';
   static const audioThumbUp = '$audio/ThumbUp';
   static const audioTripleLike = '$audio/TripleLike';
   static const audioCoinAdd = '$audio/CoinAdd';
+  static const audioPickFeed = '$audio/PickFeed';
+  static const audioPickCardDetail = '$audio/PickCardDetail';
+  static const audioRcmdPlaylist = '$audio/RcmdPlaylist';
+  static const audioPlayHistory = '$audio/PlayHistory';
+  static const audioPlayHistoryDel = '$audio/PlayHistoryDel';
+  static const audioFavFolderList = '$audio/FavFolderList';
+  static const audioFavFolderDetail = '$audio/FavFolderDetail';
+  static const audioMainFavMusicMenuList = '$audio/MainFavMusicMenuList';
+  static const audioMedialist = '$audio/Medialist';
 
   // space
   static const space = '/bilibili.app.interface.v1.Space';

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show ReloadScrollPhysics;
@@ -26,7 +27,13 @@ class PopularSeriesPage extends StatefulWidget {
 }
 
 class _PopularSeriesPageState extends State<PopularSeriesPage> with GridMixin {
-  final _controller = Get.put(PopularSeriesController());
+  late final PopularSeriesController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RouteScope.putScoped(context, PopularSeriesController.new);
+  }
 
   @override
   Widget build(BuildContext context) {

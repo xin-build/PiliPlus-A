@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/dynamics.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -104,8 +105,10 @@ class ArticleController extends CommonDynController
   @override
   void onInit() {
     super.onInit();
-    id = args['id']!;
-    type = args['type']!;
+    final scopedArgs = RouteScope.argumentsOf();
+    final effectiveArgs = scopedArgs is Map ? scopedArgs : args;
+    id = effectiveArgs['id']!;
+    type = effectiveArgs['type']!;
 
     // to opus
     if (type == .read) {
@@ -118,7 +121,8 @@ class ArticleController extends CommonDynController
             id = opusId;
             type = .opus;
           }
-          Get.putOrFind(() => this, tag: type.name + id);
+          final t = RouteScope.tagOf(null, type.name + id);
+          Get.putOrFind(() => this, tag: t);
         }
         init();
       });

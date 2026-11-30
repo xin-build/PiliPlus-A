@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/models/common/later_view_type.dart';
@@ -88,7 +89,10 @@ class LaterController extends MultiSelectController<LaterData, LaterItemModel>
 
   final RxBool asc = false.obs;
 
-  final LaterBaseController baseCtr = Get.put(LaterBaseController());
+  final LaterBaseController baseCtr = Get.put(
+    LaterBaseController(),
+    tag: RouteScope.scopeTagOf(),
+  );
 
   @override
   RxBool get enableMultiSelect => baseCtr.enableMultiSelect;

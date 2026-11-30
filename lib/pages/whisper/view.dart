@@ -2,11 +2,13 @@ import 'package:PiliPlus/common/skeleton/whisper_item.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/grpc/bilibili/app/im/v1.pb.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/whisper/controller.dart';
 import 'package:PiliPlus/pages/whisper/widgets/item.dart';
+import 'package:PiliPlus/services/msg_notice_service.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/extension/three_dot_ext.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
@@ -22,7 +24,13 @@ class WhisperPage extends StatefulWidget {
 }
 
 class _WhisperPageState extends State<WhisperPage> {
-  final _controller = Get.put(WhisperController());
+  late final WhisperController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RouteScope.putScoped(context, WhisperController.new);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +98,17 @@ class _WhisperPageState extends State<WhisperPage> {
             }
             return const SizedBox.shrink();
           }),
+          IconButton(
+            tooltip: '主动消息提醒设置',
+            onPressed: () => _showNoticePollingDialog(context),
+            icon: Obx(
+              () => Icon(
+                MessageNoticeService.instance.pollingEnabled.value
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_off_outlined,
+              ),
+            ),
+          ),
           const SizedBox(width: 5),
         ],
       ),
@@ -213,6 +232,69 @@ class _WhisperPageState extends State<WhisperPage> {
               },
             );
           }),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showNoticePollingDialog(BuildContext context) async {
+    final service = MessageNoticeService.instance;
+    var enabled = service.pollingEnabled.value;
+    var interval = service.pollIntervalSeconds.value;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('实时消息通知与轮询'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('启用后台未读消息提醒'),
+                subtitle: const Text('新回复/@/私信/赞到达时顶部弹窗提醒'),
+                value: enabled,
+                onChanged: (v) => setModalState(() => enabled = v),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Text('轮询间隔：'),
+                  const Spacer(),
+                  DropdownButton<int>(
+                    value: interval,
+                    items: const [
+                      DropdownMenuItem(value: 20, child: Text('20 秒')),
+                      DropdownMenuItem(value: 45, child: Text('45 秒')),
+                      DropdownMenuItem(value: 60, child: Text('1 分钟')),
+                      DropdownMenuItem(value: 180, child: Text('3 分钟')),
+                      DropdownMenuItem(value: 300, child: Text('5 分钟')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => interval = v);
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                service.checkOnce(showToastAlert: true);
+              },
+              child: const Text('立即检测'),
+            ),
+            FilledButton(
+              onPressed: () {
+                service.updateConfig(enabled: enabled, intervalSec: interval);
+                Navigator.pop(ctx);
+                SmartDialog.showToast('通知设置已保存');
+              },
+              child: const Text('保存'),
+            ),
+          ],
         ),
       ),
     );

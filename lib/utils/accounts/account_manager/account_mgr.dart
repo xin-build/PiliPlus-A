@@ -71,9 +71,32 @@ class AccountManager extends Interceptor {
       );
     }
 
-    options.headers
-      ..addAll(account.headers)
-      ..['referer'] ??= HttpString.baseUrl;
+    final existingKeysLower = options.headers.keys
+        .map((k) => k.toLowerCase())
+        .toSet();
+    for (final entry in account.headers.entries) {
+      if (!existingKeysLower.contains(entry.key.toLowerCase())) {
+        options.headers[entry.key] = entry.value;
+        existingKeysLower.add(entry.key.toLowerCase());
+      }
+    }
+    if (!existingKeysLower.contains('referer')) {
+      options.headers['referer'] = HttpString.baseUrl;
+    }
+
+    if (!isApp &&
+        (path.startsWith(HttpString.mallBaseUrl) ||
+            path.startsWith(HttpString.showBaseUrl)) &&
+        options.queryParameters.containsKey('appkey')) {
+      final qp = options.queryParameters;
+      if (!account.accessKey.isNullOrEmpty) {
+        qp['access_key'] = account.accessKey!;
+      }
+      qp
+        ..remove('sign')
+        ..remove('ts');
+      AppSign.appSign(qp);
+    }
 
     // app端不需要管理cookie
     if (isApp) {
@@ -170,6 +193,9 @@ class AccountManager extends Interceptor {
   }
 
   static void toast(DioException err) {
+    if (err.requestOptions.extra['suppressErrorToast'] == true) {
+      return;
+    }
     const skipShow = [
       'heartbeat',
       'history/report',
@@ -180,6 +206,10 @@ class AccountManager extends Interceptor {
       'hdslb.com',
       'biliimg.com',
       'site/getCoin',
+      'bilivideo.com',
+      'akamaized.net',
+      '/upgcxcode/',
+      '.m4s',
     ];
     String url = err.requestOptions.uri.toString();
     if (kDebugMode) debugPrint('🌹🌹ApiInterceptor: $url\n$err');
@@ -187,7 +217,13 @@ class AccountManager extends Interceptor {
         (url.contains('skipSegments') && err.requestOptions.method == 'GET')) {
       // skip
     } else {
-      dioError(err).then((res) => SmartDialog.showToast(res + url));
+      dioError(err).then((res) {
+        try {
+          SmartDialog.showToast(res + url);
+        } catch (_) {
+          // 后台无 UI / 测试环境尚未初始化 SmartDialog overlay 时静默跳过弹窗
+        }
+      });
     }
   }
 

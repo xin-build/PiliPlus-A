@@ -20,14 +20,29 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 class SearchTrendingPage extends StatefulWidget {
-  const SearchTrendingPage({super.key});
+  const SearchTrendingPage({super.key, this.controllerTag});
+
+  final String? controllerTag;
 
   @override
   State<SearchTrendingPage> createState() => _SearchTrendingPageState();
 }
 
 class _SearchTrendingPageState extends State<SearchTrendingPage> {
-  final _controller = Get.putOrFind(SearchTrendingController.new);
+  late final SearchTrendingController _controller = widget.controllerTag == null
+      ? Get.putOrFind(SearchTrendingController.new)
+      : Get.put(SearchTrendingController(), tag: widget.controllerTag);
+
+  @override
+  void dispose() {
+    if (widget.controllerTag != null) {
+      Get.delete<SearchTrendingController>(
+        tag: widget.controllerTag,
+        force: true,
+      );
+    }
+    super.dispose();
+  }
 
   late double _offset;
   final RxDouble _scrollRatio = 0.0.obs;

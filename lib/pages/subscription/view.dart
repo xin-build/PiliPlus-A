@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -18,7 +19,13 @@ class SubPage extends StatefulWidget {
 }
 
 class _SubPageState extends State<SubPage> with GridMixin {
-  final SubController _subController = Get.put(SubController());
+  late final SubController _subController;
+
+  @override
+  void initState() {
+    super.initState();
+    _subController = RouteScope.putScoped(context, SubController.new);
+  }
 
   @override
   Widget build(BuildContext context) {

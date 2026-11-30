@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space/space_cheese/item.dart';
 import 'package:PiliPlus/pages/fav/cheese/controller.dart';
@@ -18,7 +19,13 @@ class FavCheesePage extends StatefulWidget {
 
 class _FavCheesePageState extends State<FavCheesePage>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  final FavCheeseController _controller = Get.put(FavCheeseController());
+  late final FavCheeseController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RouteScope.putScoped(context, FavCheeseController.new);
+  }
 
   @override
   bool get wantKeepAlive => true;

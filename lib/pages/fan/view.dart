@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/models_new/follow/list.dart';
 import 'package:PiliPlus/pages/fan/controller.dart';
 import 'package:PiliPlus/pages/follow_type/view.dart';
@@ -45,10 +46,23 @@ class _FansPageState extends FollowTypePageState<FansPage> {
   @override
   void initState() {
     super.initState();
-    controller = Get.put(
-      FansController(widget.showName),
-      tag: Get.arguments?['mid']?.toString() ?? Utils.generateRandomString(8),
+    final args = RouteScope.argumentsOf(context);
+    final midTag =
+        (args is Map ? args['mid']?.toString() : null) ??
+        Utils.generateRandomString(8);
+    final scopedTag = RouteScope.tagOf(context, midTag);
+    controller = RouteScope.runWithContext(
+      context,
+      () => Get.put(
+        FansController(widget.showName),
+        tag: scopedTag,
+      ),
     );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<FansController>(tag: scopedTag)) {
+        Get.delete<FansController>(tag: scopedTag, force: true);
+      }
+    });
   }
 
   @override

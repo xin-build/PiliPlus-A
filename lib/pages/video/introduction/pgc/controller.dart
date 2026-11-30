@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/http/mall.dart';
 import 'package:PiliPlus/http/pgc.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/http/video.dart';
@@ -21,15 +23,10 @@ import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/services/service_locator.dart';
-import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
-import 'package:PiliPlus/utils/page_utils.dart';
-import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:PiliPlus/utils/share_utils.dart';
-import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -73,7 +70,8 @@ class PgcIntroController extends CommonIntroController {
 
   @override
   void onInit() {
-    final args = Get.arguments;
+    final rawArgs = RouteScope.argumentsOf();
+    final Map args = rawArgs is Map ? rawArgs : const {};
     seasonId = args['seasonId'];
     epId = args['epId'];
     isPgc = args['videoType'] == VideoType.pgc;
@@ -147,62 +145,43 @@ class PgcIntroController extends CommonIntroController {
 
   // 分享视频
   @override
+  @override
   void actionShareVideo(BuildContext context) {
-    String videoUrl =
-        '${HttpString.baseUrl}/bangumi/play/ep$epId${videoDetailCtr.playedTimePos(false)}';
-    showDialog(
-      context: context,
-      builder: (_) => SimpleDialog(
-        clipBehavior: Clip.hardEdge,
-        contentPadding: const EdgeInsets.symmetric(vertical: 12),
-        children: [
-          DialogOption(
-            child: const Text('复制链接', style: TextStyle(fontSize: 14)),
-            onPressed: () {
-              Get.back();
-              Utils.copyText(videoUrl);
-            },
-          ),
-          DialogOption(
-            child: const Text('其它app打开', style: TextStyle(fontSize: 14)),
-            onPressed: () {
-              Get.back();
-              PiliAndroidHelper.openUrl(videoUrl);
-            },
-          ),
-          if (PlatformUtils.isMobile)
-            DialogOption(
-              child: const Text('分享视频', style: TextStyle(fontSize: 14)),
-              onPressed: () {
-                final item = findEpisode(cid.value);
-                Get.back();
-                ShareUtils.shareText(
-                  '${pgcItem.title} ${item.showTitle}'
-                  ' - $videoUrl',
-                );
-              },
-            ),
-          if (isLogin)
-            DialogOption(
-              child: const Text('分享至动态', style: TextStyle(fontSize: 14)),
-              onPressed: () {
-                Get.back();
-                final item = findEpisode(cid.value);
+    final item = findEpisode(cid.value);
+    final timeSuffix = videoDetailCtr.playedTimePos(false);
+    final baseUrl = '${HttpString.baseUrl}/bangumi/play/ep$epId';
+    final shareTitle =
+        item.shareCopy ?? '${pgcItem.title} ${item.showTitle ?? item.longTitle ?? ''}';
+
+    BiliShareSheet.show(
+      context,
+      payload: BiliSharePayload(
+        type: BiliShareType.pgc,
+        title: shareTitle.trim(),
+        subtitle: BiliUtils.pgcType2Label(pgcItem.type) ?? '番剧影视',
+        coverUrl: item.cover ?? pgcItem.cover ?? '',
+        url: baseUrl,
+        timestampSuffix: timeSuffix.isNotEmpty ? timeSuffix : null,
+        badgeLabel: BiliUtils.pgcType2Label(pgcItem.type),
+        pmContent: isLogin
+            ? <String, dynamic>{
+                'id': epId.toString(),
+                'title': shareTitle,
+                'url': item.shareUrl ?? baseUrl,
+                'headline': shareTitle,
+                'source': 16,
+                'thumb': item.cover ?? pgcItem.cover ?? '',
+                'source_desc': BiliUtils.pgcType2Label(pgcItem.type),
+              }
+            : null,
+        onRepostDynamic: isLogin
+            ? () {
                 showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
                   useSafeArea: true,
-                  builder: (context) => RepostPanel(
+                  builder: (_) => RepostPanel(
                     rid: epId,
-                    /*
-                    1：番剧 // 4097
-                    2：电影 // 4098
-                    3：纪录片 // 4101
-                    4：国创 // 4100
-                    5：电视剧 // 4099
-                    6：漫画
-                    7：综艺 // 4099
-                  */
                     dynType: switch (pgcItem.type) {
                       1 => 4097,
                       2 => 4098,
@@ -220,39 +199,29 @@ class PgcIntroController extends CommonIntroController {
                     ),
                   ),
                 );
-              },
-            ),
-          if (isLogin)
-            DialogOption(
-              child: const Text(
-                '分享至消息',
-                style: TextStyle(fontSize: 14),
-              ),
-              onPressed: () {
-                Get.back();
-                try {
-                  final item = findEpisode(cid.value);
-                  final title =
-                      item.shareCopy ??
-                      '${pgcItem.title} ${item.showTitle ?? item.longTitle}';
-                  PageUtils.pmShare(
-                    context,
-                    content: {
-                      "id": epId.toString(),
-                      "title": title,
-                      "url": item.shareUrl,
-                      "headline": title,
-                      "source": 16,
-                      "thumb": item.cover,
-                      "source_desc": BiliUtils.pgcType2Label(pgcItem.type),
-                    },
-                  );
-                } catch (e) {
-                  SmartDialog.showToast(e.toString());
-                }
-              },
-            ),
-        ],
+              }
+            : null,
+        extraTile: ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+          leading: const Icon(Icons.groups_rounded),
+          title: const Text('发起好友「一起看」放映室'),
+          subtitle: const Text('创建同步观影房并分享房间链接'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () async {
+            Navigator.of(context).pop();
+            final res = await MallHttp.createTogetherRoom(
+              seasonId: seasonId,
+              episodeId: epId,
+            );
+            if (res case Success(:final response)) {
+              SmartDialog.showToast('已创建一起看房间 #$response');
+              Get.toNamed('/mall?tab=4');
+            } else {
+              res.toast();
+            }
+          },
+        ),
       ),
     );
   }

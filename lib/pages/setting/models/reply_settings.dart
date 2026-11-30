@@ -17,6 +17,10 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart' hide RefreshIndicator;
 
 List<SettingsModel> get replySettings => [
+  const SectionModel(
+    title: '展示与排序',
+    leading: Icon(Icons.comment_outlined),
+  ),
   const SwitchModel(
     title: '显示视频评论',
     leading: Icon(MdiIcons.commentTextOutline),
@@ -29,6 +33,31 @@ List<SettingsModel> get replySettings => [
     setKey: SettingBoxKey.showBangumiReply,
     defaultVal: true,
   ),
+  const SwitchModel(
+    title: '默认展示评论区',
+    subtitle: '在视频详情页默认切换至评论区页（仅Tab型布局）',
+    leading: Icon(Icons.mode_comment_outlined),
+    setKey: SettingBoxKey.defaultShowComment,
+    defaultVal: false,
+  ),
+  PopupModel(
+    title: '评论展示',
+    leading: const Icon(Icons.whatshot_outlined),
+    value: () => Pref.replySortType,
+    items: ReplySortType.values.take(2),
+    onSelected: (value, setState) => GStorage.setting
+        .put(SettingBoxKey.replySortType, value.index)
+        .whenComplete(setState),
+  ),
+  PopupModel(
+    title: '楼中楼评论展示',
+    leading: const Icon(Icons.subdirectory_arrow_right_outlined),
+    value: () => Pref.reply2SortType,
+    items: ReplySortType.values.take(2),
+    onSelected: (value, setState) => GStorage.setting
+        .put(SettingBoxKey.reply2SortType, value.index)
+        .whenComplete(setState),
+  ),
   NormalModel(
     title: '评论折叠行数',
     subtitle: '0行为不折叠',
@@ -38,6 +67,16 @@ List<SettingsModel> get replySettings => [
       style: theme.textTheme.titleSmall,
     ),
     onTap: _showReplyLengthDialog,
+  ),
+  NormalModel(
+    title: '线程式评论折叠阈值',
+    getSubtitle: () => '当前：「${Pref.foldDepth}」，0为不折叠',
+    leading: const Icon(Icons.compress),
+    onTap: _showReplyDepthDialog,
+  ),
+  const SectionModel(
+    title: '过滤、屏蔽与反诈',
+    leading: Icon(Icons.filter_alt_outlined),
   ),
   const SwitchModel(
     title: '记录评论',
@@ -96,12 +135,6 @@ List<SettingsModel> get replySettings => [
       ReplyGrpc.enableFilter = value.pattern.isNotEmpty;
     },
   ),
-  NormalModel(
-    title: '线程式评论折叠阈值',
-    getSubtitle: () => '当前：「${Pref.foldDepth}」，0为不折叠',
-    leading: const Icon(Icons.compress),
-    onTap: _showReplyDepthDialog,
-  ),
   SwitchModel(
     title: '评论区搜索关键词',
     subtitle: '展示评论区搜索关键词',
@@ -110,35 +143,10 @@ List<SettingsModel> get replySettings => [
     defaultVal: false,
     onChanged: (value) => ReplyItemGrpc.enableWordRe = value,
   ),
-  const SwitchModel(
-    title: '默认展示评论区',
-    subtitle: '在视频详情页默认切换至评论区页（仅Tab型布局）',
-    leading: Icon(Icons.mode_comment_outlined),
-    setKey: SettingBoxKey.defaultShowComment,
-    defaultVal: false,
-  ),
-  PopupModel(
-    title: '评论展示',
-    leading: const Icon(Icons.whatshot_outlined),
-    value: () => Pref.replySortType,
-    items: ReplySortType.values.take(2),
-    onSelected: (value, setState) => GStorage.setting
-        .put(SettingBoxKey.replySortType, value.index)
-        .whenComplete(setState),
-  ),
-  PopupModel(
-    title: '楼中楼评论展示',
-    leading: const Icon(Icons.subdirectory_arrow_right_outlined),
-    value: () => Pref.reply2SortType,
-    items: ReplySortType.values.take(2),
-    onSelected: (value, setState) => GStorage.setting
-        .put(SettingBoxKey.reply2SortType, value.index)
-        .whenComplete(setState),
-  ),
 ];
 
 void _showReplyLengthDialog(BuildContext context, VoidCallback setState) {
-  String replyLengthLimit = ReplyItemGrpc.replyLengthLimit.toString();
+  String replyLengthLimit = (ReplyItemGrpc.replyLengthLimit ?? 0).toString();
   showDialog(
     context: context,
     builder: (context) => AlertDialog(
@@ -161,15 +169,15 @@ void _showReplyLengthDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = int.parse(replyLengthLimit);
-              Get.back();
-              ReplyItemGrpc.replyLengthLimit = val == 0 ? null : val;
-              await GStorage.setting.put(SettingBoxKey.replyLengthLimit, val);
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final val = int.tryParse(replyLengthLimit.trim());
+            if (val == null || val < 0) {
+              SmartDialog.showToast('请输入非负整数');
+              return;
             }
+            Get.back();
+            ReplyItemGrpc.replyLengthLimit = val == 0 ? null : val;
+            await GStorage.setting.put(SettingBoxKey.replyLengthLimit, val);
+            setState();
           },
           child: const Text('确定'),
         ),
@@ -224,12 +232,17 @@ Future<void> _showReplyAtBlockDialog(
         ),
         TextButton(
           onPressed: () {
-            try {
-              final count = int.parse(countStr!);
-              onChanged(count > 0 ? count : null);
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final trimmed = countStr?.trim();
+            if (trimmed == null || trimmed.isEmpty) {
+              onChanged(null);
+              return;
             }
+            final count = int.tryParse(trimmed);
+            if (count == null || count < 0) {
+              SmartDialog.showToast('请输入非负整数');
+              return;
+            }
+            onChanged(count > 0 ? count : null);
           },
           child: const Text('确认'),
         ),

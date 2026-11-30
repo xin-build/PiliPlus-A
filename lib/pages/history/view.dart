@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
@@ -33,10 +34,16 @@ class _HistoryPageState extends State<HistoryPage>
   @override
   void initState() {
     super.initState();
-    _historyController = Get.put(
-      HistoryController(widget.type),
-      tag: widget.type ?? 'all',
+    final tag = RouteScope.tagOf(context, widget.type ?? 'all');
+    _historyController = RouteScope.runWithContext(
+      context,
+      () => Get.put(HistoryController(widget.type), tag: tag),
     );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<HistoryController>(tag: tag)) {
+        Get.delete<HistoryController>(tag: tag, force: true);
+      }
+    });
   }
 
   HistoryController currCtr([int? index]) {
@@ -44,7 +51,10 @@ class _HistoryPageState extends State<HistoryPage>
       index ??= _historyController.tabController!.index;
       if (index != 0) {
         return Get.find<HistoryController>(
-          tag: _historyController.tabs[index - 1].type,
+          tag: RouteScope.tagOf(
+            context,
+            _historyController.tabs[index - 1].type ?? 'all',
+          ),
         );
       }
     } catch (_) {}
@@ -53,7 +63,12 @@ class _HistoryPageState extends State<HistoryPage>
 
   @override
   void dispose() {
-    Get.delete<HistoryBaseController>();
+    if (widget.type == null) {
+      final baseTag = RouteScope.scopeTagOf(context);
+      if (Get.isRegistered<HistoryBaseController>(tag: baseTag)) {
+        Get.delete<HistoryBaseController>(tag: baseTag, force: true);
+      }
+    }
     super.dispose();
   }
 

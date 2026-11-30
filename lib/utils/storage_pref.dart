@@ -22,6 +22,7 @@ import 'package:PiliPlus/models/common/super_resolution_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
+import 'package:PiliPlus/models/common/video/in_app_pip_position.dart';
 import 'package:PiliPlus/models/common/video/subtitle_pref_type.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
 import 'package:PiliPlus/models/user/danmaku_rule.dart';
@@ -34,7 +35,6 @@ import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/hwdec_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
-import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -212,7 +212,8 @@ abstract final class Pref {
     }
     return SegmentType.values.map(
       (item) {
-        final String e = list[item.index];
+        final raw = list[item.index];
+        final e = raw is String ? raw : '';
         final color = e.isNotEmpty ? int.tryParse('FF$e', radix: 16) : null;
         return color != null ? Color(color) : item.color;
       },
@@ -505,8 +506,10 @@ abstract final class Pref {
   static bool get checkDynamic =>
       _setting.get(SettingBoxKey.checkDynamic, defaultValue: true);
 
-  static int get dynamicPeriod =>
-      _setting.get(SettingBoxKey.dynamicPeriod, defaultValue: 5);
+  static int get dynamicPeriod => _asInt(
+    _setting.get(SettingBoxKey.dynamicPeriod, defaultValue: 5),
+    5,
+  ).clamp(1, 1440);
 
   static FlexSchemeVariant get schemeVariant => _enumAt(
     FlexSchemeVariant.values,
@@ -582,7 +585,7 @@ abstract final class Pref {
   static double get danmakuLineHeight => _asDouble(
     _setting.get(SettingBoxKey.danmakuLineHeight, defaultValue: 1.6),
     1.6,
-  );
+  ).clamp(1.0, 5.0);
 
   static bool get showArgueMsg =>
       _setting.get(SettingBoxKey.showArgueMsg, defaultValue: true);
@@ -612,7 +615,7 @@ abstract final class Pref {
       _setting.get(SettingBoxKey.continuePlayingPart, defaultValue: true);
 
   static bool get cdnSpeedTest =>
-      _setting.get(SettingBoxKey.cdnSpeedTest, defaultValue: false);
+      _setting.get(SettingBoxKey.cdnSpeedTest, defaultValue: true);
 
   static bool get autoUpdate =>
       _setting.get(SettingBoxKey.autoUpdate, defaultValue: true);
@@ -1249,13 +1252,19 @@ abstract final class Pref {
       _setting.get(SettingBoxKey.minimizeOnExit, defaultValue: true);
 
   static Size get windowSize {
-    final List<double>? size = (_setting.get(SettingBoxKey.windowSize) as List?)
-        ?.fromCast<double>();
-    return size == null ? const Size(1180.0, 720.0) : Size(size[0], size[1]);
+    final List<double>? size = _asDoubleList(
+      _setting.get(SettingBoxKey.windowSize),
+      exactLength: 2,
+    );
+    return size == null || size[0] <= 0 || size[1] <= 0
+        ? const Size(1180.0, 720.0)
+        : Size(size[0], size[1]);
   }
 
-  static List<double>? get windowPosition =>
-      (_setting.get(SettingBoxKey.windowPosition) as List?)?.fromCast<double>();
+  static List<double>? get windowPosition => _asDoubleList(
+    _setting.get(SettingBoxKey.windowPosition),
+    exactLength: 2,
+  );
 
   static bool get isWindowMaximized =>
       _setting.get(SettingBoxKey.isWindowMaximized, defaultValue: false);
@@ -1324,13 +1333,16 @@ abstract final class Pref {
   static bool get showDynDispute =>
       _setting.get(SettingBoxKey.showDynDispute, defaultValue: false);
 
-  static double get touchSlopH => _asDouble(
-    _setting.get(
-      SettingBoxKey.touchSlopH,
-      defaultValue: deviceTouchSlop + 6.0,
-    ),
-    deviceTouchSlop + 6.0,
-  );
+  static double get touchSlopH {
+    final val = _asDouble(
+      _setting.get(
+        SettingBoxKey.touchSlopH,
+        defaultValue: deviceTouchSlop + 6.0,
+      ),
+      deviceTouchSlop + 6.0,
+    );
+    return val > 0 ? val : deviceTouchSlop + 6.0;
+  }
 
   static bool get saveReply =>
       _setting.get(SettingBoxKey.saveReply, defaultValue: true);
@@ -1344,7 +1356,7 @@ abstract final class Pref {
   static int get angleDegrees => _asInt(
     _setting.get(SettingBoxKey.angleDegrees, defaultValue: 30),
     30,
-  );
+  ).clamp(1, 90);
 
   static double get playerVolume => // mobile
       _asDouble(
@@ -1405,11 +1417,15 @@ abstract final class Pref {
     true,
   );
 
-  static Set<MineTabType> get mineTabs =>
-      (_setting.get(SettingBoxKey.mineTabs) as List?)
-          ?.map<MineTabType>((index) => .values[index])
-          .toSet() ??
-      MineTabType.kDefault;
+  static Set<MineTabType> get mineTabs {
+    final raw = _setting.get(SettingBoxKey.mineTabs);
+    if (raw is! List) return MineTabType.kDefault;
+    return {
+      for (final index in raw)
+        if (index is int && index >= 0 && index < MineTabType.values.length)
+          MineTabType.values[index],
+    };
+  }
 
   static bool get blockAtOnlyReply =>
       _setting.get(SettingBoxKey.blockAtOnlyReply, defaultValue: false);
@@ -1423,7 +1439,7 @@ abstract final class Pref {
   static int get foldDepth => _asInt(
     _setting.get(SettingBoxKey.foldDepth, defaultValue: 0),
     0,
-  );
+  ).clamp(0, 18);
 
   static bool get showRefreshFAB =>
       _setting.get(SettingBoxKey.showRefreshFAB, defaultValue: true);
@@ -1433,4 +1449,109 @@ abstract final class Pref {
 
   static bool get autoWearMedal =>
       _setting.get(SettingBoxKey.autoWearMedal, defaultValue: false);
+
+  static bool get pgcTimelineNightMode =>
+      _asBool(_setting.get(SettingBoxKey.pgcTimelineNightMode), false);
+
+  static bool get exactNumberFormat =>
+      _asBool(_setting.get(SettingBoxKey.exactNumberFormat), false);
+
+  static bool get autoLikeVideo =>
+      _asBool(_setting.get(SettingBoxKey.autoLikeVideo), false);
+
+  static bool get filterDynBlocked =>
+      _asBool(_setting.get(SettingBoxKey.filterDynBlocked), false);
+
+  static bool get filterDynReservation =>
+      _asBool(_setting.get(SettingBoxKey.filterDynReservation), false);
+
+  static bool get liveDoubleTapPause =>
+      _asBool(_setting.get(SettingBoxKey.liveDoubleTapPause), false);
+
+  static bool get autoConvertSubtitleT2S =>
+      _asBool(_setting.get(SettingBoxKey.autoConvertSubtitleT2S), false);
+
+  static bool get enableSleepReminder =>
+      _asBool(_setting.get(SettingBoxKey.enableSleepReminder), false);
+
+  static int get sleepReminderStart => _asInt(
+    _setting.get(SettingBoxKey.sleepReminderStart),
+    23 * 60,
+  ).clamp(0, 1439);
+
+  static int get sleepReminderEnd => _asInt(
+    _setting.get(SettingBoxKey.sleepReminderEnd),
+    7 * 60,
+  ).clamp(0, 1439);
+
+  static bool get enableNoticePolling =>
+      _asBool(_setting.get(SettingBoxKey.enableNoticePolling), true);
+
+  static int get noticePollIntervalSec => _asInt(
+    _setting.get(SettingBoxKey.noticePollIntervalSec),
+    60,
+  ).clamp(20, 1800);
+
+  static bool get showNoticeAlertBanner =>
+      _asBool(_setting.get(SettingBoxKey.showNoticeAlertBanner), true);
+
+  static bool get showCardPartitionBadge =>
+      _asBool(_setting.get(SettingBoxKey.showCardPartitionBadge), true);
+
+  static bool get storyAutoPlayNext =>
+      _asBool(_setting.get(SettingBoxKey.storyAutoPlayNext), false);
+
+  static bool get enableAiAgentAutonomous =>
+      _asBool(_setting.get(SettingBoxKey.enableAiAgentAutonomous), false);
+
+  static int get aiAgentHeartbeatMinutes => _asInt(
+    _setting.get(SettingBoxKey.aiAgentHeartbeatMinutes),
+    5,
+  ).clamp(1, 1440);
+
+  static InAppPipPosition get inAppPipPosition => _enumAt(
+    InAppPipPosition.values,
+    _setting.get(SettingBoxKey.inAppPipPosition),
+    InAppPipPosition.bottomRight,
+  );
+
+  static double get inAppPipCustomXRatio => _asDouble(
+    _setting.get(SettingBoxKey.inAppPipCustomXRatio),
+    0.92,
+  ).clamp(0.0, 1.0);
+
+  static double get inAppPipCustomYRatio => _asDouble(
+    _setting.get(SettingBoxKey.inAppPipCustomYRatio),
+    0.88,
+  ).clamp(0.0, 1.0);
+
+  static double get inAppPipScale => _asDouble(
+    _setting.get(SettingBoxKey.inAppPipScale),
+    1.0,
+  ).clamp(0.55, 2.2);
+
+  static bool get enableMultitaskDock =>
+      _asBool(_setting.get(SettingBoxKey.enableMultitaskDock), true);
+
+  static bool get autoFallbackPip =>
+      _asBool(_setting.get(SettingBoxKey.autoFallbackPip), true);
+
+  static bool get enableSwipeUpSpeedLock =>
+      _asBool(_setting.get(SettingBoxKey.enableSwipeUpSpeedLock), true);
+
+  static bool get danmakuMergeSmart =>
+      _asBool(_setting.get(SettingBoxKey.danmakuMergeSmart), true);
+
+  static int get danmakuMergeWindowSec => _asInt(
+    _setting.get(SettingBoxKey.danmakuMergeWindowSec),
+    20,
+  ).clamp(5, 120);
+
+  static int get danmakuMergeSensitivity => _asInt(
+    _setting.get(SettingBoxKey.danmakuMergeSensitivity),
+    1,
+  ).clamp(0, 2);
+
+  static bool get danmakuMergeEnablePinyin =>
+      _asBool(_setting.get(SettingBoxKey.danmakuMergeEnablePinyin), true);
 }

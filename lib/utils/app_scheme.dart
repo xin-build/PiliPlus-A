@@ -19,6 +19,7 @@ import 'package:PiliPlus/pages/live/view.dart';
 import 'package:PiliPlus/pages/rank/view.dart';
 import 'package:PiliPlus/pages/subscription_detail/view.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
+import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
@@ -40,6 +41,192 @@ abstract final class PiliScheme {
   static StreamSubscription? listener;
   static final uriDigitRegExp = RegExp(r'/(\d+)');
   static final _prefixRegex = RegExp(r'^\S+://');
+
+  @visibleForTesting
+  static ({
+    String? route,
+    Map<String, String>? parameters,
+    Object? arguments,
+    String? articleId,
+    int? audioOid,
+    int? audioId,
+    int audioItemType,
+  })? resolveExclusiveScheme(Uri uri, {int? fallbackMid}) {
+    final host = uri.host;
+    final path = uri.path;
+    switch (host) {
+      case 'mall':
+        if (path.startsWith('/favorite/workshop')) {
+          return (
+            route: '/fav',
+            parameters: null,
+            arguments: FavTabType.workshop.index,
+            articleId: null,
+            audioOid: null,
+            audioId: null,
+            audioItemType: 1,
+          );
+        }
+        if (path.startsWith('/tab3/diy') ||
+            path.startsWith('/tab3/draw') ||
+            path.startsWith('/tab3/hyg') ||
+            path.startsWith('/tab3/recommend') ||
+            path.contains('mall-up') ||
+            path.contains('custom-made') ||
+            path.contains('worklist')) {
+          return (
+            route: '/workshop',
+            parameters: {'source': uri.toString()},
+            arguments: null,
+            articleId: null,
+            audioOid: null,
+            audioId: null,
+            audioItemType: 1,
+          );
+        }
+        if (path.contains('order') || path.contains('cart')) {
+          return (
+            route: '/mall',
+            parameters: const {'tab': '3'},
+            arguments: null,
+            articleId: null,
+            audioOid: null,
+            audioId: null,
+            audioItemType: 1,
+          );
+        }
+        final directItemsId = uri.queryParameters['itemsId'];
+        if (directItemsId != null &&
+            int.tryParse(directItemsId) != null &&
+            !path.contains('fusionDraw')) {
+          final shopId = uri.queryParameters['shopId'] ?? '';
+          return (
+            route: '/mall',
+            parameters: {
+              'itemsId': directItemsId,
+              if (shopId.isNotEmpty) 'shopId': shopId,
+            },
+            arguments: null,
+            articleId: null,
+            audioOid: null,
+            audioId: null,
+            audioItemType: 1,
+          );
+        }
+        if (path == '/home' ||
+            path == '/homepage' ||
+            path.isEmpty ||
+            path == '/' ||
+            path.startsWith('/shop') ||
+            path.startsWith('/search')) {
+          final shopId = uri.queryParameters['shopId'] ?? '';
+          final keyword = uri.queryParameters['keyword'] ?? '';
+          return (
+            route: '/mall',
+            parameters: {
+              if (shopId.isNotEmpty) 'shopId': shopId,
+              if (keyword.isNotEmpty) 'keyword': keyword,
+            },
+            arguments: null,
+            articleId: null,
+            audioOid: null,
+            audioId: null,
+            audioItemType: 1,
+          );
+        }
+        if (path.startsWith('/opusdetail/')) {
+          final oid = uriDigitRegExp.firstMatch(path)?.group(1);
+          if (oid != null) {
+            return (
+              route: null,
+              parameters: null,
+              arguments: null,
+              articleId: oid,
+              audioOid: null,
+              audioId: null,
+              audioItemType: 1,
+            );
+          }
+        }
+        final webUrl = uri.queryParameters['url'];
+        if (webUrl != null && webUrl.isNotEmpty) {
+          if (webUrl.contains('mall-up') ||
+              webUrl.contains('custom-made') ||
+              webUrl.contains('/tab3/')) {
+            return (
+              route: '/workshop',
+              parameters: {'source': webUrl},
+              arguments: null,
+              articleId: null,
+              audioOid: null,
+              audioId: null,
+              audioItemType: 1,
+            );
+          }
+          return (
+            route: '/webview',
+            parameters: {'url': webUrl},
+            arguments: null,
+            articleId: null,
+            audioOid: null,
+            audioId: null,
+            audioItemType: 1,
+          );
+        }
+        if (path.isNotEmpty && path != '/') {
+          final mallWeb = 'https://mall.bilibili.com$path${uri.hasQuery ? '?${uri.query}' : ''}';
+          return (
+            route: '/webview',
+            parameters: {'url': mallWeb},
+            arguments: null,
+            articleId: null,
+            audioOid: null,
+            audioId: null,
+            audioItemType: 1,
+          );
+        }
+        return null;
+      case 'podcast':
+        final oid = int.tryParse(uri.queryParameters['oid'] ?? '');
+        if (oid != null) {
+          return (
+            route: null,
+            parameters: null,
+            arguments: null,
+            articleId: null,
+            audioOid: oid,
+            audioId: int.tryParse(uri.queryParameters['id'] ?? ''),
+            audioItemType:
+                int.tryParse(uri.queryParameters['itemType'] ?? '') ?? 1,
+          );
+        }
+        return (
+          route: '/podcast',
+          parameters: null,
+          arguments: null,
+          articleId: null,
+          audioOid: null,
+          audioId: null,
+          audioItemType: 1,
+        );
+      case 'garb':
+        final targetMid = uriDigitRegExp.firstMatch(path)?.group(1) ??
+            (fallbackMid != null && fallbackMid > 0
+                ? fallbackMid.toString()
+                : null);
+        return (
+          route: '/spaceGarb',
+          parameters: targetMid != null ? {'mid': targetMid} : null,
+          arguments: null,
+          articleId: null,
+          audioOid: null,
+          audioId: null,
+          audioItemType: 1,
+        );
+      default:
+        return null;
+    }
+  }
 
   static void init() {
     // Register our protocol only on Windows platform
@@ -423,6 +610,35 @@ abstract final class PiliScheme {
           case 'download':
             Get.toNamed('/download');
             return true;
+          case 'mall' || 'podcast' || 'garb':
+            final exclusive = resolveExclusiveScheme(
+              uri,
+              fallbackMid: Accounts.main.isLogin ? Accounts.main.mid : null,
+            );
+            if (exclusive != null) {
+              if (exclusive.articleId != null) {
+                ArticlePage.toArticlePage(
+                  id: exclusive.articleId!,
+                  type: .opus,
+                  off: off,
+                );
+              } else if (exclusive.audioOid != null) {
+                AudioPage.toAudioPage(
+                  itemType: exclusive.audioItemType,
+                  oid: exclusive.audioOid!,
+                  id: exclusive.audioId,
+                  from: PlaylistSource.AUDIO_CARD,
+                );
+              } else {
+                Get.toNamed(
+                  exclusive.route!,
+                  parameters: exclusive.parameters,
+                  arguments: exclusive.arguments,
+                );
+              }
+              return true;
+            }
+            return false;
           default:
             if (!selfHandle) {
               // if (kDebugMode) debugPrint('$uri');
@@ -587,6 +803,72 @@ abstract final class PiliScheme {
           parameters: {'keyword': keyword},
           off: off,
         );
+        return true;
+      }
+      launchURL();
+      return false;
+    } else if (host.contains('mall.$bilibili')) {
+      final pageParam = queryParameters['page'] ?? '';
+      final marketType = queryParameters['marketType'] ?? '';
+      if (path.contains('favorite') && path.contains('workshop')) {
+        PageUtils.toDupNamed(
+          '/fav',
+          arguments: FavTabType.workshop.index,
+          off: off,
+        );
+        return true;
+      }
+      if (path.contains('tab3') ||
+          path.contains('workshop') ||
+          pageParam.contains('mall-up') ||
+          pageParam.contains('custom-made')) {
+        final src = path.contains('diy') ||
+                pageParam.contains('custom-made') ||
+                marketType == 'DIGITAL'
+            ? '902'
+            : (path.contains('hyg')
+                  ? '901'
+                  : (path.contains('recommend') ? '900' : '903'));
+        PageUtils.toDupNamed(
+          '/workshop',
+          parameters: {'source': src},
+          off: off,
+        );
+        return true;
+      }
+      final itemsId = queryParameters['itemsId'];
+      final shopId = queryParameters['shopId'] ?? '';
+      final keyword = queryParameters['keyword'] ?? '';
+      if (itemsId != null &&
+          int.tryParse(itemsId) != null &&
+          !path.contains('fusionDraw')) {
+        PageUtils.toDupNamed(
+          '/mall',
+          parameters: {
+            'itemsId': itemsId,
+            if (shopId.isNotEmpty) 'shopId': shopId,
+          },
+          off: off,
+        );
+        return true;
+      }
+      if (path.contains('order') || path.contains('cart')) {
+        PageUtils.toDupNamed('/mall', parameters: const {'tab': '3'}, off: off);
+        return true;
+      }
+      if (shopId.isNotEmpty || keyword.isNotEmpty || path.contains('search')) {
+        PageUtils.toDupNamed(
+          '/mall',
+          parameters: {
+            if (shopId.isNotEmpty) 'shopId': shopId,
+            if (keyword.isNotEmpty) 'keyword': keyword,
+          },
+          off: off,
+        );
+        return true;
+      }
+      if (path.isEmpty || path == '/' || path == '/index.html') {
+        PageUtils.toDupNamed('/mall', off: off);
         return true;
       }
       launchURL();

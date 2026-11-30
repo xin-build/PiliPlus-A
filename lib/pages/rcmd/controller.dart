@@ -15,6 +15,8 @@ class RcmdController extends CommonListController with RefreshImplMixin {
 
   int? lastRefreshAt;
   late bool savedRcmdTip = Pref.savedRcmdTip;
+  bool _isRefreshing = false;
+  int _refreshEpoch = 0;
 
   @override
   bool get isEnd => false;
@@ -35,6 +37,10 @@ class RcmdController extends CommonListController with RefreshImplMixin {
         freshIdx: page,
         ps: 30,
         desktop: true,
+        desktopFreshType: VideoHttp.desktopRcmdFreshType(
+          freshIdx: page,
+          isRefresh: _isRefreshing,
+        ),
       ),
       RcmdSource.web => VideoHttp.rcmdVideoList(freshIdx: page, ps: 20),
     };
@@ -64,10 +70,18 @@ class RcmdController extends CommonListController with RefreshImplMixin {
   }
 
   @override
-  Future<void> onRefresh() {
+  Future<void> onRefresh() async {
     page = 0;
     isEnd = false;
-    return queryData();
+    final epoch = ++_refreshEpoch;
+    _isRefreshing = true;
+    try {
+      await refreshQueryData();
+    } finally {
+      if (epoch == _refreshEpoch) {
+        _isRefreshing = false;
+      }
+    }
   }
 
   void toTopAndRefresh() {

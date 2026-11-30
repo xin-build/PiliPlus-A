@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -6,6 +7,7 @@ import 'package:PiliPlus/models/common/fav_type.dart';
 import 'package:PiliPlus/pages/fav/article/controller.dart';
 import 'package:PiliPlus/pages/fav/cheese/controller.dart';
 import 'package:PiliPlus/pages/fav/topic/controller.dart';
+import 'package:PiliPlus/pages/fav/workshop/controller.dart';
 import 'package:PiliPlus/pages/fav/video/controller.dart';
 import 'package:PiliPlus/pages/fav_folder_sort/view.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
@@ -22,7 +24,7 @@ class FavPage extends StatefulWidget {
 
 class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
   late final TabController _tabController;
-  final FavController _favController = Get.put(FavController());
+  late final FavController _favController;
   late final RxBool _showVideoFavMenu;
 
   void listener() {
@@ -32,7 +34,9 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    int initialIndex = Get.arguments is int ? Get.arguments as int : 0;
+    _favController = RouteScope.putScoped(context, FavController.new);
+    final args = RouteScope.argumentsOf(context);
+    int initialIndex = args is int ? args : 0;
     _showVideoFavMenu = (initialIndex == 0).obs;
     _tabController = TabController(
       length: FavTabType.values.length,
@@ -124,6 +128,11 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
                   )
                 : const SizedBox.shrink(),
           ),
+          IconButton(
+            tooltip: '工坊集市',
+            onPressed: () => Get.toNamed('/workshop'),
+            icon: const Icon(Icons.storefront_outlined),
+          ),
           const SizedBox(width: 6),
         ],
       ),
@@ -144,14 +153,21 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
                       case FavTabType.video:
                         _favController.scrollController.animToTop();
                       case FavTabType.article:
-                        Get.find<FavArticleController>().scrollController
-                            .animToTop();
+                        RouteScope.findScoped<FavArticleController>(
+                          context,
+                        ).scrollController.animToTop();
                       case FavTabType.topic:
-                        Get.find<FavTopicController>().scrollController
-                            .animToTop();
+                        RouteScope.findScoped<FavTopicController>(
+                          context,
+                        ).scrollController.animToTop();
                       case FavTabType.cheese:
-                        Get.find<FavCheeseController>().scrollController
-                            .animToTop();
+                        RouteScope.findScoped<FavCheeseController>(
+                          context,
+                        ).scrollController.animToTop();
+                      case FavTabType.workshop:
+                        RouteScope.findScoped<FavWorkshopController>(
+                          context,
+                        ).scrollController.animToTop();
                       default:
                     }
                   }

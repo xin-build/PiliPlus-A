@@ -5,6 +5,7 @@ import 'package:PiliPlus/grpc/bilibili/im/interfaces/v1.pb.dart'
     show EmotionInfo, RspSessionMsg;
 import 'package:PiliPlus/grpc/bilibili/im/type.pb.dart' show Msg, MsgType;
 import 'package:PiliPlus/grpc/im.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/msg.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
@@ -13,7 +14,6 @@ import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
@@ -33,12 +33,14 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
-    talkerId = args['talkerId'];
-    name = args['name'];
-    face = args['face'];
-    mid = args['mid'];
-    isLive = args['isLive'] ?? false;
+    final args = RouteScope.argumentsOf();
+    final params = RouteScope.parametersOf();
+    talkerId =
+        args?['talkerId'] ?? int.tryParse(params['talkerId'] ?? '') ?? 0;
+    name = args?['name'] ?? params['name'] ?? '';
+    face = args?['face'] ?? params['face'] ?? '';
+    mid = args?['mid'] ?? int.tryParse(params['mid'] ?? '');
+    isLive = args?['isLive'] ?? false;
     queryData();
   }
 

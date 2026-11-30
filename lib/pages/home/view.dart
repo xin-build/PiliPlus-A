@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_height_widget.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
@@ -45,22 +46,115 @@ class _HomePageState extends CommonPageState<HomePage>
       tabBar = Padding(
         padding: const EdgeInsets.only(top: 4),
         child: SizedBox(
-          height: 42,
+          height: 44,
           width: double.infinity,
-          child: TabBar(
-            controller: _homeController.tabController,
-            tabs: _homeController.tabs.map((e) => Tab(text: e.label)).toList(),
-            isScrollable: true,
-            dividerColor: Colors.transparent,
-            dividerHeight: 0,
-            splashBorderRadius: Style.mdRadius,
-            tabAlignment: TabAlignment.center,
-            onTap: (_) {
-              feedBack();
-              if (!_homeController.tabController.indexIsChanging) {
-                _homeController.animateToTop();
-              }
-            },
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: TabBar(
+                  controller: _homeController.tabController,
+                  tabs: _homeController.tabs.map((e) => Tab(text: e.label)).toList(),
+                  isScrollable: true,
+                  dividerColor: Colors.transparent,
+                  dividerHeight: 0,
+                  splashBorderRadius: Style.mdRadius,
+                  tabAlignment: TabAlignment.center,
+                  onTap: (_) {
+                    feedBack();
+                    if (!_homeController.tabController.indexIsChanging) {
+                      _homeController.animateToTop();
+                    }
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: ActionChip(
+                  avatar: const Icon(Icons.smart_display_outlined, size: 15),
+                  label: const Text('短视频', style: TextStyle(fontSize: 12)),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onPressed: () => Get.toNamed('/story'),
+                ),
+              ),
+              const MultitaskAppBarAction(
+                title: '首页推荐',
+                subtitle: '多任务停靠与小窗',
+              ),
+              PopupMenuButton<String>(
+                tooltip: '快速创作与服务',
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                onSelected: (route) => Get.toNamed(route),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: '/publishVideo',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.video_call_outlined),
+                      title: Text('投稿发布视频'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: '/creator',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.analytics_outlined),
+                      title: Text('创作中心'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: '/workshop',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.palette_outlined),
+                      title: Text('工坊集市'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: '/mall',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.shopping_bag_outlined),
+                      title: Text('会员购 · 小店'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: '/fileManager',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_open_rounded),
+                      title: Text('文件管家'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: '/aiAgent',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.auto_awesome_outlined),
+                      title: Text('AI 智能体工作台'),
+                    ),
+                  ),
+                ],
+              ),
+              if (_mainController.useSideBar ||
+                  !MediaQuery.isPortraitOf(context))
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: IconButton(
+                    tooltip: 'AI Agent 控制台',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => Get.toNamed('/aiAgent'),
+                    icon: const Icon(Icons.auto_awesome_outlined, size: 19),
+                  ),
+                ),
+            ],
           ),
         ),
       );
@@ -97,6 +191,11 @@ class _HomePageState extends CommonPageState<HomePage>
       children: [
         searchBar(),
         const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'AI Agent 控制台',
+          onPressed: () => Get.toNamed('/aiAgent'),
+          icon: const Icon(Icons.auto_awesome_outlined),
+        ),
         msgBadge(_mainController),
         const SizedBox(width: 8),
         userAvatar(colorScheme: _colorScheme, mainController: _mainController),

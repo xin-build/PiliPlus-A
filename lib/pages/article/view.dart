@@ -32,6 +32,7 @@ import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
@@ -86,11 +87,19 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
 
   @override
   void initState() {
-    final args = Get.arguments;
-    controller = Get.putOrFind(
-      ArticleController.new,
-      tag: (args['type']! as ArticleType).name + args['id']!,
+    final args = (RouteScope.argumentsOf(context) as Map?) ?? {};
+    final type = args['type']! as ArticleType;
+    final id = args['id']!.toString();
+    final scopedTag = RouteScope.tagOf(context, type.name + id);
+    controller = RouteScope.runWithContext(
+      context,
+      () => Get.putOrFind(ArticleController.new, tag: scopedTag),
     );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<ArticleController>(tag: scopedTag)) {
+        Get.delete<ArticleController>(tag: scopedTag, force: true);
+      }
+    });
     if (args.containsKey('viewComment') || controller.rootRpId != null) {
       _centerKey = UniqueKey();
     }

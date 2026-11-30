@@ -38,7 +38,7 @@ class AboutPage extends StatefulWidget {
 }
 
 class _AboutPageState extends State<AboutPage> {
-  final currentVersion =
+  String currentVersion =
       '${BuildConfig.versionName}+${BuildConfig.versionCode}';
   RxString cacheSize = ''.obs;
 
@@ -48,6 +48,15 @@ class _AboutPageState extends State<AboutPage> {
   void initState() {
     super.initState();
     getCacheSize();
+    _resolveVersion();
+  }
+
+  Future<void> _resolveVersion() async {
+    final info = await Update.resolveCurrentVersionInfo();
+    final resolved = '${info.version}+${info.buildCode}';
+    if (mounted && resolved != currentVersion) {
+      setState(() => currentVersion = resolved);
+    }
   }
 
   @override

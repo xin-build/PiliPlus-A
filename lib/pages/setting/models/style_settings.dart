@@ -39,6 +39,7 @@ import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/global_data.dart';
+import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -53,6 +54,10 @@ import 'package:material_ui/material_ui.dart' hide StatefulBuilder;
 import 'package:path/path.dart' as path;
 
 List<SettingsModel> get styleSettings => [
+  const SectionModel(
+    title: '桌面窗口、横屏与布局架构',
+    leading: Icon(Icons.window_outlined),
+  ),
   if (PlatformUtils.isDesktop) ...[
     const SwitchModel(
       title: '显示窗口标题栏',
@@ -79,6 +84,13 @@ List<SettingsModel> get styleSettings => [
     onChanged: _onHorizontalScreenChanged,
   ),
   const SwitchModel(
+    title: '优化平板导航栏',
+    leading: Icon(Icons.auto_fix_high),
+    setKey: SettingBoxKey.optTabletNav,
+    defaultVal: true,
+    needReboot: true,
+  ),
+  const SwitchModel(
     title: '改用侧边栏',
     subtitle: '开启后底栏与顶栏被替换，且相关设置失效',
     leading: Icon(Icons.chrome_reader_mode_outlined),
@@ -95,16 +107,33 @@ List<SettingsModel> get styleSettings => [
     needReboot: true,
   ),
   NormalModel(
-    title: 'App字体设置',
-    subtitle: '点击设置',
-    leading: const Icon(Icons.text_fields),
-    onTap: (context, setState) => Get.toNamed('/fontSetting'),
+    leading: const Icon(Icons.calendar_view_week_outlined),
+    title: '列表宽度（dp）限制',
+    getSubtitle: () =>
+        '当前: 主页${Pref.recommendCardWidth.toInt()}dp 其他${Pref.smallCardWidth.toInt()}dp，屏幕宽度:${MediaQuery.widthOf(Get.context!).toPrecision(2)}dp。宽度越小列数越多。',
+    onTap: _showCardWidthDialog,
   ),
-  NormalModel(
-    title: '界面缩放',
-    getSubtitle: () => '当前缩放比例：${Pref.uiScale.toStringAsFixed(2)}',
-    leading: const Icon(Icons.zoom_in_outlined),
-    onTap: _showUiScaleDialog,
+  const SwitchModel(
+    title: '播放页移除安全边距',
+    leading: Icon(Icons.fit_screen_outlined),
+    setKey: SettingBoxKey.removeSafeArea,
+    defaultVal: false,
+  ),
+  const SectionModel(
+    title: '首页、导航栏与页面切换',
+    leading: Icon(Icons.home_outlined),
+  ),
+  PopupModel(
+    leading: const Icon(Icons.home_outlined),
+    title: '默认启动页',
+    value: () => Pref.defaultHomePage,
+    items: NavigationBarType.values,
+    onSelected: (value, setState) {
+      GStorage.setting
+          .put(SettingBoxKey.defaultHomePage, value.index)
+          .whenComplete(setState);
+      SmartDialog.showToast('重启生效');
+    },
   ),
   const SwitchModel(
     title: '首页切换页面动画',
@@ -121,19 +150,6 @@ List<SettingsModel> get styleSettings => [
       defaultVal: true,
       needReboot: true,
     ),
-  NormalModel(
-    title: '页面过渡动画',
-    leading: const Icon(Icons.animation),
-    getSubtitle: () => '当前：${Pref.pageTransition.name}',
-    onTap: _showTransitionDialog,
-  ),
-  const SwitchModel(
-    title: '优化平板导航栏',
-    leading: Icon(Icons.auto_fix_high),
-    setKey: SettingBoxKey.optTabletNav,
-    defaultVal: true,
-    needReboot: true,
-  ),
   const SwitchModel(
     title: 'MD3样式底栏',
     subtitle: 'Material You设计规范底栏，关闭可变窄',
@@ -150,44 +166,90 @@ List<SettingsModel> get styleSettings => [
     needReboot: true,
   ),
   SwitchModel(
-    title: '显示粉丝勋章',
-    leading: const Icon(MdiIcons.medalOutline),
-    setKey: SettingBoxKey.showMedal,
-    defaultVal: true,
-    onChanged: (value) => GlobalData().showMedal = value,
+    title: '首页顶栏收起',
+    subtitle: '首页列表滑动时，收起顶栏',
+    leading: const Icon(Icons.vertical_align_top_outlined),
+    setKey: SettingBoxKey.hideTopBar,
+    defaultVal: PlatformUtils.isMobile,
+    needReboot: true,
   ),
   SwitchModel(
-    title: '展示头像/评论/动态装饰',
-    leading: const Icon(MdiIcons.stickerCircleOutline),
-    setKey: SettingBoxKey.showDecorate,
-    defaultVal: true,
-    onChanged: (value) => PendantAvatar.showDecorate = value,
+    title: '首页底栏收起',
+    subtitle: '首页列表滑动时，收起底栏',
+    leading: const Icon(Icons.vertical_align_bottom_outlined),
+    setKey: SettingBoxKey.hideBottomBar,
+    defaultVal: PlatformUtils.isMobile,
+    needReboot: true,
+  ),
+  PopupModel(
+    title: '顶/底栏收起类型',
+    leading: const Icon(MdiIcons.arrowExpandVertical),
+    value: () => Pref.barHideType,
+    items: BarHideType.values,
+    onSelected: (value, setState) {
+      GStorage.setting
+          .put(SettingBoxKey.barHideType, value.index)
+          .whenComplete(setState);
+      SmartDialog.showToast('重启生效');
+    },
   ),
   SwitchModel(
-    title: '点击表情显示 Tooltip',
-    leading: const Icon(Icons.emoji_emotions_outlined),
-    setKey: SettingBoxKey.enableEmoteTooltip,
+    title: '返回时直接退出',
+    subtitle: '开启后在主页任意tab按返回键都直接退出，关闭则先回到Navbar的第一个tab',
+    leading: const Icon(Icons.exit_to_app_outlined),
+    setKey: SettingBoxKey.directExitOnBack,
     defaultVal: false,
-    onChanged: (value) => enableEmoteTooltip = value,
+    onChanged: (value) => Get.find<MainController>().directExitOnBack = value,
   ),
   NormalModel(
-    leading: const Icon(Icons.calendar_view_week_outlined),
-    title: '列表宽度（dp）限制',
+    onTap: (context, setState) => Get.toNamed(
+      '/barSetting',
+      arguments: {
+        'key': SettingBoxKey.tabBarSort,
+        'defaultBars': HomeTabType.values,
+        'title': '首页标签页',
+      },
+    ),
+    title: '首页标签页',
+    subtitle: '删除或调换首页标签页',
+    leading: const Icon(Icons.toc_outlined),
+  ),
+  NormalModel(
+    onTap: (context, setState) => Get.toNamed(
+      '/barSetting',
+      arguments: {
+        'key': SettingBoxKey.navBarSort,
+        'defaultBars': NavigationBarType.values,
+        'title': 'Navbar',
+      },
+    ),
+    title: 'Navbar编辑',
+    subtitle: '删除或调换Navbar',
+    leading: const Icon(Icons.toc_outlined),
+  ),
+  NormalModel(
+    onTap: (context, setState) => Get.toNamed(
+      '/barSetting',
+      arguments: {
+        'key': SettingBoxKey.searchTypeSort,
+        'defaultBars': SearchType.values,
+        'title': '搜索分类',
+      },
+    ),
+    title: '搜索分类编辑',
+    subtitle: '删除或调换搜索分类',
+    leading: const Icon(Icons.manage_search_outlined),
+  ),
+  NormalModel(
+    onTap: _showMineTabsDialog,
+    title: '我的页卡片',
+    leading: const Icon(Icons.person_outline),
     getSubtitle: () =>
-        '当前: 主页${Pref.recommendCardWidth.toInt()}dp 其他${Pref.smallCardWidth.toInt()}dp，屏幕宽度:${MediaQuery.widthOf(Get.context!).toPrecision(2)}dp。宽度越小列数越多。',
-    onTap: _showCardWidthDialog,
+        '当前显示：${Pref.mineTabs.map((item) => item.label).join('、')}',
   ),
-  const SwitchModel(
-    title: '播放页移除安全边距',
-    leading: Icon(Icons.fit_screen_outlined),
-    setKey: SettingBoxKey.removeSafeArea,
-    defaultVal: false,
-  ),
-  const SwitchModel(
-    title: '视频播放页使用深色主题',
-    leading: Icon(Icons.dark_mode_outlined),
-    setKey: SettingBoxKey.darkVideoPage,
-    defaultVal: false,
+  const SectionModel(
+    title: '动态、消息角标与装饰细节',
+    leading: Icon(Icons.dynamic_feed_rounded),
   ),
   SwitchModel(
     title: '动态页启用瀑布流',
@@ -244,18 +306,6 @@ List<SettingsModel> get styleSettings => [
     getSubtitle: () =>
         '当前消息类型：${Pref.msgUnReadTypeV2.map((item) => item.title).join('、')}',
   ),
-  PopupModel(
-    title: '顶/底栏收起类型',
-    leading: const Icon(MdiIcons.arrowExpandVertical),
-    value: () => Pref.barHideType,
-    items: BarHideType.values,
-    onSelected: (value, setState) {
-      GStorage.setting
-          .put(SettingBoxKey.barHideType, value.index)
-          .whenComplete(setState);
-      SmartDialog.showToast('重启生效');
-    },
-  ),
   NormalModel(
     title: '用户页默认展示TAB',
     leading: const Icon(Icons.tab),
@@ -270,20 +320,91 @@ List<SettingsModel> get styleSettings => [
     onChanged: (value) => MemberTabType.showMemberShop = value,
   ),
   SwitchModel(
-    title: '首页顶栏收起',
-    subtitle: '首页列表滑动时，收起顶栏',
-    leading: const Icon(Icons.vertical_align_top_outlined),
-    setKey: SettingBoxKey.hideTopBar,
-    defaultVal: PlatformUtils.isMobile,
-    needReboot: true,
+    title: '显示粉丝勋章',
+    leading: const Icon(MdiIcons.medalOutline),
+    setKey: SettingBoxKey.showMedal,
+    defaultVal: true,
+    onChanged: (value) => GlobalData().showMedal = value,
   ),
   SwitchModel(
-    title: '首页底栏收起',
-    subtitle: '首页列表滑动时，收起底栏',
-    leading: const Icon(Icons.vertical_align_bottom_outlined),
-    setKey: SettingBoxKey.hideBottomBar,
-    defaultVal: PlatformUtils.isMobile,
-    needReboot: true,
+    title: '展示头像/评论/动态装饰',
+    leading: const Icon(MdiIcons.stickerCircleOutline),
+    setKey: SettingBoxKey.showDecorate,
+    defaultVal: true,
+    onChanged: (value) => PendantAvatar.showDecorate = value,
+  ),
+  SwitchModel(
+    leading: const Icon(Icons.pin_outlined),
+    title: '数量精确展示',
+    subtitle: 'UP主空间与统计数据直接显示完整数值，不使用「万/亿」缩写',
+    setKey: SettingBoxKey.exactNumberFormat,
+    defaultVal: false,
+    onChanged: (value) => NumUtils.useExactFormat = value,
+  ),
+  SwitchModel(
+    title: '点击表情显示 Tooltip',
+    leading: const Icon(Icons.emoji_emotions_outlined),
+    setKey: SettingBoxKey.enableEmoteTooltip,
+    defaultVal: false,
+    onChanged: (value) => enableEmoteTooltip = value,
+  ),
+  const SectionModel(
+    title: '主题色彩、字体、图片与动效',
+    leading: Icon(Icons.palette_outlined),
+  ),
+  PopupModel(
+    leading: const Icon(Icons.flashlight_on_outlined),
+    title: '主题模式',
+    value: () => Pref.themeType,
+    items: ThemeType.values,
+    onSelected: _setThemeType,
+  ),
+  SwitchModel(
+    leading: const Icon(Icons.invert_colors),
+    title: '纯黑主题',
+    setKey: SettingBoxKey.isPureBlackTheme,
+    defaultVal: false,
+    onChanged: (value) {
+      if (ThemeUtils.isDarkMode || Pref.darkVideoPage) {
+        Get.updateMyAppTheme();
+      }
+    },
+  ),
+  const SwitchModel(
+    title: '视频播放页使用深色主题',
+    leading: Icon(Icons.dark_mode_outlined),
+    setKey: SettingBoxKey.darkVideoPage,
+    defaultVal: false,
+  ),
+  NormalModel(
+    onTap: (context, setState) => Get.toNamed('/colorSetting'),
+    leading: const Icon(Icons.color_lens_outlined),
+    title: '应用主题',
+    getSubtitle: () => '当前主题：${Pref.dynamicColor ? '动态取色' : '指定颜色'}',
+    getTrailing: _themeTrailing,
+  ),
+  NormalModel(
+    title: 'App字体设置',
+    subtitle: '点击设置',
+    leading: const Icon(Icons.text_fields),
+    onTap: (context, setState) => Get.toNamed('/fontSetting'),
+  ),
+  NormalModel(
+    title: '界面缩放',
+    getSubtitle: () => '当前缩放比例：${Pref.uiScale.toStringAsFixed(2)}',
+    leading: const Icon(Icons.zoom_in_outlined),
+    onTap: _showUiScaleDialog,
+  ),
+  NormalModel(
+    title: '页面过渡动画',
+    leading: const Icon(Icons.animation),
+    getSubtitle: () => '当前：${Pref.pageTransition.name}',
+    onTap: _showTransitionDialog,
+  ),
+  const NormalModel(
+    title: '滑动动画弹簧参数',
+    leading: Icon(Icons.chrome_reader_mode_outlined),
+    onTap: _showSpringDialog,
   ),
   NormalModel(
     onTap: (context, setState) => _showQualityDialog(
@@ -345,102 +466,6 @@ List<SettingsModel> get styleSettings => [
       style: theme.textTheme.titleSmall,
     ),
     onTap: _showToastDialog,
-  ),
-  PopupModel(
-    leading: const Icon(Icons.flashlight_on_outlined),
-    title: '主题模式',
-    value: () => Pref.themeType,
-    items: ThemeType.values,
-    onSelected: _setThemeType,
-  ),
-  SwitchModel(
-    leading: const Icon(Icons.invert_colors),
-    title: '纯黑主题',
-    setKey: SettingBoxKey.isPureBlackTheme,
-    defaultVal: false,
-    onChanged: (value) {
-      if (ThemeUtils.isDarkMode || Pref.darkVideoPage) {
-        Get.updateMyAppTheme();
-      }
-    },
-  ),
-  NormalModel(
-    onTap: (context, setState) => Get.toNamed('/colorSetting'),
-    leading: const Icon(Icons.color_lens_outlined),
-    title: '应用主题',
-    getSubtitle: () => '当前主题：${Pref.dynamicColor ? '动态取色' : '指定颜色'}',
-    getTrailing: _themeTrailing,
-  ),
-  NormalModel(
-    onTap: _showMineTabsDialog,
-    title: '我的页卡片',
-    leading: const Icon(Icons.person_outline),
-    getSubtitle: () =>
-        '当前显示：${Pref.mineTabs.map((item) => item.label).join('、')}',
-  ),
-  PopupModel(
-    leading: const Icon(Icons.home_outlined),
-    title: '默认启动页',
-    value: () => Pref.defaultHomePage,
-    items: NavigationBarType.values,
-    onSelected: (value, setState) {
-      GStorage.setting
-          .put(SettingBoxKey.defaultHomePage, value.index)
-          .whenComplete(setState);
-      SmartDialog.showToast('重启生效');
-    },
-  ),
-  const NormalModel(
-    title: '滑动动画弹簧参数',
-    leading: Icon(Icons.chrome_reader_mode_outlined),
-    onTap: _showSpringDialog,
-  ),
-  NormalModel(
-    onTap: (context, setState) => Get.toNamed(
-      '/barSetting',
-      arguments: {
-        'key': SettingBoxKey.tabBarSort,
-        'defaultBars': HomeTabType.values,
-        'title': '首页标签页',
-      },
-    ),
-    title: '首页标签页',
-    subtitle: '删除或调换首页标签页',
-    leading: const Icon(Icons.toc_outlined),
-  ),
-  NormalModel(
-    onTap: (context, setState) => Get.toNamed(
-      '/barSetting',
-      arguments: {
-        'key': SettingBoxKey.navBarSort,
-        'defaultBars': NavigationBarType.values,
-        'title': 'Navbar',
-      },
-    ),
-    title: 'Navbar编辑',
-    subtitle: '删除或调换Navbar',
-    leading: const Icon(Icons.toc_outlined),
-  ),
-  NormalModel(
-    onTap: (context, setState) => Get.toNamed(
-      '/barSetting',
-      arguments: {
-        'key': SettingBoxKey.searchTypeSort,
-        'defaultBars': SearchType.values,
-        'title': '搜索分类',
-      },
-    ),
-    title: '搜索分类编辑',
-    subtitle: '删除或调换搜索分类',
-    leading: const Icon(Icons.manage_search_outlined),
-  ),
-  SwitchModel(
-    title: '返回时直接退出',
-    subtitle: '开启后在主页任意tab按返回键都直接退出，关闭则先回到Navbar的第一个tab',
-    leading: const Icon(Icons.exit_to_app_outlined),
-    setKey: SettingBoxKey.directExitOnBack,
-    defaultVal: false,
-    onChanged: (value) => Get.find<MainController>().directExitOnBack = value,
   ),
   if (Platform.isAndroid)
     NormalModel(
@@ -590,9 +615,20 @@ void _showSpringDialog(BuildContext context, _) {
   bool physicalMode = true;
 
   void physical2Duration() {
-    final mass = double.parse(springDescription[0]);
-    final stiffness = double.parse(springDescription[1]);
-    final damping = double.parse(springDescription[2]);
+    final mass = double.tryParse(springDescription[0].trim());
+    final stiffness = double.tryParse(springDescription[1].trim());
+    final damping = double.tryParse(springDescription[2].trim());
+    if (mass == null ||
+        stiffness == null ||
+        damping == null ||
+        !mass.isFinite ||
+        !stiffness.isFinite ||
+        !damping.isFinite ||
+        mass <= 0 ||
+        stiffness <= 0 ||
+        damping <= 0) {
+      throw const FormatException('物理参数必须为大于0的有限数值');
+    }
 
     final duration = math.sqrt(4 * math.pi * math.pi * mass / stiffness);
     final dampingRatio = damping / (2.0 * math.sqrt(mass * stiffness));
@@ -606,8 +642,16 @@ void _showSpringDialog(BuildContext context, _) {
 
   /// from [SpringDescription.withDurationAndBounce] but with higher precision
   void duration2Physical() {
-    final duration = double.parse(springDescription[0]);
-    final bounce = double.parse(springDescription[1]).clamp(-1.0, 1.0);
+    final duration = double.tryParse(springDescription[0].trim());
+    final rawBounce = double.tryParse(springDescription[1].trim());
+    if (duration == null ||
+        rawBounce == null ||
+        !duration.isFinite ||
+        !rawBounce.isFinite ||
+        duration <= 0) {
+      throw const FormatException('滑动时间必须大于0且参数为有限数值');
+    }
+    final bounce = rawBounce.clamp(-0.99, 1.0);
 
     final stiffness = 4 * math.pi * math.pi / math.pow(duration, 2);
     final dampingRatio = bounce > 0 ? 1.0 - bounce : 1.0 / (bounce + 1);
@@ -696,7 +740,12 @@ void _showSpringDialog(BuildContext context, _) {
               if (!physicalMode) {
                 duration2Physical();
               }
-              final res = springDescription.map(double.parse).toList();
+              final res = springDescription
+                  .map((e) => double.parse(e.trim()))
+                  .toList();
+              if (res.any((v) => !v.isFinite || v <= 0)) {
+                throw const FormatException('弹簧物理参数必须为大于0的有限数值');
+              }
               Get.back();
               GStorage.setting.put(SettingBoxKey.springDescription, res);
               kSpringDescription = SpringDescription(

@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/member.dart';
 import 'package:PiliPlus/http/user.dart';
@@ -62,7 +64,7 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
 
   List<ReservationCardItem>? reserves;
 
-  final fromViewAid = Get.parameters['from_view_aid'];
+  final fromViewAid = RouteScope.parametersOf()['from_view_aid'];
 
   final scrollKey = GlobalKey<ExtendedNestedScrollViewState>();
 
@@ -230,8 +232,23 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
     );
   }
 
-  void shareUser() {
-    ShareUtils.shareText('https://space.bilibili.com/$mid');
+  void shareUser([BuildContext? context]) {
+    final spaceUrl = 'https://space.bilibili.com/$mid';
+    if (context == null) {
+      ShareUtils.shareText(spaceUrl);
+      return;
+    }
+    BiliShareSheet.show(
+      context,
+      payload: BiliSharePayload(
+        type: BiliShareType.member,
+        title: username ?? 'UP 主 #$mid 的个人空间',
+        subtitle: 'UID: $mid',
+        coverUrl: userAvatar ?? '',
+        url: spaceUrl,
+        badgeLabel: 'UP主名片',
+      ),
+    );
   }
 
   Future<void> _onBlock() async {

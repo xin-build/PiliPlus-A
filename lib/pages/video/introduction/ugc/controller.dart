@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:math';
 
-import 'package:PiliPlus/common/widgets/button/icon_button.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show ReloadMixin;
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
@@ -29,7 +30,6 @@ import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/accounts.dart';
-import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
@@ -37,11 +37,8 @@ import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
-import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
-import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -90,7 +87,9 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         }
       });
     }
-    videoDetail.value.title = Get.arguments['title'] ?? '';
+    final args = RouteScope.argumentsOf();
+    videoDetail.value.title =
+        (args is Map ? args['title']?.toString() : null) ?? '';
   }
 
   // 获取视频简介&分p
@@ -143,7 +142,9 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         if (cid.value == 0) {
           cid.value = pages.first.cid!;
         }
-        if (videoDetailCtr.videoUrl.isNullOrEmpty &&
+        if ((videoDetailCtr.autoPlay ||
+                videoDetailCtr.plPlayerController.preInitPlayer) &&
+            videoDetailCtr.videoUrl.isNullOrEmpty &&
             !videoDetailCtr.isQuerying) {
           videoDetailCtr.queryVideoUrl();
         }
@@ -221,6 +222,9 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     }
   }
 
+  // 防止同一视频刷新简介或状态时重复触发自动点赞
+  String? _autoLikedBvid;
+
   Future<void> queryAllStatus() async {
     final result = await VideoHttp.videoRelation(bvid: bvid);
     if (result case Success(:final response)) {
@@ -235,6 +239,13 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       hasDislike.value = response.dislike!;
       coinNum.value = response.coin!;
       hasFav.value = response.favorite!;
+      if (isLogin &&
+          Pref.autoLikeVideo &&
+          !response.like! &&
+          _autoLikedBvid != bvid) {
+        _autoLikedBvid = bvid;
+        unawaited(actionLikeVideo());
+      }
     }
   }
 
@@ -347,74 +358,45 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     final playedTimePos = videoDetailCtr.playedTimePos(addIndex);
     final videoUrl =
         '${HttpString.baseUrl}/video/$bvid/${addIndex ? '?p=${partIndex + 1}' : ''}';
-    showDialog(
-      context: context,
-      builder: (_) => SimpleDialog(
-        clipBehavior: Clip.hardEdge,
-        contentPadding: const EdgeInsets.symmetric(vertical: 12),
-        children: [
-          ListTile(
-            dense: true,
-            title: const Text(
-              '复制链接',
-              style: TextStyle(fontSize: 14),
-            ),
-            onTap: () {
-              Get.back();
-              Utils.copyText(videoUrl);
-            },
-            trailing: playedTimePos.isNotEmpty
-                ? iconButton(
-                    tooltip: '精确分享',
-                    icon: const Icon(Icons.timer_outlined),
-                    onPressed: () {
-                      Get.back();
-                      Utils.copyText('$videoUrl$playedTimePos');
-                    },
-                  )
-                : null,
-          ),
-          ListTile(
-            dense: true,
-            title: const Text(
-              '其它app打开',
-              style: TextStyle(fontSize: 14),
-            ),
-            onTap: () {
-              Get.back();
-              PiliAndroidHelper.openUrl(videoUrl);
-            },
-          ),
-          if (PlatformUtils.isMobile)
-            ListTile(
-              dense: true,
-              title: const Text(
-                '分享视频',
-                style: TextStyle(fontSize: 14),
-              ),
-              onTap: () {
-                Get.back();
-                ShareUtils.shareText(
-                  '${videoDetail.title} '
-                  'UP主: ${videoDetail.owner!.name!}'
-                  ' - $videoUrl',
-                );
-              },
-            ),
-          if (isLogin)
-            ListTile(
-              dense: true,
-              title: const Text(
-                '分享至动态',
-                style: TextStyle(fontSize: 14),
-              ),
-              onTap: () {
-                Get.back();
+    final stat = videoDetail.stat;
+    final aidInt = videoDetail.aid ?? IdUtils.bv2av(bvid);
+
+    BiliShareSheet.show(
+      context,
+      payload: BiliSharePayload(
+        type: BiliShareType.video,
+        title: videoDetail.title ?? bvid,
+        subtitle: videoDetail.owner?.name != null
+            ? 'UP主: ${videoDetail.owner!.name!}'
+            : '',
+        coverUrl: videoDetail.pic ?? '',
+        url: videoUrl,
+        timestampSuffix: playedTimePos.isNotEmpty ? playedTimePos : null,
+        badgeLabel: 'Bilibili 视频',
+        statsText: stat != null
+            ? '播放 ${stat.view} · 点赞 ${stat.like} · 收藏 ${stat.favorite}'
+            : null,
+        aid: aidInt,
+        bvid: bvid,
+        onWatchLater: viewLater,
+        pmContent: (isLogin && videoDetail.owner != null && videoDetail.aid != null)
+            ? <String, dynamic>{
+                'id': videoDetail.aid!.toString(),
+                'title': videoDetail.title ?? bvid,
+                'headline': videoDetail.title ?? bvid,
+                'source': 5,
+                'thumb': videoDetail.pic ?? '',
+                'author': videoDetail.owner?.name ?? '',
+                'author_id': (videoDetail.owner?.mid ?? 0).toString(),
+              }
+            : null,
+        onRepostDynamic: isLogin
+            ? () {
                 showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
                   useSafeArea: true,
-                  builder: (context) => RepostPanel(
+                  builder: (_) => RepostPanel(
                     rid: videoDetail.aid,
                     dynType: 8,
                     pic: videoDetail.pic,
@@ -427,36 +409,8 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
                     mentionItem: videoDetail.owner?.mentionItem,
                   ),
                 );
-              },
-            ),
-          if (isLogin)
-            ListTile(
-              dense: true,
-              title: const Text(
-                '分享至消息',
-                style: TextStyle(fontSize: 14),
-              ),
-              onTap: () {
-                Get.back();
-                try {
-                  PageUtils.pmShare(
-                    context,
-                    content: {
-                      "id": videoDetail.aid!.toString(),
-                      "title": videoDetail.title!,
-                      "headline": videoDetail.title!,
-                      "source": 5,
-                      "thumb": videoDetail.pic!,
-                      "author": videoDetail.owner!.name!,
-                      "author_id": videoDetail.owner!.mid!.toString(),
-                    },
-                  );
-                } catch (e) {
-                  SmartDialog.showToast(e.toString());
-                }
-              },
-            ),
-        ],
+              }
+            : null,
       ),
     );
   }

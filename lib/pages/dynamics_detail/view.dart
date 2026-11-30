@@ -15,6 +15,7 @@ import 'package:PiliPlus/common/widgets/scroll_behavior.dart'
     show NoOverscrollIndicator;
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show ReloadScrollPhysics, platformAlwaysClampingPhysics;
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_to_box_adapter.dart';
 import 'package:PiliPlus/common/widgets/tap_region_surface.dart';
@@ -31,6 +32,7 @@ import 'package:PiliPlus/pages/common/dyn/repost_list/view.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/author_panel.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/dynamic_panel.dart';
 import 'package:PiliPlus/pages/dynamics_create/view.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/pages/dynamics_detail/controller.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -38,7 +40,6 @@ import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
-import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -76,25 +77,46 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   @override
   void initState() {
     super.initState();
-    final Map args = Get.arguments;
+    final Map args = (RouteScope.argumentsOf(context) as Map?) ?? {};
     final item = args['item'] as DynamicItemModel;
     final id = item.idStr.toString();
+    final scopedTag = RouteScope.tagOf(context, id);
     if (args['viewComment'] == true || args.containsKey(rootRpIdKey)) {
       WidgetsBinding.instance.addPostFrameCallback(_jumpToComment);
     }
     final stat = item.modules.moduleStat;
-    controller = Get.putOrFind<DynamicDetailController>(
-      () => DynamicDetailController(count: stat?.comment?.count ?? -1),
-      tag: id,
+    controller = RouteScope.runWithContext(
+      context,
+      () => Get.putOrFind<DynamicDetailController>(
+        () => DynamicDetailController(count: stat?.comment?.count ?? -1),
+        tag: scopedTag,
+      ),
     );
-    _repostController = Get.putOrFind<DynRepostController>(
-      () => DynRepostController(id, count: stat?.forward?.count ?? -1),
-      tag: id,
+    _repostController = RouteScope.runWithContext(
+      context,
+      () => Get.putOrFind<DynRepostController>(
+        () => DynRepostController(id, count: stat?.forward?.count ?? -1),
+        tag: scopedTag,
+      ),
     );
-    _likeController = Get.putOrFind<DynLikeController>(
-      () => DynLikeController(id, count: stat?.like?.count ?? -1),
-      tag: id,
+    _likeController = RouteScope.runWithContext(
+      context,
+      () => Get.putOrFind<DynLikeController>(
+        () => DynLikeController(id, count: stat?.like?.count ?? -1),
+        tag: scopedTag,
+      ),
     );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<DynamicDetailController>(tag: scopedTag)) {
+        Get.delete<DynamicDetailController>(tag: scopedTag, force: true);
+      }
+      if (Get.isRegistered<DynRepostController>(tag: scopedTag)) {
+        Get.delete<DynRepostController>(tag: scopedTag, force: true);
+      }
+      if (Get.isRegistered<DynLikeController>(tag: scopedTag)) {
+        Get.delete<DynLikeController>(tag: scopedTag, force: true);
+      }
+    });
   }
 
   ScrollableState? _scrollable;
@@ -592,9 +614,29 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                     icon: CustomIcons.share_node,
                     text: '分享',
                     stat: null,
-                    onPressed: (_) => ShareUtils.shareText(
-                      '${HttpString.opusBaseUrl}/${controller.dynItem.idStr}',
-                    ),
+                    onPressed: (_) {
+                      final dynModule = dynItem.modules.moduleDynamic;
+                      final author = dynItem.modules.moduleAuthor;
+                      final titleText = dynModule?.desc?.text ??
+                          dynModule?.major?.opus?.title ??
+                          dynModule?.major?.opus?.summary?.text ??
+                          '${author?.name ?? ''} 的动态';
+                      final coverUrl =
+                          dynModule?.major?.opus?.pics?.firstOrNull?.url ??
+                              author?.face ??
+                              '';
+                      BiliShareSheet.show(
+                        context,
+                        payload: BiliSharePayload(
+                          type: BiliShareType.dynamicPost,
+                          title: titleText,
+                          subtitle: author?.name != null ? '@${author!.name}' : '',
+                          coverUrl: coverUrl,
+                          url: '${HttpString.opusBaseUrl}/${controller.dynItem.idStr}',
+                          badgeLabel: 'Bilibili 动态',
+                        ),
+                      );
+                    },
                   ),
                 ),
                 Expanded(

@@ -35,7 +35,25 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
-    _searchController = Get.put(SSearchController(_tag), tag: _tag);
+    _searchController = Get.put(
+      SSearchController(
+        _tag,
+        onEmptyBack: () {
+          if (mounted) {
+            Navigator.of(context).maybePop();
+          }
+        },
+      ),
+      tag: _tag,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (Get.isRegistered<SSearchController>(tag: _tag)) {
+      Get.delete<SSearchController>(tag: _tag, force: true);
+    }
+    super.dispose();
   }
 
   @override

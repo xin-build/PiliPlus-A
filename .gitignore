@@ -152,3 +152,7 @@ dist
 test*
 !/test/
 !/test/**
+
+# Local build caches & cloned reference agent repositories (keep off C: drive)
+.cache/
+third_party/

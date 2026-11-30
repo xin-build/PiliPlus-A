@@ -1,3 +1,5 @@
+import 'package:PiliPlus/utils/partition_catalog.dart';
+
 abstract class BaseSimpleVideoItemModel {
   late String title;
   String? bvid;
@@ -10,9 +12,22 @@ abstract class BaseSimpleVideoItemModel {
 
 abstract class BaseVideoItemModel extends BaseSimpleVideoItemModel {
   int? aid;
+  int? tid;
+  int? tidV2;
+  String? tname;
+  String? tnameV2;
   String? desc;
   int? pubdate;
   bool isFollowed = false;
+
+  String? get resolvedTname => PartitionCatalog.resolveDisplayName(
+        tid: tid,
+        tidV2: tidV2,
+        tname: tname,
+        tnameV2: tnameV2,
+      );
+
+  int? get resolvedTid => (tid != null && tid! > 0) ? tid : tidV2;
 }
 
 abstract class BaseOwner {

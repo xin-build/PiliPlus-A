@@ -1,5 +1,6 @@
 import 'dart:async' show FutureOr, Timer;
 
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/user.dart';
@@ -42,8 +43,11 @@ abstract class CommonIntroController extends GetxController
   Future<void> handleAction(FutureOr Function() action) async {
     if (!isProcessing) {
       isProcessing = true;
-      await action();
-      isProcessing = false;
+      try {
+        await action();
+      } finally {
+        isProcessing = false;
+      }
     }
   }
 
@@ -76,8 +80,9 @@ abstract class CommonIntroController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
-    heroTag = args['heroTag'];
+    final rawArgs = RouteScope.argumentsOf();
+    final Map args = rawArgs is Map ? rawArgs : const {};
+    heroTag = args['heroTag']?.toString() ?? RouteScope.scopeTagOf() ?? '';
     hasLater = RxBool(
       args['viewLater'] ?? args['sourceType'] == SourceType.watchLater,
     );

@@ -1,274 +1,185 @@
 <div align="center">
-    <img width="200" height="200" src="assets/images/logo/logo.png">
+  <img src="assets/images/logo/logo.png" width="128" height="128" alt="PiliPlus-A Logo" />
+  <h1>PiliPlus-A</h1>
+  <p>基于 Flutter 打造的跨平台 Bilibili 第三方增强客户端（支持 Android / Windows / Linux / macOS / iOS）</p>
+
+  <p>
+    <a href="https://github.com/xin-build/PiliPlus-A/releases">
+      <img src="https://img.shields.io/github/v/release/xin-build/PiliPlus-A?style=flat-square&logo=github" alt="Latest Release" />
+    </a>
+    <a href="https://github.com/xin-build/PiliPlus-A/actions">
+      <img src="https://img.shields.io/github/actions/workflow/status/xin-build/PiliPlus-A/build.yml?style=flat-square&logo=githubactions&label=CI%20Build" alt="Build Status" />
+    </a>
+    <img src="https://img.shields.io/badge/Flutter-%3E%3D3.47.7-02569B?style=flat-square&logo=flutter" alt="Flutter 3.47.7+" />
+    <img src="https://img.shields.io/badge/Dart-%3E%3D3.13.0-0175C2?style=flat-square&logo=dart" alt="Dart 3.13.0+" />
+    <a href="https://github.com/xin-build/PiliPlus-A/blob/main/LICENSE">
+      <img src="https://img.shields.io/github/license/xin-build/PiliPlus-A?style=flat-square" alt="License" />
+    </a>
+  </p>
+
+  <p>
+    <strong>简体中文</strong> | <a href="./README.en.md">English</a> | <a href="./BUILD.md">构建与发布指南</a>
+  </p>
 </div>
 
+> [!NOTE]
+> 本项目仅供学习 Flutter 跨平台工程实践与个人兴趣交流使用，**不含任何商业盈利、付费分发或第三方 API 推广绑定**。客户端内所有公开视频、商城及接口版权均归原平台与对应创作者所有；请勿将本项目用于任何违反法律法规或服务条款的用途。
+> 以下所有应用内截图均来自 **未登录访客 / 隔离演示工作区环境**，不含任何个人账号、UID、Cookie 或隐私浏览记录。
 
+---
 
-<div align="center">
-    <h1>PiliPlus-A</h1>
-<div align="center">
-    
-![GitHub repo size](https://img.shields.io/github/repo-size/xin-build/PiliPlus-A) 
-![GitHub Repo stars](https://img.shields.io/github/stars/xin-build/PiliPlus-A) 
-![GitHub all releases](https://img.shields.io/github/downloads/xin-build/PiliPlus-A/total) 
-</div>
-    <p>使用Flutter开发的全平台BiliBili第三方客户端 (PiliPlus-A)</p>
-    <p><a href="BUILD.md">📖 查看多平台编译与发布指南 (BUILD.md)</a></p>
-    
-<img src="assets/screenshots/510shots_so.png" width="32%" alt="home" />
-<img src="assets/screenshots/174shots_so.png" width="32%" alt="home" />
-<img src="assets/screenshots/850shots_so.png" width="32%" alt="home" />
-<br/>
-<img src="assets/screenshots/main_screen.png" width="96%" alt="home" />
-<br/>
-</div>
+## 界面预览（实机应用内截图）
 
+### 桌面端主页与全向应用内画中画
 
-<br/>
+推荐页支持双列/自适应网格瀑布流、侧边多任务停靠胶囊与自由拖拽/8 向缩放的应用内视频画中画：
 
-## 适配平台
+<p align="center">
+  <img src="assets/screenshots/home_desktop.png" alt="PiliPlus-A 桌面首页与应用内画中画" width="100%" />
+</p>
 
-- [x] Android
-- [x] iOS
-- [x] Pad
-- [x] Windows
-- [x] Linux
+### 多任务自由小窗与 AI 智能体工作台
 
-[![Packaging status](https://repology.org/badge/vertical-allrepos/piliplus.svg)](https://repology.org/project/piliplus/versions)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/multitask_pip_desktop.png" alt="多任务暂存区、自由小窗与应用内画中画" />
+      <br />
+      <sub><b>多任务空间 · 自由悬浮小窗与画中画协同</b>（仅应用内自由小窗 / 系统小窗双模式，支持暂存区切页）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/ai_agent_pro.png" alt="AI 智能体 Pro 工作台" />
+      <br />
+      <sub><b>AI 智能体工作台</b>（多渠道适配、消息引用、多分支切换与单次 Token / 缓存命中率统计）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/mall_shop_desktop.png" alt="原生会员购、工坊集市与一起看" />
+      <br />
+      <sub><b>原生会员购与工坊小店</b>（商品搜索、分类筛选、心愿单、购物车、订单附件与一起看放映厅）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/file_manager_desktop.png" alt="质感文件风格工作区与多端文件桥接" />
+      <br />
+      <sub><b>文件管家与 AI 工作区</b>（灵感源自质感文件，集成 HTTP / RFC-4918 WebDAV 与 Android SAF）</sub>
+    </td>
+  </tr>
+</table>
 
-## refactor
+### 精细化实验设置、竖屏短视频与官方卡片分享
 
-- [ ] gRPC [wip]
-- [x] 用户界面
-- [x] 其他
+<table>
+  <tr>
+    <td width="56%" align="center" valign="top">
+      <img src="assets/screenshots/settings_experimental_desktop.png" alt="细分设置与实验设置（亮色模式）" />
+      <br />
+      <sub><b>细分设置与「实验设置」中心（亮色 Material 3）</b><br />集成多任务小窗模式、长按上滑锁定倍速与 Pakku 智能弹幕合并</sub>
+    </td>
+    <td width="22%" align="center" valign="top">
+      <img src="assets/screenshots/story_mobile.png" alt="竖屏短视频模式" />
+      <br />
+      <sub><b>竖屏短视频（Story）</b><br />连播预加载、听视频、选币确认与上滑锁倍速</sub>
+    </td>
+    <td width="22%" align="center" valign="top">
+      <img src="assets/screenshots/share_card_mobile.png" alt="跨应用卡片海报分享" />
+      <br />
+      <sub><b>官方卡片海报分享</b><br />QQ Ark 小程序卡、微信与扫码直达</sub>
+    </td>
+  </tr>
+</table>
 
-## 特性亮点 (Highlights)
+---
 
-- [x] **免登录 / 普通账号高画质直接解析**：通过 gRPC `PlayViewUnite` / `PlayView` 协议与智能降级通道，直接获取 1080P/4K 最高分辨率与无损音视频流。
-- [x] **本地离线视频下载与标准 MP4 导出**：完整的下载管理系统，下载完成后直接生成标准 MP4 容器文件，方便随时本地播放与跨平台分享。
-- [x] **AI 原声翻译与多语种配音**：支持哔哩哔哩官方多语言 AI 原声翻译音轨选择与切换，在播放设置和扩展设置中提供全局开关。
-- [x] **播放器底栏控制项完全自定义**：支持在“外观设置 -> 播放器底栏控件编辑”中拖拽排序和自由开关底部控制按钮。
-- [x] **AMD FidelityFX CAS 片段着色器 (Fragment Shader)**：内置 Contrast Adaptive Sharpening 着色器，GPU 单周期自适应动态画面锐化。
-- [x] **Dart FFI 直连 OpenCL 独立显卡 GPU 加速**：直连独立显卡（如 NVIDIA GeForce）进行异步媒体运算，解放 UI 主线程。
-- [x] **Windows 内存雪崩防御与 D3D11 零拷贝硬解**：MPV 解复用硬限 64MB，默认 Direct3D 11 硬件加速，根治 Pagefile 禁用环境下系统物理内存枯竭引发的应用断网与崩溃。
-- [x] **视频输出渲染后端配置 (`VoType`)**：支持自由选择 `auto`、`gpu`、`gpu-next`、`direct3d`、`mediacodec-embed`。
-- [x] **HDR 色彩映射支持**：动态注入 MPV `target-colorspace-hint`，完美还原 HDR10 / 杜比视界高动态对比范围。
-- [x] **港澳台专属代理服务器与频道直达**：提供代理配置、实时 Ping 测速与重试拦截器，直接浏览出海限定番剧与时间线。
-- [x] **专栏/图文动态全图库连续浏览**：跨段落图片聚合为统一连续相册画廊，点击即可无缝左右滑行畅览。
-- [x] **桌面端全方位强化**：桌面悬浮垂直音量条、主页退出自动最小化至系统托盘常驻、画中画退出时精确复原窗口尺寸/位置、全套全局快捷键（`Ctrl+,` / `Alt+H` / `F` 等）及说明面板。
-- [x] **平板/车机横屏设备自适应全屏**：横屏状态自动进入无黑边全屏沉浸播放，转回竖屏平滑退出。
-- [x] **精细化播放控制**：双击快进与快退时长独立分别设置、倍速按钮长按快速在 1.0X 与 2.0X 间无缝切换、视频原画封面一键下载保存。
+## 核心功能与增强特性
 
-## feat
+### 1. 影音播放引擎、硬件渲染与 Pakku 弹幕合并
+- **多端硬件解码与实时着色器**：基于 `media_kit` (`libmpv`)，内置 **Anime4K** 实时二次元超分着色器套件与 **AMD FidelityFX CAS**（`CAS.glsl`）锐化着色器，支持按视频规格切换。
+- **桌面 GPU 调度与 D3D11 呈现优化**：内置 `GpuSettingPage`，支持自动调度、独显高性能、核显节能与手动指定渲染适配器；Windows 平台支持 **Direct3D 11 Flip 翻转交换链**（`d3d11FlipModel`）及 **自适应显存预算**（`adaptiveGpuVram`）。
+- **Pakku 风格弹幕智能合并**：支持配置滑窗时间窗口（秒）、匹配敏感度（严格 / 均衡 / 强力）与拼音近音开关（`pinyin_dict.txt` + 全半角/简繁/标点折叠，大批量弹幕自动切换 Isolate 异步聚类）。
+- **播放体验增强**：支持**长按倍速时上滑锁定倍速**（带滞回阈值防误触）、SponsorBlock 空降助手片段跳过、试看画质回退策略、MP4 本地合成导出与 `dlna_dart` 无线投屏。
 
-- [x] 编辑动态
-- [x] DLNA 投屏
-- [x] 离线缓存/播放
-- [x] 移动端支持点击弹幕悬停，点赞、复制、举报 by [@My-Responsitories](https://github.com/My-Responsitories)
-- [x] 播放音频
-- [x] 跳过番剧片头/片尾
-- [x] 安卓端 `loudnorm` 适配 by [@My-Responsitories](https://github.com/My-Responsitories)
-- [x] Win/Mac 支持极验、短信登录 by [@My-Responsitories](https://github.com/My-Responsitories)
-- [x] 视频截取动图 by [@My-Responsitories](https://github.com/My-Responsitories)
-- [x] AI 原声翻译
-- [x] SuperChat
-- [x] 播放课堂视频
-- [x] 发起投票
-- [x] 发布动态/评论支持`富文本编辑`/`表情显示`/`@用户`
-- [x] 修改消息设置
-- [x] 修改聊天设置
-- [x] 展示折叠消息
-- [x] 查看用户图文
-- [x] 动态话题
-- [x] 直播分区
-- [x] 分享`视频`/`番剧`/`动态`/`专栏`/`直播`至消息
-- [x] 创建/修改/删除关注分组
-- [x] 移除粉丝
-- [x] 直播弹幕发送表情
-- [x] 收藏夹排序
-- [x] 稍后再看 ~~`未看`~~ / `未看完` / ~~`已看完`~~ 分类
-- [x] WebDAV 备份/恢复设置
-- [x] 保存评论/动态
-- [x] 高级弹幕 by [@My-Responsitories](https://github.com/My-Responsitories)
-- [x] 取消/置顶评论
-- [x] 记笔记
-- [x] 多账号支持 by [@My-Responsitories](https://github.com/My-Responsitories)
-- [x] 屏蔽带货动态/评论
-- [x] 互动视频
-- [x] 发评/动态反诈
-- [x] 高能进度条
-- [x] 滑动跳转预览视频缩略图
-- [x] Live Photo
-- [x] 复制/移动/排序收藏夹/稍后再看视频
-- [x] 超分辨率
-- [x] 合并弹幕
-- [x] 会员彩色弹幕
-- [x] 播放全部/继续播放/倒序播放
-- [x] Cookie登录
-- [x] 显示视频分段信息
-- [x] 调节字幕大小
-- [x] 调节全屏弹幕大小
-- [x] 收藏夹/稍后再看多选删除
-- [x] 搜索用户动态
-- [x] 直播弹幕
-- [x] 修改头像/用户名/签名/性别/生日
-- [x] 创建/编辑/删除收藏夹
-- [x] 评论楼中楼查看对话
-- [x] 评论楼中楼定位点击查看的评论
-- [x] 评论楼中楼按热度/时间排序
-- [x] 评论点踩
-- [x] 私信发图
-- [x] 投币动画
-- [x] 取消/追番，更新追番状态
-- [x] 取消/订阅合集
-- [x] SponsorBlock
-- [x] 显示视频完整合集
-- [x] 三连动画
-- [x] 番剧三连
-- [x] 带图评论
-- [x] 视频TAG
-- [x] 筛选搜索
-- [x] 转发动态
-- [x] 合集图片
-- [x] 删除/置顶/撤回私信
-- [x] 举报用户/评论/视频/动态
-- [x] 删除/发布/置顶文本/图片动态
-- [x] 其他
+### 2. 沉浸式竖屏短视频（Story Mode）
+- **交互与性能重构**：修复上下滑动衔接与自动播放竞态，加入相邻视频预加载缓冲，并在 PC 端提供鼠标滚轮切集、宽屏评论抽屉与快捷键体验。
+- **二次功能补齐**：支持「切回传统详情页」「仅听视频」音频模式与「清屏模式」，补全可选择 1/2 枚硬币的**投币确认弹窗与动画**。
 
-## opt
+### 3. AI 智能体工作台（AI Agent Pro）
+- **多协议渠道引擎**：原生支持 **OpenAI Compatible**、**Anthropic Messages**、**Google Gemini** 与本地 **AGY ACP CLI** 通道，不内置任何第三方中转站地址，支持用户自主配置与故障回退。
+- **交互与工具工程化**：支持消息引用回复、回答分支对比切换（`< 1/N >`）、历史会话分支 Fork、编辑撤销、沙箱工作区与内置 `assets/agent_skills/` 技能包。
+- **Token 与缓存可观测性**：实时记录并统计单次与累计输入/输出 Token、`cachedTokens` 缓存命中率、请求耗时与参考费用估算，并以 `fl_chart` 图表可视化展示；同时支持多任务自主接管与未登录只读隔离保护。
 
-- [x] 专栏界面
-- [x] 私信界面
-- [x] 收藏面板
-- [x] PIP
-- [x] 视频封面
-- [x] 回复界面
-- [x] 系统通知
-- [x] 评论显示
-- [x] 亮度调节
-- [x] 视频播放
-- [x] 视频staff
-- [x] 防止bottomsheet遮挡全屏视频
-- [x] 其他
+### 4. 多任务暂存区、自由悬浮小窗与应用内画中画
+- **仅应用内 / 系统小窗双模式**：借鉴 **米窗 / crDroid Freeform / 三星 One UI 弹出视图** 交互逻辑，支持右侧边缘微光停靠胶囊与页面暂存抽屉，可随时挂起或一键恢复常用页面。
+- **可缩放小窗与无死角应用内 PiP**：应用内小窗支持自定义尺寸与多开排布；视频应用内画中画修复了贴靠边角后的缩放死角与拖拽异常，支持 8 向自由拖拽缩放与位置记忆，并在系统 PiP 不可用时平滑回退。
 
-## fix
+### 5. 原生会员购、工坊集市、一起看与官方分享
+- **全原生会员购体验**：覆盖精选发现、关键词搜商品/商家小店、商品详情与 SKU 选规、心愿单、购物车、订单物流与购前引导，不再单一依赖网页套壳。
+- **工坊小店与一起看放映厅**：支持工坊数字商品附件下载管理与本地打开，以及自建/加入「一起看」同步放映房间。
+- **官方通道卡片分享**：支持生成高清二维码分享海报、官方 `b23.tv` 短链解析，并参考 B 站移动端配置实现 QQ Ark 小程序卡片载荷（`com.tencent.miniapp_01`）、QQ 空间与微信分享接入。
 
-- [x] 番剧分集点赞/投币/收藏
-- [x] bugs
+### 6. 文件管家（质感文件风格）与外部直连读写
+- **工作区全功能文件管理**：整合应用下载目录、AI 工作区与临时导出目录，支持在线文本编辑/预览、ZIP 打包（`archive`）、校验值计算与删除恢复。
+- **跨平台外部访问桥接**：
+  - **桌面与局域网**：内置 HTTP 文件浏览器与 **RFC-4918 WebDAV 服务端**，支持令牌鉴权与只读切换，Windows 资源管理器与主流 WebDAV 客户端可直接挂载读写。
+  - **Android 原生 SAF 互通**：集成 `BiliDocumentsProvider`（ContentProvider），系统文件选择器及「质感文件（Material Files）」等第三方应用可直接浏览与导出应用沙盒及媒体目录。
 
-<br/>
+### 7. 精细化分组设置与多平台发布签名体系
+- **十大分组设置与全局搜索**：将设置体系梳理为「外观、播放、音画、弹幕、推荐、动态、评论、隐私、其它、**实验设置**」，支持即时关键词搜索及账号/配置全量导入导出。
+- **Android 独立共存与永久签名**：采用独立应用标识（`com.example.piliplus.a`）便于与其它衍生版共存安装；配套固定发布密钥与五端自动化 CI 构建（详见 [BUILD.md](./BUILD.md)）。
 
-## 功能
+---
 
-- [x] 推荐视频列表(app端)
-- [x] 最热视频列表
-- [x] 热门直播
-- [x] 番剧列表
-- [x] 屏蔽黑名单内用户视频
-- [x] 无痕模式（播放视为未登录）
-- [x] 游客模式（推荐视为未登录）
+## 构建、CI 与多平台支持
 
-- [x] 用户相关
-  - [x] 粉丝、关注用户、拉黑用户查看
-  - [x] 用户主页查看
-  - [x] 关注/取关用户
-  - [x] 离线缓存
-  - [x] 稍后再看
-  - [x] 观看记录
-  - [x] 我的收藏
-  - [x] 站内私信
-  
-- [x] 动态相关
-  - [x] 全部、投稿、番剧分类查看
-  - [x] 动态评论查看
-  - [x] 动态评论回复功能
+- **环境要求**：`Dart >= 3.13.0`、`Flutter >= 3.47.7`
+- **构建指南**：完整的 Android APK/AppBundle 永久签名说明、Windows（含 `tool/env_f_cache.ps1` 缓存隔离说明）、Linux、macOS 与 iOS 打包命令请阅读 **[BUILD.md](./BUILD.md)**。
+- **GitHub Actions 工作流**：仓库在 `.github/workflows/` 中维护了 `build.yml`、`win_x64.yml`、`linux_x64.yml`、`mac.yml` 与 `ios.yml` 五条多架构自动构建与发布流水线。
 
-- [x] 视频播放相关
-  - [x] 双击快进/快退
-  - [x] 双击播放/暂停
-  - [x] 垂直方向调节亮度/音量
-  - [x] 垂直方向上滑全屏、下滑退出全屏
-  - [x] 水平方向手势快进/快退
-  - [x] 全屏方向设置
-  - [x] 倍速选择/长按2倍速
-  - [x] 硬件加速（视机型而定）
-  - [x] 画质选择（高清画质未解锁）
-  - [x] 音质选择（视视频而定）
-  - [x] 解码格式选择（视视频而定）
-  - [x] 弹幕
-  - [x] 字幕
-  - [x] 记忆播放
-  - [x] 视频比例：高度/宽度适应、填充、包含等
-     
-- [x] 搜索相关
-  - [x] 热搜
-  - [x] 搜索历史
-  - [x] 默认搜索词
-  - [x] 投稿、番剧、直播间、用户搜索
-  - [x] 视频搜索排序、按时长筛选
-    
-- [x] 视频详情页相关
-  - [x] 视频选集(分p)切换
-  - [x] 点赞、投币、收藏/取消收藏
-  - [x] 相关视频查看
-  - [x] 评论用户身份标识
-  - [x] 评论(排序)查看、二楼评论查看
-  - [x] 主楼、二楼评论回复功能
-  - [x] 评论点赞
-  - [x] 评论笔记图片查看、保存
+---
 
-- [x] 设置相关
-  - [x] 画质、音质、解码方式预设      
-  - [x] 图片质量设定
-  - [x] 主题模式：亮色/暗色/跟随系统
-  - [x] 震动反馈(可选)
-  - [x] 高帧率
-  - [x] 自动全屏
-  - [x] 横屏适配
-- [ ] 等等
+## 使用的开源项目与技术致谢
 
-<br/>
+PiliPlus-A 的成长建立在众多优秀的开源项目、社区研究与上游仓库之上，在此向所有作者与维护者致以诚挚感谢：
 
-## 下载
+### 一、上游脉络与社区衍生仓库
 
-可以从 [Releases](https://github.com/xin-build/PiliPlus-A/releases) 下载，或克隆仓库拉取代码后在本地编译。
+| 项目 / 仓库 | 说明 |
+| :--- | :--- |
+| [xin-build/PiliPlus-A](https://github.com/xin-build/PiliPlus-A) | 本分支仓库，聚焦 AI 智能体、多任务自由小窗、画中画重构、原生会员购/工坊与实验增强特性 |
+| [bggRGjQaUbCoE/PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) | 核心上游仓库，提供扎实的 Flutter 客户端架构与大量持续修复 |
+| [gucooing/PiliPlus](https://github.com/gucooing/PiliPlus) / [chenx-dust/PiliPlus](https://github.com/chenx-dust/PiliPlus) / [cnctem/PiliPlusX](https://github.com/cnctem/PiliPlusX) | 相关社区分支与特性参考仓库 |
+| pilipala / PiliPalaX | 早期 Flutter 第三方 B 站客户端开源演进基石 |
+| [SocialSisterYi/bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect) | 详尽的 B 站公开接口文档、WBI / Trace-ID 等协议研究参考 |
+| [hanydd/BilibiliSponsorBlock](https://github.com/hanydd/BilibiliSponsorBlock) | 社区众包视频恰饭/片头片尾跳过（空降助手）API 支持 |
+| [BiliRoamingX](https://github.com/BiliRoamingX/BiliRoamingX) | Android 漫游及 `BiliDocumentsProvider`（SAF 文档提供程序）实现参考 |
+| [bilive/bilive_client](https://github.com/bilive/bilive_client) & [freedom-introvert/biliSendCommAntifraud](https://github.com/freedom-introvert/biliSendCommAntifraud) | 认证与评论状态检测逻辑研究参考 |
 
-<br/>
+### 二、增强功能、算法与交互设计参考
 
-## 声明
+| 开源项目 / 技术参考 | 在 PiliPlus-A 中的应用 |
+| :--- | :--- |
+| [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) | 自主接管任务编排、工具协同与技能加载设计参考 |
+| [anomalyco/opencode](https://github.com/anomalyco/opencode) | 工作区文件工具闭环、会话历史与可撤回工程化交互参考 |
+| [rikkahub/rikkahub](https://github.com/rikkahub/rikkahub) | 多厂商模型渠道管理、消息分支对比、引用回复与 Token/缓存命中观测参考 |
+| **Anime4K**（Copyright (c) 2019 bloc97, MIT） | 内置于 `assets/shaders/` 的实时高画质二次元超分 GLSL 着色器管线 |
+| **AMD FidelityFX CAS**（`CAS.glsl`） | 对比度自适应锐化片元着色器，降低硬件性能开销下提升画面清晰度 |
+| **Pakku** 弹幕合并思想 | `lib/utils/danmaku_merge/` 滑窗归一、编辑距离、字符折叠与拼音近音聚类算法思路 |
+| **质感文件（Material Files）** | 应用内文件管家浏览交互模型、Android SAF 外部访问开放与 WebDAV 协议兼容参考 |
+| **米窗 / crDroid Freeform / 三星 One UI** | 应用内自由悬浮小窗、侧边停靠气泡（Minimized Bubble）与缩放手势交互设计灵感 |
+| **SponsorBlock / ReVanced** | 跳过赞助广告片段与模块化交互优化理念 |
+| [phfaist/pylatexenc](https://github.com/phfaist/pylatexenc)（MIT） | `latex_to_unicode.dart` 中 LaTeX 数学符号到 Unicode 文本渲染转换参考 |
 
-此项目（PiliPlus）是个人为了兴趣而开发，仅用于学习和测试，请于下载后24小时内删除。
-所用API皆从官方网站或开源社区收集，不提供任何破解内容。
-本仓库做了更深入的功能融合与底层架构优化，感谢原作者及各大开源分支开发者的开源精神与贡献。
+### 三、核心三方库与维护分支依赖
 
-感谢使用！
+以下核心引擎与定制维护仓库直接来自本项目 `pubspec.yaml` 与 `pubspec.lock`：
 
-<br/>
-
-## 致谢与引用仓库声明 (Acknowledgements)
-
-本项目在开发与演进过程中，参考、借鉴并融合了以下优秀开源项目与分支的成果，特此致谢：
-
-- **原作者项目**：
-  - [guozhigq/pilipala](https://github.com/guozhigq/pilipala)：奠定优雅 UI 与移动端基础
-  - [orz12/PiliPalaX](https://github.com/orz12/PiliPalaX)：多平台扩展与架构沉淀
-- **主线与上游仓库**：
-  - [bggRGjQaUbCoE/PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus)：功能完善的主线基座
-- **特性参考与融合分支**：
-  - [gucooing/PiliPlus](https://github.com/gucooing/PiliPlus)：桌面端体验优化（垂直音量条、最小化托盘常驻、画中画窗口记忆、全局快捷键交互等）
-  - [chenx-dust/PiliPlus](https://github.com/chenx-dust/PiliPlus)：平板/横屏设备自动全屏自适应、Android 缓存存储路径自定义选择与扫描清理、HDR 参数调整
-  - [cnctem/PiliPlusX](https://github.com/cnctem/PiliPlusX)：视频渲染输出后端 (`VoType`)、港澳台代理与番剧搜索直达、专栏/动态全图库连续浏览
-  - [BiliRoamingX](https://github.com/BiliRoamingX/BiliRoamingX) / [ReVanced](https://github.com/ReVanced)：gRPC PlayerUnite 协议与高画质通道解析机制参考
-- **依赖框架与底层库**：
-  - [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)
-  - [media-kit](https://github.com/media-kit/media-kit)
-  - [flutter_meedu_videoplayer](https://github.com/zezo357/flutter_meedu_videoplayer)
-  - [dio](https://pub.dev/packages/dio)
-
-<br/>
-
-## 许可证 (License)
-
-本项目遵循 [GNU General Public License v3.0 (GPLv3)](LICENSE) 协议开源。
-
-
+| 包 / 维护仓库 | 用途 |
+| :--- | :--- |
+| [My-Responsitories/media-kit](https://github.com/My-Responsitories/media-kit) & 本地 `packages/media_kit*` | 基于 `libmpv` 的全平台音视频播放与 D3D11 / GPU 着色渲染桥接 |
+| [bggRGjQaUbCoE/canvas_danmaku](https://github.com/bggRGjQaUbCoE/canvas_danmaku) | 高性能 Canvas 弹幕渲染引擎 |
+| [My-Responsitories/catcher_2](https://github.com/My-Responsitories/catcher_2) | 应用全局异常捕获与运行日志记录 |
+| [Tobiichi-Origuchi/audio-service-mpris](https://github.com/Tobiichi-Origuchi/audio-service-mpris)、[bggRGjQaUbCoE/audio_service](https://github.com/bggRGjQaUbCoE/audio_service)、[bggRGjQaUbCoE/audio_session](https://github.com/bggRGjQaUbCoE/audio_session) | 移动端后台音频会话与 Linux MPRIS 系统媒体控件支持 |
+| [wgh136/webdav_client](https://github.com/wgh136/webdav_client) | WebDAV 客户端协议支持 |
+| [bggRGjQaUbCoE/flutter_inappwebview](https://github.com/bggRGjQaUbCoE/flutter_inappwebview)、[bggRGjQaUbCoE/flutter_smart_dialog](https://github.com/bggRGjQaUbCoE/flutter_smart_dialog)、[bggRGjQaUbCoE/flutter_html](https://github.com/bggRGjQaUbCoE/flutter_html)、[bggRGjQaUbCoE/flutter_cached_network_image_ce](https://github.com/bggRGjQaUbCoE/flutter_cached_network_image_ce) | 定制增强版 WebView、弹窗交互、富文本渲染与网络图片缓存 |
+| [bggRGjQaUbCoE/getx](https://github.com/bggRGjQaUbCoE/getx)、[flutter_chat_packages](https://github.com/bggRGjQaUbCoE/flutter_chat_packages)、[super_sliver_list](https://github.com/bggRGjQaUbCoE/super_sliver_list)、[extended_nested_scroll_view](https://github.com/bggRGjQaUbCoE/extended_nested_scroll_view) 等 | 状态管理、长列表虚拟滚动与定制 UI 组件 fork |
+| 生态常用 Dart / Flutter 包 | `dio` / `dio_http2_adapter`、`hive_ce`、`fl_chart`、`flex_seed_scheme`、`dynamic_color`、`re_highlight`、`dlna_dart`、`window_manager`、`tray_manager`、`nativeapi`、`archive`、`pretty_qr_code`、`live_photo_maker`、`saver_gallery`、`protobuf` |

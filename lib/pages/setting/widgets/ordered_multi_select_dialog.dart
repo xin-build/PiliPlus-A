@@ -27,7 +27,11 @@ class _OrderedMultiSelectDialogState<T>
   @override
   void initState() {
     super.initState();
-    _tempValues = {for (final (i, j) in widget.initValues.indexed) j: i + 1};
+    final uniqueInit = <T>{
+      for (final j in widget.initValues)
+        if (widget.values.containsKey(j)) j,
+    };
+    _tempValues = {for (final (i, j) in uniqueInit.indexed) j: i + 1};
   }
 
   @override
@@ -88,8 +92,10 @@ class _OrderedMultiSelectDialogState<T>
         ),
         TextButton(
           onPressed: () {
-            assert(_tempValues.values.isSorted(Comparable.compare));
-            Get.back(result: _tempValues.keys.toList());
+            final sorted = _tempValues.entries.toList()
+              ..sort((a, b) => a.value.compareTo(b.value));
+            assert(sorted.map((e) => e.value).isSorted(Comparable.compare));
+            Get.back(result: sorted.map((e) => e.key).toList());
           },
           child: const Text('确定'),
         ),

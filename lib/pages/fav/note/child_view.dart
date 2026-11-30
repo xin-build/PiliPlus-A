@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_note/list.dart';
 import 'package:PiliPlus/pages/fav/note/controller.dart';
@@ -27,9 +28,10 @@ class _FavNoteChildPageState extends State<FavNoteChildPage>
   @override
   void initState() {
     super.initState();
-    _favNoteController = Get.put(
-      FavNoteController(widget.isPublish),
-      tag: widget.isPublish.toString(),
+    _favNoteController = RouteScope.putScoped(
+      context,
+      () => FavNoteController(widget.isPublish),
+      baseTag: widget.isPublish.toString(),
     );
   }
 

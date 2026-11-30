@@ -12,6 +12,7 @@ abstract final class PlayerUniteGrpc {
   static Future<LoadingState<PlayUrlModel>> playViewUnite({
     required int aid,
     required int cid,
+    String? bvid,
     int? qn,
     int fnval = 4048,
     bool isNeedTrial = true,
@@ -34,6 +35,7 @@ abstract final class PlayerUniteGrpc {
       ),
       spmid: 'main.ugc-video-detail.0.0',
       fromSpmid: 'main.ugc-video-detail.0.0',
+      bvid: (bvid != null && bvid.isNotEmpty) ? bvid : null,
       playCtrl: PlayCtrl.PLAY_CTRL_DEFAULT,
       fromScene: fromScene,
       adExtra: 'vod_common',
@@ -55,6 +57,7 @@ abstract final class PlayerUniteGrpc {
         PlayUrlModel.fromVodInfo(
           response.vodInfo,
           history: response.hasHistory() ? response.history : null,
+          qnTrialInfo: response.hasQnTrialInfo() ? response.qnTrialInfo : null,
         ),
       );
     } else if (res case Error(:final errMsg, :final code)) {

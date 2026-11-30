@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
@@ -32,11 +33,12 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
   @override
   void initState() {
     super.initState();
-    mid = widget.mid ?? int.parse(Get.parameters['mid']!);
+    mid = widget.mid ?? int.parse(RouteScope.parametersOf(context)['mid']!);
     final String heroTag = Utils.makeHeroTag(mid);
-    _memberDynamicController = Get.put(
-      MemberDynamicsController(mid),
-      tag: heroTag,
+    _memberDynamicController = RouteScope.putScoped(
+      context,
+      () => MemberDynamicsController(mid),
+      baseTag: heroTag,
     );
   }
 

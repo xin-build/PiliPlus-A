@@ -22,7 +22,7 @@ abstract final class GStorage {
   static late final Box<dynamic> setting;
   static late final Box<dynamic> video;
   static late final Box<int> watchProgress;
-  static late final Box<Uint8List>? reply;
+  static Box<Uint8List>? reply;
 
   static Future<void> init() async {
     Hive.init(path.join(appSupportDirPath, 'hive'));
@@ -90,9 +90,13 @@ abstract final class GStorage {
   static Future<List<void>> importAllJsonSettings(
     Map<String, dynamic> map,
   ) {
+    final settingData = map[setting.name];
+    final videoData = map[video.name];
     return Future.wait([
-      setting.clear().then((_) => setting.putAll(map[setting.name])),
-      video.clear().then((_) => video.putAll(map[video.name])),
+      if (settingData is Map)
+        setting.clear().then((_) => setting.putAll(settingData)),
+      if (videoData is Map)
+        video.clear().then((_) => video.putAll(videoData)),
     ]);
   }
 

@@ -164,19 +164,36 @@ public final class AndroidHelper {
     public static void enterPip(long engineId, int width, int height, boolean autoEnter, boolean isLive, boolean isPlaying) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Activity activity = JniFlutterPlugin.getActivity(engineId);
-            assert activity != null;
-            PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
-                    .setAspectRatio(new Rational(width, height));
-            setPipActions(activity, builder, isLive, isPlaying);
-            if (autoEnter) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    builder.setAutoEnterEnabled(true);
-                    activity.setPictureInPictureParams(builder.build());
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+                return;
+            }
+            int safeW = width > 0 ? width : 16;
+            int safeH = height > 0 ? height : 9;
+            float ratio = (float) safeW / (float) safeH;
+            if (ratio < 0.42f || ratio > 2.39f) {
+                if (safeH > safeW) {
+                    safeW = 9;
+                    safeH = 16;
+                } else {
+                    safeW = 16;
+                    safeH = 9;
                 }
-            } else {
-                PictureInPictureParams params = builder.build();
-                activity.enterPictureInPictureMode(params);
-                activity.setPictureInPictureParams(params);
+            }
+            try {
+                PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+                        .setAspectRatio(new Rational(safeW, safeH));
+                setPipActions(activity, builder, isLive, isPlaying);
+                if (autoEnter) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        builder.setAutoEnterEnabled(true);
+                        activity.setPictureInPictureParams(builder.build());
+                    }
+                } else {
+                    PictureInPictureParams params = builder.build();
+                    activity.enterPictureInPictureMode(params);
+                    activity.setPictureInPictureParams(params);
+                }
+            } catch (Exception ignored) {
             }
         }
     }

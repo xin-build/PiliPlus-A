@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/search/suggest.dart';
@@ -81,8 +82,9 @@ class BaseSearchController extends GetxController {
 
 class SSearchController extends GetxController
     with DebounceStreamMixin<String> {
-  SSearchController(this.tag);
+  SSearchController(this.tag, {this.onEmptyBack});
   final String tag;
+  final VoidCallback? onEmptyBack;
 
   final searchFocusNode = FocusNode();
   final controller = TextEditingController();
@@ -117,7 +119,7 @@ class SSearchController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    final params = Get.parameters;
+    final params = RouteScope.parametersOf();
     hintText = params['hintText'];
     final text = params['text'];
     if (text != null) {
@@ -158,7 +160,11 @@ class SSearchController extends GetxController
       searchFocusNode.requestFocus();
       showUidBtn.value = false;
     } else {
-      Get.back();
+      if (onEmptyBack != null) {
+        onEmptyBack!();
+      } else {
+        Get.back();
+      }
     }
   }
 

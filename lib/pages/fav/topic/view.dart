@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart'
     show m3eLoading;
 import 'package:PiliPlus/http/loading_state.dart';
@@ -22,7 +23,13 @@ class FavTopicPage extends StatefulWidget {
 
 class _FavTopicPageState extends State<FavTopicPage>
     with AutomaticKeepAliveClientMixin {
-  final FavTopicController _controller = Get.put(FavTopicController());
+  late final FavTopicController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RouteScope.putScoped(context, FavTopicController.new);
+  }
 
   @override
   bool get wantKeepAlive => true;

@@ -176,7 +176,24 @@ abstract final class SettingBoxKey {
       enableLandscapeAutoFullscreen = 'enableLandscapeAutoFullscreen',
       apiHKUrl = 'apiHKUrl',
       forwardFastDuration = 'forwardFastDuration',
-      backwardFastDuration = 'backwardFastDuration';
+      backwardFastDuration = 'backwardFastDuration',
+      pgcTimelineNightMode = 'pgcTimelineNightMode',
+      exactNumberFormat = 'exactNumberFormat',
+      autoLikeVideo = 'autoLikeVideo',
+      filterDynBlocked = 'filterDynBlocked',
+      filterDynReservation = 'filterDynReservation',
+      liveDoubleTapPause = 'liveDoubleTapPause',
+      autoConvertSubtitleT2S = 'autoConvertSubtitleT2S',
+      enableSleepReminder = 'enableSleepReminder',
+      sleepReminderStart = 'sleepReminderStart',
+      sleepReminderEnd = 'sleepReminderEnd',
+      enableNoticePolling = 'enableNoticePolling',
+      noticePollIntervalSec = 'noticePollIntervalSec',
+      showNoticeAlertBanner = 'showNoticeAlertBanner',
+      showCardPartitionBadge = 'showCardPartitionBadge',
+      storyAutoPlayNext = 'storyAutoPlayNext',
+      enableAiAgentAutonomous = 'enableAiAgentAutonomous',
+      aiAgentHeartbeatMinutes = 'aiAgentHeartbeatMinutes';
 
   static const String superChatType = 'superChatType',
       enableFullScreenSC = 'enableFullScreenSC',
@@ -272,7 +289,18 @@ abstract final class SettingBoxKey {
       liveCdnUrl = 'liveCdnUrl',
       saveReply = 'saveReply',
       appFont = 'appFont',
-      foldDepth = 'foldDepth';
+      foldDepth = 'foldDepth',
+      inAppPipPosition = 'inAppPipPosition',
+      inAppPipCustomXRatio = 'inAppPipCustomXRatio',
+      inAppPipCustomYRatio = 'inAppPipCustomYRatio',
+      inAppPipScale = 'inAppPipScale',
+      enableMultitaskDock = 'enableMultitaskDock',
+      autoFallbackPip = 'autoFallbackPip',
+      enableSwipeUpSpeedLock = 'enableSwipeUpSpeedLock',
+      danmakuMergeSmart = 'danmakuMergeSmart',
+      danmakuMergeWindowSec = 'danmakuMergeWindowSec',
+      danmakuMergeSensitivity = 'danmakuMergeSensitivity',
+      danmakuMergeEnablePinyin = 'danmakuMergeEnablePinyin';
 }
 
 abstract final class LocalCacheKey {

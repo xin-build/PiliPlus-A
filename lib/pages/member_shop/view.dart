@@ -7,6 +7,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space/space_shop/item.dart';
 import 'package:PiliPlus/pages/member_shop/controller.dart';
 import 'package:PiliPlus/pages/member_shop/widgets/item.dart';
+import 'package:PiliPlus/pages/workshop/controller.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/waterfall.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
@@ -106,15 +107,26 @@ class _MemberShopState extends State<MemberShop>
                     child: FilledButton.tonal(
                       onPressed: () {
                         if (_controller.clickUrl case final clickUrl?) {
-                          final url = Uri.parse(
-                            clickUrl,
-                          ).queryParameters['url'];
-                          if (url case final url?) {
-                            Get.toNamed(
-                              '/webview',
-                              parameters: {'url': url},
+                          final parsed = Uri.tryParse(clickUrl);
+                          final url = parsed?.queryParameters['url'];
+                          final nested = url != null ? Uri.tryParse(url) : null;
+                          final shopIdStr =
+                              parsed?.queryParameters['shopId'] ??
+                              nested?.queryParameters['shopId'];
+                          final shopId = shopIdStr != null
+                              ? int.tryParse(shopIdStr)
+                              : null;
+                          if (shopId != null && shopId > 0) {
+                            WorkshopController.openShop(
+                              shopId,
+                              context: context,
                             );
+                            return;
                           }
+                          WorkshopController.openWorkshopUrl(
+                            url ?? clickUrl,
+                            context: context,
+                          );
                         }
                       },
                       style: FilledButton.styleFrom(

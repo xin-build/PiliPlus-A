@@ -7,6 +7,7 @@ import 'package:PiliPlus/models/common/setting_type.dart';
 import 'package:PiliPlus/pages/about/view.dart';
 import 'package:PiliPlus/pages/login/controller.dart';
 import 'package:PiliPlus/pages/setting/common_setting.dart';
+import 'package:PiliPlus/pages/settings_search/view.dart';
 import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
 import 'package:PiliPlus/pages/webdav/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -50,7 +51,7 @@ class _SettingPageState extends State<SettingPage> {
     ),
     _SettingsModel(
       type: .recommendSetting,
-      subtitle: '推荐来源（web/app）、刷新保留内容、过滤器',
+      subtitle: '推荐来源（App / Web / PC）、刷新保留内容、过滤器',
       icon: Icon(Icons.explore_outlined),
     ),
     _SettingsModel(
@@ -84,8 +85,13 @@ class _SettingPageState extends State<SettingPage> {
       icon: Icon(Icons.style_outlined),
     ),
     _SettingsModel(
+      type: .experimentalSetting,
+      subtitle: '小窗模式、应用内画中画、智能弹幕合并、上滑倍速锁定、AI特性等',
+      icon: Icon(Icons.science_outlined),
+    ),
+    _SettingsModel(
       type: .extraSetting,
-      subtitle: '震动、搜索、收藏、ai、评论、动态、代理、更新检查等',
+      subtitle: '下载存储、空降助手、搜索、收藏、代理、缓存、更新检查等',
       icon: Icon(Icons.extension_outlined),
     ),
     _SettingsModel(
@@ -149,12 +155,14 @@ class _SettingPageState extends State<SettingPage> {
 
   void _toPage(SettingType type) {
     if (_isPortrait) {
-      Get.to(
-        () => switch (type) {
-          .webdavSetting => const WebDavSettingPage(),
-          .about => const AboutPage(),
-          _ => CommonSetting(settingType: type),
-        },
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => switch (type) {
+            .webdavSetting => const WebDavSettingPage(),
+            .about => const AboutPage(),
+            _ => CommonSetting(settingType: type),
+          },
+        ),
       );
     } else {
       _type = type;
@@ -247,7 +255,7 @@ class _SettingPageState extends State<SettingPage> {
 
     showDialog(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
           title: const Text('提示'),
           content: Text(
@@ -255,7 +263,7 @@ class _SettingPageState extends State<SettingPage> {
           ),
           actions: [
             TextButton(
-              onPressed: Get.back,
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text(
                 '点错了',
                 style: TextStyle(color: theme.colorScheme.outline),
@@ -263,7 +271,7 @@ class _SettingPageState extends State<SettingPage> {
             ),
             TextButton(
               onPressed: () {
-                Get.back();
+                Navigator.of(dialogContext).pop();
                 _removeAccounts(result);
               },
               child: Text(
@@ -280,7 +288,9 @@ class _SettingPageState extends State<SettingPage> {
                 if (logoutAccounts.isEmpty) {
                   SmartDialog.showToast('所选账号均退出登录失败');
                 } else {
-                  Get.back();
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
                   _removeAccounts(logoutAccounts);
                   if (logoutAccounts.length != result.length) {
                     result.removeWhere(logoutAccounts.contains);
@@ -308,7 +318,9 @@ class _SettingPageState extends State<SettingPage> {
       color: theme.colorScheme.onInverseSurface,
       borderRadius: const BorderRadius.all(Radius.circular(50)),
       child: InkWell(
-        onTap: () => Get.toNamed('/settingsSearch'),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const SettingsSearchPage()),
+        ),
         borderRadius: const BorderRadius.all(Radius.circular(50)),
         child: const Padding(
           padding: EdgeInsets.symmetric(vertical: 8),

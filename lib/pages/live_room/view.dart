@@ -11,10 +11,12 @@ import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/models/common/live/live_contribution_rank_type.dart';
 import 'package:PiliPlus/models_new/live/live_room_info_h5/data.dart';
 import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
@@ -40,7 +42,6 @@ import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
 import 'package:PiliPlus/services/service_locator.dart';
-import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -100,19 +101,26 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   void initState() {
     super.initState();
     addObserverMobile(this);
-    liveController = Get.put(
-      LiveRoomController(heroTag),
-      tag: heroTag,
+    liveController = RouteScope.runWithContext(
+      context,
+      () => Get.put(LiveRoomController(heroTag), tag: heroTag),
     );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<LiveRoomController>(tag: heroTag)) {
+        Get.delete<LiveRoomController>(tag: heroTag, force: true);
+      }
+    });
     plPlayerController = liveController.plPlayerController
       ..addStatusLister(playerListener);
     _setPlayCallBack();
-    if (plPlayerController.removeSafeArea) {
+    if (!plPlayerController.isWindowInstance &&
+        plPlayerController.removeSafeArea) {
       hideSystemBar();
     }
   }
 
   void _setPlayCallBack() {
+    if (plPlayerController.isWindowInstance) return;
     PlPlayerController.setPlayCallBack(
       plPlayerController.play,
       playOwner: _playOwner,
@@ -209,10 +217,14 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   void dispose() {
     removeObserverMobile(this);
     videoPlayerServiceHandler?.onVideoDetailDispose(heroTag);
-    if (Platform.isAndroid && !plPlayerController.setSystemBrightness) {
+    if (!plPlayerController.isWindowInstance &&
+        Platform.isAndroid &&
+        !plPlayerController.setSystemBrightness) {
       ScreenBrightnessPlatform.instance.resetApplicationScreenBrightness();
     }
-    PlPlayerController.setPlayCallBack(null);
+    if (!plPlayerController.isWindowInstance) {
+      PlPlayerController.setPlayCallBack(null);
+    }
     plPlayerController
       ..removeStatusLister(playerListener)
       ..dispose();
@@ -227,6 +239,9 @@ class _LiveRoomPageState extends State<LiveRoomPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == .paused && plPlayerController.isPipMode) {
+      return;
+    }
     if (plPlayerController.visible = state == .resumed) {
       if (!plPlayerController.showDanmaku) {
         liveController
@@ -251,7 +266,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   @override
   Widget build(BuildContext context) {
     Widget child;
-    if (Platform.isAndroid && AndroidHelper.isPipMode) {
+    if (plPlayerController.isPipMode) {
       child = videoPlayerPanel(
         isFullScreen,
         width: maxWidth,
@@ -697,6 +712,47 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                     ],
                   ),
                 ),
+              PopupMenuItem(
+                onTap: () {
+                  final roomInfo = liveController.roomInfoH5.value;
+                  BiliShareSheet.show(
+                    this.context,
+                    payload: BiliSharePayload(
+                      type: BiliShareType.live,
+                      title: roomInfo?.roomInfo?.title ??
+                          'Bilibili 直播间 ${liveController.roomId}',
+                      subtitle: roomInfo?.anchorInfo?.baseInfo?.uname != null
+                          ? '主播: ${roomInfo!.anchorInfo!.baseInfo!.uname}'
+                          : '房间号 ${liveController.roomId}',
+                      coverUrl: roomInfo?.roomInfo?.cover ?? '',
+                      url: liveUrl,
+                      badgeLabel: 'Bilibili 直播',
+                      pmContent: roomInfo != null
+                          ? <String, dynamic>{
+                              'cover': roomInfo.roomInfo?.cover ?? '',
+                              'sourceID': liveController.roomId.toString(),
+                              'title': roomInfo.roomInfo?.title ?? '',
+                              'url': liveUrl,
+                              'authorID':
+                                  (roomInfo.roomInfo?.uid ?? 0).toString(),
+                              'source': '直播',
+                              'desc': roomInfo.roomInfo?.title ?? '',
+                              'author':
+                                  roomInfo.anchorInfo?.baseInfo?.uname ?? '',
+                            }
+                          : null,
+                    ),
+                  );
+                },
+                child: const Row(
+                  spacing: 10,
+                  mainAxisSize: .min,
+                  children: [
+                    Icon(Icons.qr_code_2_rounded, size: 19),
+                    Text('分享海报与好友'),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 onTap: () => Utils.copyText(liveUrl),
                 child: const Row(

@@ -8,6 +8,7 @@ class Subtitle implements Comparable<Subtitle> {
   String? subtitleUrl;
   int? type;
   bool isAi = false;
+  bool convertToSimp = false;
 
   String toPath(String entryDirPath) => path.join(
     entryDirPath,
@@ -31,6 +32,7 @@ class Subtitle implements Comparable<Subtitle> {
     this.subtitleUrl,
     this.type,
     this.isAi = false,
+    this.convertToSimp = false,
   });
 
   Subtitle.fromJson(Map<String, dynamic> json) {

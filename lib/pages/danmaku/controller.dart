@@ -7,8 +7,11 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/danmaku_merge/pakku_clusterer.dart';
+import 'package:PiliPlus/utils/danmaku_merge/pinyin_table.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:path/path.dart' as path;
 
@@ -23,6 +26,7 @@ class PlDanmakuController {
   final PlPlayerController _plPlayerController;
   final bool _mergeDanmaku;
   final bool _isFileSource;
+  bool _disposed = false;
 
   late final _isLogin = Accounts.main.isLogin;
 
@@ -31,6 +35,7 @@ class PlDanmakuController {
   late final Set<int> _requestedSeg = HashSet();
 
   void dispose() {
+    _disposed = true;
     _dmSegMap.clear();
     _requestedSeg.clear();
   }
@@ -52,40 +57,73 @@ class PlDanmakuController {
       if (response.state == 1) {
         _plPlayerController.dmState.add(_cid);
       }
-      handleDanmaku(response.elems);
+      await handleDanmaku(response.elems);
     } else {
       _requestedSeg.remove(segmentIndex);
     }
   }
 
-  void handleDanmaku(List<DanmakuElem> elems) {
-    if (elems.isEmpty) return;
-    final uniques = HashMap<String, DanmakuElem>();
+  Future<void> handleDanmaku(List<DanmakuElem> elems) async {
+    if (elems.isEmpty || _disposed) return;
 
     final filters = _plPlayerController.filters;
     final shouldFilter = filters.count != 0;
+    final List<DanmakuElem> filtered = <DanmakuElem>[];
+
     for (final element in elems) {
       if (_isLogin) {
         element.isSelf = element.midHash == _plPlayerController.midHash;
       }
 
-      if (!element.isSelf) {
-        if (_mergeDanmaku) {
-          final elem = uniques[element.content];
-          if (elem == null) {
-            uniques[element.content] = element..count = 1;
-          } else {
-            elem.count++;
-            continue;
-          }
-        }
-
-        if (shouldFilter && filters.remove(element)) {
-          continue;
-        }
+      if (!element.isSelf && shouldFilter && filters.remove(element)) {
+        continue;
       }
+      filtered.add(element);
+    }
 
-      final int pos = element.progress ~/ 100; //每0.1秒存储一次
+    if (filtered.isEmpty || _disposed) return;
+
+    if (!_mergeDanmaku) {
+      for (final element in filtered) {
+        final int pos = element.progress ~/ 100; //每0.1秒存储一次
+        (_dmSegMap[pos] ??= []).add(element);
+      }
+      return;
+    }
+
+    final inputs = <DanmakuMergeInput>[
+      for (int i = 0; i < filtered.length; i++)
+        DanmakuMergeInput(
+          id: i,
+          progressMs: filtered[i].progress,
+          mode: filtered[i].mode,
+          content: filtered[i].content,
+          isSelf: filtered[i].isSelf,
+        ),
+    ];
+    final config = DanmakuMergeConfig(
+      smartMerge: Pref.danmakuMergeSmart,
+      windowMs: Pref.danmakuMergeWindowSec * 1000,
+      sensitivity: Pref.danmakuMergeSensitivity,
+      enablePinyin: Pref.danmakuMergeEnablePinyin,
+    );
+    final pinyinDict = config.enablePinyin
+        ? await PinyinTable.loadAssetDictionary()
+        : null;
+    final clusters = await PakkuDanmakuMerger.mergeBatch(
+      inputs,
+      config,
+      pinyinDict: pinyinDict,
+    );
+    if (_disposed) return;
+
+    for (final cluster in clusters) {
+      if (cluster.representativeId < 0 ||
+          cluster.representativeId >= filtered.length) {
+        continue;
+      }
+      final element = filtered[cluster.representativeId]..count = cluster.count;
+      final int pos = element.progress ~/ 100;
       (_dmSegMap[pos] ??= []).add(element);
     }
   }

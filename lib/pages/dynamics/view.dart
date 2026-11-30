@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
@@ -9,7 +10,6 @@ import 'package:PiliPlus/pages/dynamics/widgets/up_panel.dart';
 import 'package:PiliPlus/pages/dynamics_create/view.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
-import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide DraggableScrollableSheet;
 
@@ -22,9 +22,19 @@ class DynamicsPage extends StatefulWidget {
 
 class _DynamicsPageState extends CommonPageState<DynamicsPage>
     with AutomaticKeepAliveClientMixin {
-  final _dynamicsController = Get.putOrFind(DynamicsController.new);
+  late final DynamicsController _dynamicsController;
   UpPanelPosition get upPanelPosition => _dynamicsController.upPanelPosition;
-  late final MainController _mainController = Get.find<MainController>();
+  late final MainController? _mainController =
+      Get.isRegistered<MainController>() ? Get.find<MainController>() : null;
+
+  @override
+  void initState() {
+    super.initState();
+    _dynamicsController = RouteScope.putOrFindScoped(
+      context,
+      DynamicsController.new,
+    );
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -34,19 +44,57 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         width: 34,
         height: 34,
         margin: isRight ? const .only(right: 16) : const .only(left: 16),
-        child: IconButton(
-          tooltip: '发布动态',
-          style: ButtonStyle(
-            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-            backgroundColor: WidgetStatePropertyAll(
-              colorScheme.secondaryContainer,
+        child: PopupMenuButton<String>(
+          tooltip: '发布动态 / 投稿视频',
+          padding: EdgeInsets.zero,
+          onSelected: (v) {
+            if (v == 'dyn') {
+              CreateDynPanel.onCreateDyn(context);
+            } else if (v == 'video') {
+              Get.toNamed('/publishVideo');
+            } else if (v == 'creator') {
+              Get.toNamed('/creator');
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'dyn',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.edit_note_rounded),
+                title: Text('发布图文 / 投票动态'),
+              ),
             ),
-          ),
-          onPressed: () => CreateDynPanel.onCreateDyn(context),
-          icon: Icon(
-            Icons.add,
-            size: 18,
-            color: colorScheme.onSecondaryContainer,
+            PopupMenuItem(
+              value: 'video',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.video_call_outlined),
+                title: Text('投稿发布视频'),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'creator',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.analytics_outlined),
+                title: Text('打开创作中心'),
+              ),
+            ),
+          ],
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colorScheme.secondaryContainer,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.add,
+              size: 18,
+              color: colorScheme.onSecondaryContainer,
+            ),
           ),
         ),
       );
@@ -93,6 +141,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   }
 
   bool get checkPage =>
+      _mainController != null &&
       _mainController.navigationBars[0] != .dynamics &&
       _mainController.selectedIndex.value == 0;
 

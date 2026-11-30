@@ -26,18 +26,17 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
     final Map<String, dynamic> args = Get.arguments;
     key = args['key'];
     title = args['title'];
-    final List? cache = GStorage.setting.get(key);
-    list = (args['defaultBars'] as List<EnumWithLabel>)
-        .map((e) => Pair(first: e, second: cache?.contains(e.index) ?? true))
-        .toList();
-    if (cache != null && cache.isNotEmpty) {
-      final cacheIndex = {for (int i = 0; i < cache.length; i++) cache[i]: i};
-      list.sort((a, b) {
-        final indexA = cacheIndex[a.first.index] ?? cacheIndex.length;
-        final indexB = cacheIndex[b.first.index] ?? cacheIndex.length;
-        return indexA.compareTo(indexB);
-      });
-    }
+    final bars = args['defaultBars'] as List<EnumWithLabel>;
+    final stored = GStorage.setting.get(key);
+    final savedIndices = stored is List ? stored.whereType<int>().toSet() : <int>{};
+    final byIndex = {for (final bar in bars) bar.index: bar};
+    final selected = [for (final index in savedIndices) ?byIndex[index]];
+    list = [
+      for (final bar in selected) Pair(first: bar, second: true),
+      for (final bar in bars)
+        if (!savedIndices.contains(bar.index))
+          Pair(first: bar, second: selected.isEmpty),
+    ];
   }
 
   @override
@@ -47,11 +46,14 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
     padding = .only(top: 10, right: viewPad.right + 34, bottom: viewPad.bottom);
   }
 
-  void saveEdit() {
-    GStorage.setting.put(
-      key,
-      list.where((e) => e.second).map((e) => e.first.index).toList(),
-    );
+  Future<void> saveEdit() async {
+    final checked =
+        list.where((e) => e.second).map((e) => e.first.index).toList();
+    if (checked.isEmpty) {
+      SmartDialog.showToast('至少保留一项');
+      return;
+    }
+    await GStorage.setting.put(key, checked);
     SmartDialog.showToast('保存成功，下次启动时生效');
   }
 
@@ -90,7 +92,7 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
         children: list
             .map(
               (e) => CheckboxListTile(
-                key: ValueKey(e.hashCode),
+                key: ValueKey(e.first),
                 value: e.second,
                 onChanged: (bool? value) {
                   e.second = value!;

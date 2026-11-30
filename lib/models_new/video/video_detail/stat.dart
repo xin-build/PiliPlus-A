@@ -9,5 +9,7 @@ class VideoStat extends StatDetail {
     coin = json['coin'] as num? ?? 0;
     share = json['share'] as int?;
     like = json['like'] as int? ?? 0;
+    nowRank = (json['now_rank'] as num?)?.toInt() ?? 0;
+    hisRank = (json['his_rank'] as num?)?.toInt() ?? 0;
   }
 }

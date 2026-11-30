@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/model_hot_video_item.dart';
@@ -21,10 +22,18 @@ class _RelatedVideoPanelState extends State<RelatedVideoPanel> with GridMixin {
   @override
   void initState() {
     super.initState();
-    _relatedController = Get.putOrFind(
-      RelatedController.new,
-      tag: widget.heroTag,
+    _relatedController = RouteScope.runWithContext(
+      context,
+      () => Get.putOrFind(
+        RelatedController.new,
+        tag: widget.heroTag,
+      ),
     );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<RelatedController>(tag: widget.heroTag)) {
+        Get.delete<RelatedController>(tag: widget.heroTag, force: true);
+      }
+    });
   }
 
   @override

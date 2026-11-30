@@ -5,6 +5,7 @@ import 'dart:math' show min;
 import 'dart:ui';
 
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
@@ -131,7 +132,7 @@ class VideoDetailController extends GetxController
   final videoPlayerKey = GlobalKey();
   final childKey = GlobalKey<MiniScaffoldState>();
 
-  final plPlayerController = PlPlayerController.getInstance()
+  final plPlayerController = PlPlayerController.getOrCreateForScope()
     ..brightness.value = -1;
   bool get setSystemBrightness => plPlayerController.setSystemBrightness;
   bool get removeSafeArea => plPlayerController.removeSafeArea;
@@ -403,9 +404,13 @@ class VideoDetailController extends GetxController
   @override
   void onInit() {
     super.onInit();
+    plPlayerController.isLive = false;
     PaintingBinding.instance.imageCache.clearLiveImages();
-    args = Get.arguments;
-    videoType = args['videoType'];
+    args = (RouteScope.argumentsOf() as Map?) ?? <String, dynamic>{};
+    final rawType = args['videoType'];
+    videoType = rawType is VideoType
+        ? rawType
+        : (rawType?.toString() == 'pgc' ? VideoType.pgc : VideoType.ugc);
     if (videoType == VideoType.pgc) {
       if (!isLoginVideo) {
         _actualVideoType = VideoType.ugc;
@@ -418,7 +423,10 @@ class VideoDetailController extends GetxController
     epId = args['epId'];
     seasonId = args['seasonId'];
     pgcType = args['pgcType'];
-    heroTag = args['heroTag'];
+    heroTag =
+        args['heroTag']?.toString() ??
+        RouteScope.scopeTagOf() ??
+        'video_$bvid';
     cover = RxString(args['cover'] ?? '');
     isVertical = RxBool(args['isVertical'] ?? false);
 
@@ -818,7 +826,20 @@ class VideoDetailController extends GetxController
           plPlayerController.cacheVideoQa = newQa.code;
           currentVideoQa.value = newQa;
           updatePlayer();
-          SmartDialog.showToast('画质已变为：${newQa.desc}');
+          final trialMeta = response.qnTrialMeta;
+          if (trialMeta != null && trialMeta.trialAble) {
+            final msg = trialMeta.startToast.isNotEmpty
+                ? trialMeta.startToast
+                : (trialMeta.remainingTimes > 0
+                      ? '正在试看 ${newQa.desc}（剩余 ${trialMeta.remainingTimes} 次）'
+                      : '正在试看 ${newQa.desc}');
+            SmartDialog.showToast(msg);
+            if (newQa.code > 80) {
+              unawaited(VideoHttp.modifyVipTrial());
+            }
+          } else {
+            SmartDialog.showToast('画质已变为：${newQa.desc}');
+          }
           if (!plPlayerController.tempPlayerConf) {
             setting.put(
               isWiFi
@@ -874,6 +895,15 @@ class VideoDetailController extends GetxController
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
+    final curLiveMs = plPlayerController.videoPlayerController != null &&
+            !plPlayerController.isLive &&
+            plPlayerController.cid == cid.value &&
+            plPlayerController.bvidOrNull == bvid
+        ? plPlayerController.positionInMilliseconds
+        : 0;
+    if (curLiveMs > 0 && (seek == null || curLiveMs > seek.inMilliseconds)) {
+      seek = Duration(milliseconds: curLiveMs);
+    }
     await plPlayerController.setDataSource(
       isFileSource
           ? FileSource(
@@ -1252,7 +1282,8 @@ class VideoDetailController extends GetxController
         );
       } else {
         final result = await VideoHttp.getSubtitles(
-          subtitles[index - 1].subtitleUrl!,
+          rawSub.subtitleUrl!,
+          convertToSimp: rawSub.convertToSimp,
         );
         if (!isClosed && result != null) {
           subtitle = (isData: true, id: result);
@@ -1376,14 +1407,75 @@ class VideoDetailController extends GetxController
     }
   }
 
+  /// 当开启「繁体字幕自动繁转简」且无非 AI 简体字幕、但存在繁体字幕时，
+  /// 自动生成一条繁转简虚拟字幕轨道置于首位，便于默认偏好与导出直接选用。
+  static List<Subtitle> withT2SGenerated(
+    List<Subtitle> sub, {
+    bool? enableT2S,
+  }) {
+    late final bool enabled;
+    if (enableT2S != null) {
+      enabled = enableT2S;
+    } else {
+      try {
+        enabled = Pref.autoConvertSubtitleT2S;
+      } catch (_) {
+        return sub;
+      }
+    }
+    if (!enabled || sub.isEmpty || sub.any((e) => e.convertToSimp)) {
+      return sub;
+    }
+
+    const simpLans = {'zh-cn', 'zh-hans', 'zh-sg'};
+    final hasNonAiSimp = sub.any(
+      (e) => !e.isAi && simpLans.contains(e.lan.toLowerCase()),
+    );
+    if (hasNonAiSimp) return sub;
+
+    bool isTrad(Subtitle e) {
+      final lower = e.lan.toLowerCase();
+      return lower.startsWith('zh-hant') ||
+          lower == 'zh-tw' ||
+          lower == 'zh-hk' ||
+          lower == 'zh-mo';
+    }
+
+    Subtitle? source;
+    for (final item in sub) {
+      if (!item.isAi &&
+          isTrad(item) &&
+          (item.subtitleUrl?.isNotEmpty ?? false)) {
+        source = item;
+        break;
+      }
+    }
+    source ??= sub.firstWhereOrNull(
+      (e) => isTrad(e) && (e.subtitleUrl?.isNotEmpty ?? false),
+    );
+    if (source == null) return sub;
+
+    final generated = Subtitle(
+      id: source.id == null ? null : source.id! + 1000001,
+      lan: 'zh-Hans',
+      lanDoc: '简中（繁转简）${source.isAi ? '（AI）' : ''}',
+      subtitleUrl: source.subtitleUrl,
+      type: source.type,
+      isAi: source.isAi,
+      convertToSimp: true,
+    );
+    return [generated, ...sub];
+  }
+
   Future<void> _setSubtitle(List<Subtitle> sub) async {
-    subtitles.value = sub;
+    final resolved = withT2SGenerated(sub);
+    subtitles.value = resolved;
     final idx = switch (Pref.subtitlePreferenceV2) {
       .off => 0,
       .on => 1,
-      .withoutAi => sub.first.lan.startsWith('ai') ? 0 : 1,
+      .withoutAi => resolved.first.lan.startsWith('ai') ? 0 : 1,
       .auto =>
-        !sub.first.lan.startsWith('ai') ||
+        !resolved.first.lan.startsWith('ai') ||
                 (PlatformUtils.isMobile &&
                     (await FlutterVolumeController.getVolume() ?? 0.0) <= 0.0)
             ? 1

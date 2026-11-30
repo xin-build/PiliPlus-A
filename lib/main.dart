@@ -5,6 +5,7 @@ import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/widgets/back_detector.dart';
 import 'package:PiliPlus/common/widgets/custom_toast.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
@@ -16,6 +17,9 @@ import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/gpu/gpu_device_manager.dart';
 import 'package:PiliPlus/services/logger.dart';
+import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
+import 'package:PiliPlus/services/msg_notice_service.dart';
+import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -158,7 +162,10 @@ void main() async {
   ]);
   Get
     ..lazyPut(AccountService.new)
-    ..lazyPut(DownloadService.new);
+    ..lazyPut(DownloadService.new)
+    ..put(MessageNoticeService())
+    ..put(MultitaskWindowManager(), permanent: true)
+    ..put(AiAgentController(), permanent: true);
   HttpOverrides.global = _CustomHttpOverrides();
 
   if (PlatformUtils.isMobile) {
@@ -215,18 +222,6 @@ void main() async {
     await MyApp.initPlatformState();
   }
 
-  FlutterError.onError = (FlutterErrorDetails details) {
-    if (kDebugMode) {
-      FlutterError.dumpErrorToConsole(details);
-    }
-  };
-  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
-    if (kDebugMode) {
-      debugPrint('Global async error intercepted: $error\n$stack');
-    }
-    return true;
-  };
-
   if (Pref.enableLog) {
     // 异常捕获 logo记录
     final customParameters = {
@@ -247,6 +242,17 @@ void main() async {
       customParameters: customParameters,
     );
   } else {
+    FlutterError.onError = (FlutterErrorDetails details) {
+      if (kDebugMode) {
+        FlutterError.presentError(details);
+      }
+    };
+    PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+      if (kDebugMode) {
+        debugPrint('Global async error intercepted: $error\n$stack');
+      }
+      return true;
+    };
     runApp(const MyApp());
   }
 
@@ -407,6 +413,7 @@ class MyApp extends StatelessWidget {
       navigatorObservers: [
         routeObserver,
         FlutterSmartDialog.observer,
+        MultitaskWindowManager.routeObserver,
       ],
       scrollBehavior: PlatformUtils.isDesktop
           ? const CustomScrollBehavior()
@@ -440,13 +447,20 @@ class MyApp extends StatelessWidget {
         child: child!,
       );
     }
+    final withMultitask = Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        const MultitaskOverlayLayer(),
+      ],
+    );
     if (PlatformUtils.isDesktop) {
       return BackDetector(
         onBack: _onBack,
-        child: child,
+        child: withMultitask,
       );
     }
-    return child;
+    return withMultitask;
   }
 
   /// from [DynamicColorBuilderState.initPlatformState]

@@ -14,6 +14,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
+import 'package:PiliPlus/pages/pgc/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
@@ -43,6 +44,10 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 List<SettingsModel> get extraSettings => [
+  const SectionModel(
+    title: '存储、下载与窗口行为',
+    leading: Icon(Icons.storage_outlined),
+  ),
   if (PlatformUtils.isDesktop) ...[
     SwitchModel(
       title: '退出时最小化',
@@ -74,6 +79,93 @@ List<SettingsModel> get extraSettings => [
       onChanged: _onDocProviderChanged,
     ),
   ],
+  NormalModel(
+    title: '最大缓存大小',
+    getSubtitle: () => '当前最大缓存大小: 「${Pref.maxCacheSize.formatSize}」',
+    leading: const Icon(Icons.delete_outlined),
+    onTap: _showCacheDialog,
+  ),
+  const SwitchModel(
+    title: '使用外部浏览器打开链接',
+    leading: Icon(Icons.open_in_browser),
+    setKey: SettingBoxKey.openInBrowser,
+    defaultVal: false,
+  ),
+  const SectionModel(
+    title: '交互习惯、图片与反馈',
+    leading: Icon(Icons.touch_app_outlined),
+  ),
+  const SwitchModel(
+    title: '卡片显示投稿分区标签',
+    subtitle: '在视频推荐/热门卡片上显示投稿分区并支持点击跳转',
+    leading: Icon(Icons.tag_rounded),
+    setKey: SettingBoxKey.showCardPartitionBadge,
+    defaultVal: true,
+  ),
+  const SwitchModel(
+    title: '短视频播完自动下滑下一条',
+    subtitle: '关闭则单条循环播放，开启则在播完时自动切换下一条',
+    leading: Icon(Icons.swipe_vertical_outlined),
+    setKey: SettingBoxKey.storyAutoPlayNext,
+    defaultVal: false,
+  ),
+  NormalModel(
+    title: '横向滑动阈值',
+    getSubtitle: () => '当前:「${Pref.touchSlopH}」，系统默认值: $deviceTouchSlop',
+    onTap: _showTouchSlopDialog,
+    leading: const Icon(Icons.pan_tool_alt_outlined),
+  ),
+  NormalModel(
+    title: '刷新指示器高度',
+    leading: const Icon(Icons.height),
+    getSubtitle: () =>
+        '当前指示器高度: ${Pref.refreshDisplacement}, 刷新滑动距离: $refreshDragExtent',
+    onTap: _showRefreshDialog,
+  ),
+  SwitchModel(
+    title: '侧滑关闭二级页面',
+    leading: const Icon(CustomIcons.touch_app_rotate_270),
+    setKey: SettingBoxKey.slideDismissReplyPage,
+    defaultVal: Platform.isIOS,
+    onChanged: (value) => CommonSlideMixin.slideDismissReplyPage = value,
+  ),
+  SwitchModel(
+    setKey: SettingBoxKey.feedBackEnable,
+    onChanged: (value) {
+      enableFeedback = value;
+      feedBack();
+    },
+    leading: const Icon(Icons.vibration_outlined),
+    title: '震动反馈',
+    subtitle: '请确定手机设置中已开启震动反馈',
+  ),
+  SwitchModel(
+    title: '预览 Live Photo',
+    subtitle: '开启则以视频形式预览 Live Photo，否则预览静态图片',
+    leading: const Icon(Icons.image_outlined),
+    setKey: SettingBoxKey.enableLivePhoto,
+    defaultVal: true,
+    onChanged: (value) => ImageModel.enableLivePhoto = value,
+  ),
+  SwitchModel(
+    title: '静默下载图片',
+    subtitle: '不显示下载 Loading 弹窗',
+    leading: const Icon(Icons.download_for_offline_outlined),
+    setKey: SettingBoxKey.silentDownImg,
+    defaultVal: false,
+    onChanged: (value) => ImageUtils.silentDownImg = value,
+  ),
+  SwitchModel(
+    title: '长按/右键显示图片菜单',
+    leading: const Icon(Icons.menu),
+    setKey: SettingBoxKey.enableImgMenu,
+    defaultVal: false,
+    onChanged: (value) => ImageGridView.enableImgMenu = value,
+  ),
+  const SectionModel(
+    title: '功能增强、番剧与通知',
+    leading: Icon(Icons.extension_outlined),
+  ),
   SplitModel(
     normalModel: const NormalModel.split(
       title: '空降助手',
@@ -96,30 +188,45 @@ List<SettingsModel> get extraSettings => [
         .whenComplete(setState),
   ),
   const SwitchModel(
-    title: '禁用 SSL 证书验证',
-    subtitle: '谨慎开启，禁用容易受到中间人攻击',
-    leading: Icon(Icons.security),
+    title: '展示追番时间表',
+    leading: Icon(MdiIcons.chartTimelineVariantShimmer),
+    setKey: SettingBoxKey.showPgcTimeline,
+    defaultVal: true,
     needReboot: true,
-    setKey: SettingBoxKey.badCertificateCallback,
+  ),
+  SwitchModel(
+    title: '追番时间表修仙模式',
+    subtitle: '开启后深夜 00:00-06:00 的动画将在前一天深夜档展示',
+    leading: const Icon(Icons.nights_stay_outlined),
+    setKey: SettingBoxKey.pgcTimelineNightMode,
+    defaultVal: false,
+    onChanged: (_) => PgcController.refreshTimelineIfRegistered(),
   ),
   const SwitchModel(
-    title: '使用外部浏览器打开链接',
-    leading: Icon(Icons.open_in_browser),
-    setKey: SettingBoxKey.openInBrowser,
+    title: '启用后台消息通知提醒',
+    subtitle: '定时检查回复/@/赞/私信未读增量并弹窗提醒',
+    leading: Icon(Icons.notifications_active_outlined),
+    setKey: SettingBoxKey.enableNoticePolling,
+    defaultVal: true,
+  ),
+  const SwitchModel(
+    title: '消息页禁用"收到的赞"功能',
+    subtitle: '禁止打开入口，降低网络社交依赖',
+    leading: Icon(Icons.beach_access_outlined),
+    setKey: SettingBoxKey.disableLikeMsg,
     defaultVal: false,
   ),
-  NormalModel(
-    title: '横向滑动阈值',
-    getSubtitle: () => '当前:「${Pref.touchSlopH}」，系统默认值: $deviceTouchSlop',
-    onTap: _showTouchSlopDialog,
-    leading: const Icon(Icons.pan_tool_alt_outlined),
+  const SwitchModel(
+    title: '快速收藏',
+    subtitle: '点击设置默认收藏夹\n点按收藏至默认，长按选择文件夹',
+    leading: Icon(Icons.bookmark_add_outlined),
+    setKey: SettingBoxKey.enableQuickFav,
+    onTap: _showFavDialog,
+    defaultVal: false,
   ),
-  NormalModel(
-    title: '刷新指示器高度',
-    leading: const Icon(Icons.height),
-    getSubtitle: () =>
-        '当前指示器高度: ${Pref.refreshDisplacement}, 刷新滑动距离: $refreshDragExtent',
-    onTap: _showRefreshDialog,
+  const SectionModel(
+    title: '搜索与热门推荐',
+    leading: Icon(Icons.search_outlined),
   ),
   const SwitchModel(
     title: '显示热门推荐',
@@ -140,53 +247,6 @@ List<SettingsModel> get extraSettings => [
     leading: Icon(Icons.history),
     setKey: SettingBoxKey.recordSearchHistory,
     defaultVal: true,
-  ),
-  SwitchModel(
-    title: '预览 Live Photo',
-    subtitle: '开启则以视频形式预览 Live Photo，否则预览静态图片',
-    leading: const Icon(Icons.image_outlined),
-    setKey: SettingBoxKey.enableLivePhoto,
-    defaultVal: true,
-    onChanged: (value) => ImageModel.enableLivePhoto = value,
-  ),
-  SwitchModel(
-    title: '侧滑关闭二级页面',
-    leading: const Icon(CustomIcons.touch_app_rotate_270),
-    setKey: SettingBoxKey.slideDismissReplyPage,
-    defaultVal: Platform.isIOS,
-    onChanged: (value) => CommonSlideMixin.slideDismissReplyPage = value,
-  ),
-  const SwitchModel(
-    title: '展示追番时间表',
-    leading: Icon(MdiIcons.chartTimelineVariantShimmer),
-    setKey: SettingBoxKey.showPgcTimeline,
-    defaultVal: true,
-    needReboot: true,
-  ),
-  SwitchModel(
-    title: '静默下载图片',
-    subtitle: '不显示下载 Loading 弹窗',
-    leading: const Icon(Icons.download_for_offline_outlined),
-    setKey: SettingBoxKey.silentDownImg,
-    defaultVal: false,
-    onChanged: (value) => ImageUtils.silentDownImg = value,
-  ),
-  SwitchModel(
-    title: '长按/右键显示图片菜单',
-    leading: const Icon(Icons.menu),
-    setKey: SettingBoxKey.enableImgMenu,
-    defaultVal: false,
-    onChanged: (value) => ImageGridView.enableImgMenu = value,
-  ),
-  SwitchModel(
-    setKey: SettingBoxKey.feedBackEnable,
-    onChanged: (value) {
-      enableFeedback = value;
-      feedBack();
-    },
-    leading: const Icon(Icons.vibration_outlined),
-    title: '震动反馈',
-    subtitle: '请确定手机设置中已开启震动反馈',
   ),
   const SwitchModel(
     title: '大家都在搜',
@@ -219,27 +279,9 @@ List<SettingsModel> get extraSettings => [
       } catch (_) {}
     },
   ),
-  const SwitchModel(
-    title: '快速收藏',
-    subtitle: '点击设置默认收藏夹\n点按收藏至默认，长按选择文件夹',
-    leading: Icon(Icons.bookmark_add_outlined),
-    setKey: SettingBoxKey.enableQuickFav,
-    onTap: _showFavDialog,
-    defaultVal: false,
-  ),
-  const SwitchModel(
-    title: '启用AI总结',
-    subtitle: '视频详情页开启AI总结',
-    leading: Icon(Icons.engineering_outlined),
-    setKey: SettingBoxKey.enableAi,
-    defaultVal: false,
-  ),
-  const SwitchModel(
-    title: '消息页禁用"收到的赞"功能',
-    subtitle: '禁止打开入口，降低网络社交依赖',
-    leading: Icon(Icons.beach_access_outlined),
-    setKey: SettingBoxKey.disableLikeMsg,
-    defaultVal: false,
+  const SectionModel(
+    title: '网络传输、安全与代理',
+    leading: Icon(Icons.hub_outlined),
   ),
   const SwitchModel(
     title: '启用HTTP/2',
@@ -247,6 +289,13 @@ List<SettingsModel> get extraSettings => [
     setKey: SettingBoxKey.enableHttp2,
     defaultVal: false,
     needReboot: true,
+  ),
+  const SwitchModel(
+    title: '禁用 SSL 证书验证',
+    subtitle: '谨慎开启，禁用容易受到中间人攻击',
+    leading: Icon(Icons.security),
+    needReboot: true,
+    setKey: SettingBoxKey.badCertificateCallback,
   ),
   const NormalModel(
     title: '连接重试次数',
@@ -281,16 +330,14 @@ List<SettingsModel> get extraSettings => [
     },
     onTap: _showHkProxyDialog,
   ),
-  NormalModel(
-    title: '最大缓存大小',
-    getSubtitle: () => '当前最大缓存大小: 「${Pref.maxCacheSize.formatSize}」',
-    leading: const Icon(Icons.delete_outlined),
-    onTap: _showCacheDialog,
+  const SectionModel(
+    title: '应用更新',
+    leading: Icon(Icons.system_update_alt),
   ),
   SwitchModel(
-    title: '检查更新',
-    subtitle: '每次启动时检查是否需要更新',
-    leading: const Icon(Icons.system_update_alt),
+    title: '启动时自动检查更新',
+    subtitle: '每次启动时后台检测是否有新版本发布',
+    leading: const Icon(Icons.autorenew_rounded),
     setKey: SettingBoxKey.autoUpdate,
     defaultVal: true,
     onChanged: (val) {
@@ -298,6 +345,12 @@ List<SettingsModel> get extraSettings => [
         Update.checkUpdate(false);
       }
     },
+  ),
+  NormalModel(
+    title: '立即检查更新',
+    subtitle: '实时请求 GitHub Release 检查最新安装包',
+    leading: const Icon(Icons.system_update_alt),
+    onTap: (_, _) => Update.checkUpdate(false),
   ),
 ];
 
@@ -555,15 +608,15 @@ void _showTouchSlopDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = double.parse(initialValue);
-              Get.back();
-              touchSlopH = val;
-              await GStorage.setting.put(SettingBoxKey.touchSlopH, val);
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final val = double.tryParse(initialValue.trim());
+            if (val == null || !val.isFinite || val <= 0) {
+              SmartDialog.showToast('请输入大于0的数字');
+              return;
             }
+            Get.back();
+            touchSlopH = val;
+            await GStorage.setting.put(SettingBoxKey.touchSlopH, val);
+            setState();
           },
           child: const Text('确定'),
         ),
@@ -606,28 +659,32 @@ void _visitor(Element context) {
 }
 
 Future<void> _showFavDialog(BuildContext context) async {
-  if (Accounts.main.isLogin) {
-    final res = await FavHttp.allFavFolders(Accounts.main.mid);
-    if (res case Success(:final response)) {
-      final list = response.list;
-      if (list == null || list.isEmpty) {
-        return;
-      }
-      final quickFavId = Pref.quickFavId;
-      if (!context.mounted) return;
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          clipBehavior: Clip.hardEdge,
-          title: const Text('选择默认收藏夹'),
-          contentPadding: const EdgeInsets.only(top: 5, bottom: 18),
-          content: SingleChildScrollView(
-            child: RadioGroup(
-              onChanged: (value) {
-                Get.back();
-                GStorage.setting.put(SettingBoxKey.quickFavId, value);
-                SmartDialog.showToast('设置成功');
-              },
+  if (!Accounts.main.isLogin) {
+    SmartDialog.showToast('请先登录');
+    return;
+  }
+  final res = await FavHttp.allFavFolders(Accounts.main.mid);
+  if (res case Success(:final response)) {
+    final list = response.list;
+    if (list == null || list.isEmpty) {
+      SmartDialog.showToast('暂无收藏夹');
+      return;
+    }
+    final quickFavId = Pref.quickFavId;
+    if (!context.mounted) return;
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        clipBehavior: Clip.hardEdge,
+        title: const Text('选择默认收藏夹'),
+        contentPadding: const EdgeInsets.only(top: 5, bottom: 18),
+        content: SingleChildScrollView(
+          child: RadioGroup(
+            onChanged: (value) {
+              Get.back();
+              GStorage.setting.put(SettingBoxKey.quickFavId, value);
+              SmartDialog.showToast('设置成功');
+            },
               groupValue: quickFavId,
               child: Column(
                 children: list
@@ -645,9 +702,8 @@ Future<void> _showFavDialog(BuildContext context) async {
           ),
         ),
       );
-    } else {
-      res.toast();
-    }
+  } else {
+    res.toast();
   }
 }
 
@@ -743,15 +799,18 @@ void _showProxyDialog(BuildContext context) {
         ),
         TextButton(
           onPressed: () {
+            final host = systemProxyHost.trim();
+            final port = systemProxyPort.trim();
+            if (port.isNotEmpty) {
+              final p = int.tryParse(port);
+              if (p == null || p < 1 || p > 65535) {
+                SmartDialog.showToast('请输入合法端口号 (1~65535)');
+                return;
+              }
+            }
             Get.back();
-            GStorage.setting.put(
-              SettingBoxKey.systemProxyHost,
-              systemProxyHost,
-            );
-            GStorage.setting.put(
-              SettingBoxKey.systemProxyPort,
-              systemProxyPort,
-            );
+            GStorage.setting.put(SettingBoxKey.systemProxyHost, host);
+            GStorage.setting.put(SettingBoxKey.systemProxyPort, port);
           },
           child: const Text('确认'),
         ),
@@ -784,17 +843,17 @@ void _showCacheDialog(BuildContext context, VoidCallback setState) {
         ),
         TextButton(
           onPressed: () async {
-            try {
-              final val = num.parse(valueStr);
-              Get.back();
-              await GStorage.setting.put(
-                SettingBoxKey.maxCacheSize,
-                val * 1024 * 1024,
-              );
-              setState();
-            } catch (e) {
-              SmartDialog.showToast(e.toString());
+            final val = num.tryParse(valueStr.trim());
+            if (val == null || !val.isFinite || val < 1) {
+              SmartDialog.showToast('请输入大于等于 1 的数字');
+              return;
             }
+            Get.back();
+            await GStorage.setting.put(
+              SettingBoxKey.maxCacheSize,
+              val * 1024 * 1024,
+            );
+            setState();
           },
           child: const Text('确定'),
         ),

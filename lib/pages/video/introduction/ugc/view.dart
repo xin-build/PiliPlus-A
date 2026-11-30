@@ -2,7 +2,6 @@ import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/animated_height.dart';
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/expandable.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
@@ -28,6 +27,7 @@ import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/action_item.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/page.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/season.dart';
+import 'package:PiliPlus/pages/video/widgets/video_detailed_stats_sheet.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/bili_colors.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -40,6 +40,7 @@ import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/partition_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
@@ -126,11 +127,25 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                   const SizedBox(height: 8),
                   _buildTitle(isLoading, isHorizontal, videoDetail),
                   const SizedBox(height: 8),
-                  Stack(
-                    clipBehavior: .none,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      _buildInfo(videoDetail.stat, videoDetail.pubdate),
-                      if (introController.enableAi) _aiBtn,
+                      Expanded(
+                        child: Obx(() {
+                          final isExpanded = introController.expand.value;
+                          final alwaysExpanded =
+                              isHorizontal && PlatformUtils.isDesktop;
+                          return _buildInfo(
+                            videoDetail.stat,
+                            videoDetail.pubdate,
+                            showPartitionChip: !alwaysExpanded && !isExpanded,
+                          );
+                        }),
+                      ),
+                      if (introController.enableAi) ...[
+                        const SizedBox(width: 8),
+                        _aiBtn,
+                      ],
                     ],
                   ),
                   if (introController.showArgueMsg)
@@ -269,10 +284,16 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
 
   List<Widget> _infos(VideoDetailData videoDetail) => [
     const SizedBox(height: 8, width: .infinity),
-    Row(
-      spacing: 12,
-      mainAxisSize: .min,
+    Wrap(
+      spacing: 10,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (videoDetail.resolvedTname?.isNotEmpty == true)
+          VideoPartitionChip(
+            tname: videoDetail.resolvedTname!,
+            tid: videoDetail.resolvedTid,
+          ),
         GestureDetector(
           onTap: () => Utils.copyText(introController.bvid),
           child: Text(
@@ -484,7 +505,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               selectIcon: const Icon(FontAwesomeIcons.solidThumbsUp),
               selectStatus: introController.hasLike.value,
               semanticsLabel: '点赞',
-              text: !isLoading ? NumUtils.numFormat(stat!.like) : null,
+              text: stat != null ? NumUtils.numFormat(stat.like) : null,
               onStartTriple: introController.onStartTriple,
               onCancelTriple: introController.onCancelTriple,
             ),
@@ -509,7 +530,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               onTap: introController.actionCoinVideo,
               selectStatus: introController.hasCoin,
               semanticsLabel: '投币',
-              text: !isLoading ? NumUtils.numFormat(stat!.coin) : null,
+              text: stat != null ? NumUtils.numFormat(stat.coin) : null,
             ),
           ),
           Obx(
@@ -524,14 +545,8 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               ),
               selectStatus: introController.hasFav.value,
               semanticsLabel: '收藏',
-              text: !isLoading ? NumUtils.numFormat(stat!.favorite) : null,
+              text: stat != null ? NumUtils.numFormat(stat.favorite) : null,
             ),
-          ),
-          ActionItem(
-            icon: const Icon(CustomIcons.download),
-            onTap: () => videoDetailCtr.onDownload(context),
-            text: '缓存',
-            semanticsLabel: '缓存',
           ),
           Obx(
             () => ActionItem(
@@ -549,7 +564,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
             onTap: () => introController.actionShareVideo(context),
             selectStatus: false,
             semanticsLabel: '分享',
-            text: !isLoading ? NumUtils.numFormat(stat!.share!) : null,
+            text: stat?.share != null ? NumUtils.numFormat(stat?.share) : null,
           ),
           if (!videoDetailCtr.isFileSource)
             ActionItem(
@@ -558,6 +573,17 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               selectStatus: false,
               semanticsLabel: '缓存',
               text: '缓存',
+            ),
+          if (!isLoading)
+            ActionItem(
+              icon: const Icon(Icons.analytics_outlined),
+              onTap: () => VideoDetailedStatsSheet.show(
+                context,
+                videoDetail: introController.videoDetail.value,
+              ),
+              selectStatus: false,
+              semanticsLabel: '详细数据',
+              text: '数据',
             ),
         ],
       ),
@@ -879,7 +905,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
             crossAxisAlignment: .start,
             children: [
               Text(
-                item.name!,
+                item.name ?? '',
                 maxLines: 1,
                 overflow: .ellipsis,
                 style: TextStyle(
@@ -890,7 +916,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                 ),
               ),
               Text(
-                item.title!,
+                item.title ?? '',
                 style: TextStyle(fontSize: 12, color: colorScheme.outline),
               ),
             ],
@@ -952,10 +978,23 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     ),
   );
 
-  Widget _buildInfo(VideoStat? stat, int? pubdate) {
-    return Row(
+  Widget _buildInfo(
+    VideoStat? stat,
+    int? pubdate, {
+    bool showPartitionChip = false,
+  }) {
+    final videoDetail = introController.videoDetail.value;
+    return Wrap(
       spacing: 10,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (showPartitionChip && videoDetail.resolvedTname?.isNotEmpty == true)
+          VideoPartitionChip(
+            tname: videoDetail.resolvedTname!,
+            tid: videoDetail.resolvedTid,
+            compact: true,
+          ),
         StatWidget(
           type: .play,
           value: stat?.view,
@@ -991,26 +1030,27 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     );
   }
 
-  Widget get _aiBtn => Positioned(
-    right: 8,
-    child: Center(
-      child: GestureDetector(
-        behavior: .opaque,
-        onTap: () async {
-          if (introController.aiConclusionResult == null) {
-            await introController.aiConclusion();
+  Widget get _aiBtn => Tooltip(
+    message: 'AI 视频总结',
+    child: InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () async {
+        if (introController.aiConclusionResult == null) {
+          await introController.aiConclusion();
+        }
+        if (introController.aiConclusionResult case AiConclusionResult(
+          :final summary,
+          :final outline,
+        )) {
+          if (summary?.isNotEmpty == true || outline?.isNotEmpty == true) {
+            widget.showAiBottomSheet();
+          } else {
+            SmartDialog.showToast("当前视频不支持AI视频总结");
           }
-          if (introController.aiConclusionResult case AiConclusionResult(
-            :final summary,
-            :final outline,
-          )) {
-            if (summary?.isNotEmpty == true || outline?.isNotEmpty == true) {
-              widget.showAiBottomSheet();
-            } else {
-              SmartDialog.showToast("当前视频不支持AI视频总结");
-            }
-          }
-        },
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.all(4),
         child: Image.asset(
           semanticLabel: 'AI总结',
           Assets.ai,

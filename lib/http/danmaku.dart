@@ -173,7 +173,7 @@ abstract final class DanmakuHttp {
       'csrf': Accounts.main.csrf,
     };
     final res = await Request().post(
-      Api.danmakuRecall,
+      Api.danmakuEditState,
       data: data,
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );

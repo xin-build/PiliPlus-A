@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/flutter/chat_list_view.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show platformAlwaysClampingPhysics;
@@ -46,10 +47,18 @@ class WhisperDetailPage extends CommonRichTextPubPage {
 
 class _WhisperDetailPageState
     extends CommonRichTextPubPageState<WhisperDetailPage> {
-  final _whisperDetailController = Get.put(
-    WhisperDetailController(),
-    tag: Utils.makeHeroTag(Get.parameters['talkerId']),
-  );
+  late final WhisperDetailController _whisperDetailController;
+
+  @override
+  void initState() {
+    super.initState();
+    final talkerId = RouteScope.parametersOf(context)['talkerId'];
+    _whisperDetailController = RouteScope.putScoped(
+      context,
+      WhisperDetailController.new,
+      baseTag: Utils.makeHeroTag(talkerId),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -211,21 +220,22 @@ class _WhisperDetailPageState
         else
           PopupMenuItem(
             height: 42,
-            onTap: () => autoWrapReportDialog(
-              context,
-              ReportOptions.imMsgReport,
-              (reasonType, reasonDesc, banUid) =>
-                  _whisperDetailController.onReport(
-                    item,
-                    reasonType,
-                    reasonType == 0
-                        ? reasonDesc!
-                        : ReportOptions.imMsgReport['']![reasonType]!,
-                  ),
-            ),
+            onTap: () => onReport(item),
             child: const Text('举报', style: TextStyle(fontSize: 14)),
           ),
       ],
+    );
+  }
+
+  void onReport(Msg item) {
+    autoWrapReportDialog(
+      context,
+      ReportOptions.imMsgReport,
+      (reasonType, reasonDesc, banUid) => _whisperDetailController.onReport(
+        item,
+        reasonType,
+        reasonDesc ?? ReportOptions.imMsgReport['']![reasonType]!,
+      ),
     );
   }
 
@@ -253,18 +263,7 @@ class _WhisperDetailPageState
             : ListTile(
                 onTap: () {
                   Get.back();
-                  autoWrapReportDialog(
-                    context,
-                    ReportOptions.imMsgReport,
-                    (reasonType, reasonDesc, banUid) =>
-                        _whisperDetailController.onReport(
-                          item,
-                          reasonType,
-                          reasonType == 0
-                              ? reasonDesc!
-                              : ReportOptions.imMsgReport['']![reasonType]!,
-                        ),
-                  );
+                  onReport(item);
                 },
                 dense: true,
                 title: const Text('举报', style: TextStyle(fontSize: 14)),

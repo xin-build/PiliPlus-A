@@ -405,6 +405,96 @@ class _MediaPageState extends CommonPageState<MinePage>
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.center,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.storefront_outlined, size: 16),
+                  label: const Text('工坊集市'),
+                  onPressed: () => Get.toNamed('/workshop'),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.shopping_bag_outlined, size: 16),
+                  label: const Text('会员购·小店'),
+                  onPressed: () => Get.toNamed('/mall'),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.groups_outlined, size: 16),
+                  label: const Text('一起看'),
+                  onPressed: () => Get.toNamed('/mall?tab=4'),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.auto_awesome_outlined, size: 16),
+                  label: const Text('AI Agent'),
+                  onPressed: () => Get.toNamed('/aiAgent'),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.bar_chart_rounded, size: 16),
+                  label: const Text('创作中心'),
+                  onPressed: () {
+                    if (controller.isLogin) {
+                      Get.toNamed('/creator');
+                    } else {
+                      controller.onLogin();
+                    }
+                  },
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.video_call_outlined, size: 16),
+                  label: const Text('发布视频'),
+                  onPressed: () {
+                    if (controller.isLogin) {
+                      Get.toNamed('/publishVideo');
+                    } else {
+                      controller.onLogin();
+                    }
+                  },
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.smart_display_outlined, size: 16),
+                  label: const Text('短视频模式'),
+                  onPressed: () => Get.toNamed('/story'),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.podcasts_outlined, size: 16),
+                  label: const Text('听视频广场'),
+                  onPressed: () => Get.toNamed('/podcast'),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.folder_open_rounded, size: 16),
+                  label: const Text('文件管家'),
+                  onPressed: () => Get.toNamed('/fileManager'),
+                  visualDensity: VisualDensity.compact,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.checkroom_outlined, size: 16),
+                  label: const Text('空间装扮'),
+                  onPressed: () {
+                    final mid = userInfo.mid;
+                    if (controller.isLogin && mid != null) {
+                      Get.toNamed('/spaceGarb?mid=$mid');
+                    } else {
+                      controller.onLogin();
+                    }
+                  },
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+          ),
         ],
       );
     });

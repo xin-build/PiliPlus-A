@@ -11,7 +11,9 @@ import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/partition_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 
 // 视频卡片 - 水平布局
@@ -197,16 +199,28 @@ class VideoCardH extends StatelessWidget {
           if (videoItem.isLive != true) ...[
             const SizedBox(height: 3),
             Row(
-              spacing: 8,
               children: [
                 StatWidget(
                   type: .play,
                   value: videoItem.stat.view,
                 ),
+                const SizedBox(width: 8),
                 StatWidget(
                   type: .danmaku,
                   value: videoItem.stat.danmu,
                 ),
+                if (Pref.showCardPartitionBadge &&
+                    (videoItem.resolvedTname?.isNotEmpty ?? false)) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: VideoPartitionChip(
+                      tname: videoItem.resolvedTname!,
+                      tid: videoItem.resolvedTid,
+                      compact: true,
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 24),
               ],
             ),
           ],

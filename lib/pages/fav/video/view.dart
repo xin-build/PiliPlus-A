@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
 import 'package:PiliPlus/pages/fav/video/controller.dart';
@@ -18,7 +19,13 @@ class FavVideoPage extends StatefulWidget {
 
 class _FavVideoPageState extends State<FavVideoPage>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  final FavController _favController = Get.find<FavController>();
+  late final FavController _favController;
+
+  @override
+  void initState() {
+    super.initState();
+    _favController = RouteScope.putOrFindScoped(context, FavController.new);
+  }
 
   @override
   bool get wantKeepAlive => true;

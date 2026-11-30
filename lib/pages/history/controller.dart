@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/models_new/history/data.dart';
@@ -19,7 +20,10 @@ class HistoryController
     with GetSingleTickerProviderStateMixin {
   HistoryController(this.type);
 
-  late final baseCtr = Get.put(HistoryBaseController());
+  late final baseCtr = Get.put(
+    HistoryBaseController(),
+    tag: RouteScope.scopeTagOf(),
+  );
 
   Account get account => baseCtr.account;
 

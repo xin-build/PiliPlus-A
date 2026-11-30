@@ -3,6 +3,7 @@ import 'package:PiliPlus/models/model_video.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/parse_string.dart';
+import 'package:PiliPlus/utils/partition_catalog.dart';
 
 class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
   int? get id => aid;
@@ -15,6 +16,22 @@ class RcmdVideoItemAppModel extends BaseRcmdVideoItemModel {
     aid = json['player_args']?['aid'] ?? parseIntOrNull(json['param']);
     bvid = json['bvid'] ?? IdUtils.av2bv(aid!);
     cid = json['player_args']?['cid'];
+    tid = (json['args']?['tid'] as num?)?.toInt() ??
+        (json['tid'] as num?)?.toInt();
+    tidV2 = (json['args']?['tid_v2'] as num?)?.toInt() ??
+        (json['tid_v2'] as num?)?.toInt();
+    tnameV2 = json['args']?['tname_v2']?.toString() ??
+        json['tname_v2']?.toString();
+    final rawTname = json['args']?['tname']?.toString() ??
+        json['args']?['rname']?.toString() ??
+        json['tname']?.toString();
+    tname = PartitionCatalog.resolveDisplayName(
+          tid: tid,
+          tidV2: tidV2,
+          tname: rawTname,
+          tnameV2: tnameV2,
+        ) ??
+        rawTname;
     cover = json['cover'];
     stat = RcmdStat.fromJson(json);
     // 改用player_args中的duration作为原始数据（秒数）

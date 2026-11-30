@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/models/common/fav_order_type.dart';
 import 'package:PiliPlus/models_new/fav/fav_detail/data.dart';
 import 'package:PiliPlus/models_new/fav/fav_detail/media.dart';
@@ -23,10 +24,17 @@ class _FavSearchPageState
         CommonSearchPageState<FavSearchPage, FavDetailData, FavDetailItemModel>
     with GridMixin {
   @override
-  final FavSearchController controller = Get.put(
-    FavSearchController(),
-    tag: Utils.generateRandomString(8),
-  );
+  late final FavSearchController controller;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = RouteScope.putScoped(
+      context,
+      FavSearchController.new,
+      baseTag: Utils.generateRandomString(8),
+    );
+  }
 
   @override
   List<Widget>? get multiSelectActions {

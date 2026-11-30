@@ -675,6 +675,26 @@ abstract final class Api {
   /// 排行榜
   static const String getRankApi = "/x/web-interface/ranking/v2";
 
+  /// 分区实时最新稿件 (/x/web-interface/newlist，已停更仅作兼容)
+  static const String dynamicRegion = "/x/web-interface/newlist";
+
+  /// App 分区子分区多页实时视频流 (https://app.bilibili.com/x/v2/region/show/child/list)
+  static const String appRegionChildList =
+      "${HttpString.appBaseUrl}/x/v2/region/show/child/list";
+
+  /// 话题/标签关联高赞与分页视频 (/x/web-interface/tag/top & /x/tag/detail)
+  static const String tagTop = "/x/web-interface/tag/top";
+  static const String tagDetail = "/x/tag/detail";
+
+  /// 试看高清画质次数上报 (/x/vip/hd/trial_modify)
+  static const String vipTrialModify = "/x/vip/hd/trial_modify";
+
+  /// 分区热门榜单 (/x/web-interface/ranking/region)
+  static const String rankingRegion = "/x/web-interface/ranking/region";
+
+  /// App 实时全量分区树 (/x/v2/region/index, host: app.bilibili.com)
+  static const String webRegionList = "/x/v2/region/index";
+
   static const String pgcRank = "/pgc/web/rank/list";
 
   static const String pgcSeasonRank = "/pgc/season/rank/web/list";
@@ -1047,4 +1067,33 @@ abstract final class Api {
 
   static const String liveEditPlugs =
       '${HttpString.liveBaseUrl}/xlive/web-ucenter/v1/labs/EditPlugs';
+
+  // app-exclusive: workshop (工坊集市 / 工坊收藏)
+  static const String workshopFavList =
+      '${HttpString.mallBaseUrl}/mall-up-search/items/fav/itemsList/na';
+
+  static const String workshopFavSet =
+      '${HttpString.mallBaseUrl}/mall-up-search/items/fav/set';
+
+  static const String workshopSelectTab =
+      '${HttpString.mallBaseUrl}/community-hub/tab3_home/select_tab';
+
+  static const String workshopHomeIndex =
+      '${HttpString.mallBaseUrl}/community-hub/tab3_home/index';
+
+  // app-exclusive: space garb (空间装扮)
+  static const String spaceGarbList =
+      '${HttpString.appBaseUrl}/x/v2/space/garb/list';
+
+  static const String spaceGarbDetail =
+      '${HttpString.appBaseUrl}/x/v2/space/garb/detail';
+
+  static const String spaceGarbDress =
+      '${HttpString.appBaseUrl}/x/v2/space/garb/dress';
+
+  static const String spaceGarbTakeOff =
+      '${HttpString.appBaseUrl}/x/v2/space/garb/take_off';
+
+  static const String garbSkinShow =
+      '${HttpString.appBaseUrl}/x/resource/show/skin';
 }

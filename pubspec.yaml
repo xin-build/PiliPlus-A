@@ -17,7 +17,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # update when release
-version: 2.2.1+1
+version: 2.4.0+37
 
 environment:
   sdk: ">=3.13.0"
@@ -266,6 +266,12 @@ flutter:
     - path: assets/images/live/
     - path: assets/images/paycoins/
     - path: assets/shaders/
+    - path: assets/danmaku_merge/
+    - path: assets/agent_skills/bilibili-deep-video-analyst/
+    - path: assets/agent_skills/bilibili-creator-growth/
+    - path: assets/agent_skills/bilibili-comment-community-ops/
+    - path: assets/agent_skills/bilibili-burst-triage/
+    - path: assets/agent_skills/bilibili-autonomous-persona/
 
   fonts:
     - family: digital_id_num

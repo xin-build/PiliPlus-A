@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/live.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -37,6 +38,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
+import 'package:PiliPlus/utils/danmaku_merge/pakku_clusterer.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -92,9 +94,11 @@ class LiveRoomController extends GetxController
   final String heroTag;
 
   @override
-  int roomId = Get.arguments;
+  late int roomId = (RouteScope.argumentsOf() as int?) ??
+      int.tryParse(RouteScope.parametersOf()['roomid'] ?? '') ??
+      0;
   @override
-  final plPlayerController = PlPlayerController.getInstance(isLive: true);
+  final plPlayerController = PlPlayerController.getOrCreateForScope(isLive: true);
 
   void startService({bool startDM = true}) {
     _startLiveTimeTimer();
@@ -361,6 +365,8 @@ class LiveRoomController extends GetxController
     autoWrapReportDialog(
       Get.context!,
       ReportOptions.liveDanmakuReport,
+      withContent: ReportOptions.liveDanmakuReportCheck,
+      contentRequired: ReportOptions.liveDanmakuReportCheck,
       (reasonType, reasonDesc, banUid) {
         return LiveHttp.superChatReport(
           id: item.id,

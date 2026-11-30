@@ -8,9 +8,9 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 
 List<SettingsModel> get gpuSettingSearchEntries => [
   if (PlatformUtils.isDesktop) ...[
@@ -114,6 +114,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     final isWindows = Platform.isWindows;
 
     return SimpleScaffold(
+      backgroundColor: colorScheme.surface,
       appBar: AppBar(
         title: const Text('渲染 GPU 与硬件性能配置'),
         actions: [

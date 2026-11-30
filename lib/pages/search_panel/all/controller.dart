@@ -11,8 +11,7 @@ class SearchAllController extends SearchVideoController with SearchVideoMixin {
   });
 
   List<SearchUser>? searchUser;
-  List<SearchPgcItemModel>? searchMediaBgm;
-  List<SearchPgcItemModel>? searchMediaFt;
+  List<SearchPgcItemModel>? searchMedia;
   List<SearchActivity>? searchActivity;
   SearchEsports? searchEsports;
 
@@ -22,8 +21,7 @@ class SearchAllController extends SearchVideoController with SearchVideoMixin {
     if (isRefresh) {
       searchType_ = .video;
       searchUser = res.searchUser;
-      searchMediaBgm = res.searchMediaBgm;
-      searchMediaFt = res.searchMediaFt;
+      searchMedia = res.searchMedia;
       searchActivity = res.searchActivity;
       searchEsports = res.searchEsports;
     }
@@ -49,8 +47,7 @@ class SearchAllController extends SearchVideoController with SearchVideoMixin {
   Future<void> onRefresh() {
     _computeActualSearchType();
     searchUser = null;
-    searchMediaBgm = null;
-    searchMediaFt = null;
+    searchMedia = null;
     searchActivity = null;
     searchEsports = null;
     return super.onRefresh();

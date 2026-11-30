@@ -6,6 +6,7 @@ import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/grpc/bilibili/app/im/v1.pbenum.dart'
@@ -29,7 +30,13 @@ class LikeMePage extends StatefulWidget {
 }
 
 class _LikeMePageState extends State<LikeMePage> {
-  final LikeMeController _likeMeController = Get.put(LikeMeController());
+  late final LikeMeController _likeMeController;
+
+  @override
+  void initState() {
+    super.initState();
+    _likeMeController = RouteScope.putScoped(context, LikeMeController.new);
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -90,6 +90,7 @@ abstract final class GrpcHeaders {
     const phoneMobiApp = 'android';
     final accessKey = account.accessKey;
     return {
+      'grpc-encoding': 'gzip',
       'gzip-accept-encoding': 'gzip,identity',
       'user-agent':
           'bili-universal/$phoneBuild os/android model/22081212C mobi_app/android build/$phoneBuild osVer/14',

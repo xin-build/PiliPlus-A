@@ -8,7 +8,11 @@ import 'package:material_ui/material_ui.dart';
 
 class RankController extends GetxController
     with GetSingleTickerProviderStateMixin, ScrollOrRefreshMixin {
-  RxInt tabIndex = 0.obs;
+  RankController({this.initialType});
+
+  final RankType? initialType;
+
+  late final RxInt tabIndex = (initialType?.index ?? 0).obs;
   late TabController tabController;
 
   ZoneController get controller {
@@ -22,7 +26,11 @@ class RankController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    tabController = TabController(length: RankType.values.length, vsync: this);
+    tabController = TabController(
+      length: RankType.values.length,
+      initialIndex: initialType?.index ?? 0,
+      vsync: this,
+    );
   }
 
   @override

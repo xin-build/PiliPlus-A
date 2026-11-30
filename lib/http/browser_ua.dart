@@ -8,4 +8,7 @@ abstract final class BrowserUa {
 
   static const mob =
       'Mozilla/5.0 (Linux; Android 10; SM-G975F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.101 Mobile Safari/537.36';
+
+  static const biliApp =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 BiliApp/8430300 mobi_app/android mallVersion/8430300';
 }

@@ -16,11 +16,13 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 
 class _TestAudioNorm with AudioNormalizationMixin {}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tempDir;
 
   setUpAll(() async {
@@ -339,6 +341,123 @@ void main() {
         await tester.tap(find.byType(TextField));
         await tester.pump();
         expect(ctr.longPressStatus.value, isFalse);
+      },
+    );
+  });
+
+  group('PlPlayerController long-press speed restore & lock regression', () {
+    test(
+      'first-ever long-press speedup does not lock coordinator targetSpeed at fast speed while UI shows 1.0X',
+      () async {
+        final ctr = PlPlayerController.getInstance()
+          ..playerStatus = PlayerStatus.playing;
+
+        expect(ctr.playbackSpeed, 1.0);
+        expect(ctr.speedCoordinator.targetSpeed, 1.0);
+        expect(ctr.speedCoordinator.lastRegularSpeed, 1.0);
+
+        await ctr.setLongPressStatus(true);
+        expect(ctr.longPressStatus.value, isTrue);
+        expect(ctr.playbackSpeed, 3.0);
+        expect(ctr.speedCoordinator.isLongPressActive, isTrue);
+        expect(ctr.speedCoordinator.targetSpeed, 3.0);
+        expect(ctr.speedCoordinator.lastRegularSpeed, 1.0);
+
+        await ctr.setLongPressStatus(false);
+        expect(ctr.longPressStatus.value, isFalse);
+        expect(ctr.playbackSpeed, 1.0);
+        expect(ctr.speedCoordinator.isLongPressActive, isFalse);
+        expect(ctr.speedCoordinator.targetSpeed, 1.0);
+        expect(ctr.speedCoordinator.lastRegularSpeed, 1.0);
+      },
+    );
+
+    test(
+      'auto long-press speed preserves custom default speed and onLockControl clears active long press',
+      () async {
+        await GStorage.setting.put(SettingBoxKey.enableAutoLongPressSpeed, true);
+        await GStorage.video.put(VideoBoxKey.playSpeedDefault, 1.5);
+        final ctr = PlPlayerController.getInstance()
+          ..playerStatus = PlayerStatus.playing;
+
+        expect(ctr.playbackSpeed, 1.5);
+        expect(ctr.lastPlaybackSpeed, 1.5);
+        expect(ctr.speedCoordinator.targetSpeed, 1.5);
+
+        await ctr.setLongPressStatus(true);
+        expect(ctr.playbackSpeed, 3.0);
+        expect(ctr.speedCoordinator.targetSpeed, 3.0);
+        expect(ctr.speedCoordinator.lastRegularSpeed, 1.5);
+
+        ctr.onLockControl(true);
+        await Future<void>.delayed(Duration.zero);
+        expect(ctr.controlsLock.value, isTrue);
+        expect(ctr.longPressStatus.value, isFalse);
+        expect(ctr.playbackSpeed, 1.5);
+        expect(ctr.speedCoordinator.targetSpeed, 1.5);
+      },
+    );
+
+    testWidgets(
+      'BottomControl speed button long-press toggles 1.0X <-> 2.0X without Tooltip intercept and tap still opens menu',
+      (tester) async {
+        final ctr = PlPlayerController.getInstance()
+          ..playerStatus = PlayerStatus.playing;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: Obx(
+                  () => PopupMenuButton<double>(
+                    tooltip: '倍速',
+                    requestFocus: false,
+                    initialValue: ctr.playbackSpeed,
+                    itemBuilder: (context) => ctr.speedList
+                        .map(
+                          (double speed) => PopupMenuItem<double>(
+                            value: speed,
+                            onTap: () => ctr.setPlaybackSpeed(speed),
+                            child: Text('${speed}X'),
+                          ),
+                        )
+                        .toList(),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onLongPress: () {
+                        final current = ctr.playbackSpeed;
+                        final target = (current == 1.0) ? 2.0 : 1.0;
+                        ctr.setPlaybackSpeed(target);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text('${ctr.playbackSpeed}X'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('1.0X'), findsOneWidget);
+
+        await tester.longPress(find.text('1.0X'));
+        await tester.pumpAndSettle();
+        expect(ctr.playbackSpeed, 2.0);
+        expect(find.text('2.0X'), findsOneWidget);
+
+        await tester.longPress(find.text('2.0X'));
+        await tester.pumpAndSettle();
+        expect(ctr.playbackSpeed, 1.0);
+        expect(find.text('1.0X'), findsOneWidget);
+
+        await tester.tap(find.text('1.0X'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1.5X'));
+        await tester.pumpAndSettle();
+        expect(ctr.playbackSpeed, 1.5);
       },
     );
   });

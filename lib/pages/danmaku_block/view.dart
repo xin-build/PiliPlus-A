@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/models/common/dm_block_type.dart';
@@ -24,14 +25,18 @@ class DanmakuBlockPage extends StatefulWidget {
 }
 
 class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
-  final DanmakuBlockController _controller = Get.put(DanmakuBlockController());
-  late PlPlayerController plPlayerController;
+  late final DanmakuBlockController _controller;
+  PlPlayerController? plPlayerController;
   late EdgeInsets padding;
 
   @override
   void initState() {
     super.initState();
-    plPlayerController = Get.arguments as PlPlayerController;
+    _controller = RouteScope.putScoped(context, DanmakuBlockController.new);
+    final arg = RouteScope.argumentsOf(context);
+    plPlayerController = arg is PlPlayerController
+        ? arg
+        : PlPlayerController.instance;
   }
 
   @override
@@ -43,7 +48,7 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
   @override
   void dispose() {
     final ruleFilter = RuleFilter.fromRuleTypeEntries(_controller.rules);
-    plPlayerController.filters = ruleFilter;
+    plPlayerController?.filters = ruleFilter;
     GStorage.localCache.put(LocalCacheKey.danmakuFilterRules, ruleFilter);
     super.dispose();
   }

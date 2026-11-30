@@ -20,6 +20,9 @@ class SelectDialog<T> extends StatelessWidget {
   final Widget? Function(BuildContext context, int index, T value)?
   subtitleBuilder;
   final bool toggleable;
+  final Widget? header;
+  final List<Widget>? actions;
+  final double? dialogWidth;
 
   const SelectDialog({
     super.key,
@@ -28,18 +31,24 @@ class SelectDialog<T> extends StatelessWidget {
     required this.title,
     this.subtitleBuilder,
     this.toggleable = false,
+    this.header,
+    this.actions,
+    this.dialogWidth,
   });
 
   @override
   Widget build(BuildContext context) {
     final titleMedium = TextTheme.of(context).titleMedium!;
+    final effectiveWidth = dialogWidth ??
+        (subtitleBuilder != null || header != null ? 360.0 : null);
     return AlertDialog(
       clipBehavior: Clip.hardEdge,
       title: Text(title),
-      constraints: subtitleBuilder != null
-          ? const BoxConstraints.tightFor(width: 320)
+      constraints: effectiveWidth != null
+          ? BoxConstraints(maxWidth: effectiveWidth, minWidth: 280)
           : null,
       contentPadding: const EdgeInsets.symmetric(vertical: 12),
+      actions: actions,
       content: Material(
         type: .transparency,
         child: SingleChildScrollView(
@@ -48,19 +57,22 @@ class SelectDialog<T> extends StatelessWidget {
             groupValue: value,
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: List.generate(
-                values.length,
-                (index) {
-                  final item = values[index];
-                  return RadioListTile<T>(
-                    toggleable: toggleable,
-                    dense: true,
-                    value: item.$1,
-                    title: Text(item.$2, style: titleMedium),
-                    subtitle: subtitleBuilder?.call(context, index, item.$1),
-                  );
-                },
-              ),
+              children: [
+                if (header != null) header!,
+                ...List.generate(
+                  values.length,
+                  (index) {
+                    final item = values[index];
+                    return RadioListTile<T>(
+                      toggleable: toggleable,
+                      dense: true,
+                      value: item.$1,
+                      title: Text(item.$2, style: titleMedium),
+                      subtitle: subtitleBuilder?.call(context, index, item.$1),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         ),
@@ -72,6 +84,34 @@ class SelectDialog<T> extends StatelessWidget {
 const int kCdnSpeedTestMaxBytes = 4 * 1024 * 1024;
 const Duration kCdnSpeedTestTimeout = Duration(seconds: 6);
 const Duration kCdnSpeedTestConnectTimeout = Duration(seconds: 5);
+
+@visibleForTesting
+List<String> getCdnSpeedTestUrls(Iterable<String> urls, CDNService service) {
+  if (urls.isEmpty) return const [];
+
+  final primary = VideoUtils.getCdnUrl(
+    urls,
+    defaultCDNService: service,
+  );
+  final targetHost = service.host;
+  if (targetHost == null) {
+    return primary.isEmpty ? const [] : [primary];
+  }
+
+  // A CDN must never be reported as fast based on a request that silently
+  // fell back to a different host. Keep the rewritten URL first, then try
+  // API-provided alternatives for this exact CDN (important for signed URLs).
+  final candidates = <String>[
+    if (Uri.tryParse(primary)?.host == targetHost) primary,
+    ...urls.where((url) => Uri.tryParse(url)?.host == targetHost),
+  ];
+  return candidates.toSet().toList(growable: false);
+}
+
+bool _isRangeRejected(DioException error) {
+  final statusCode = error.response?.statusCode;
+  return statusCode == 403 || statusCode == 416;
+}
 
 @visibleForTesting
 double? calculateCdnSpeedMBps(int downloadedBytes, int elapsedMicroseconds) {
@@ -199,129 +239,327 @@ class CdnSelectDialog extends StatefulWidget {
 
 class _CdnSelectDialogState extends State<CdnSelectDialog> {
   late final List<ValueNotifier<String?>> _cdnResList;
+  late final List<double?> _speedValues;
   late final List<CancelToken?> _tokens;
   late final List<StreamSubscription<List<int>>?> _subscriptions;
-  late final bool _cdnSpeedTest;
+  bool _cdnSpeedTest = true;
+  bool _isTesting = false;
+  int _testEpoch = 0;
+  int _completedCount = 0;
+  CDNService? _fastestService;
+  double _fastestSpeed = -1;
+  String? _fastestLabel;
   late final Dio _dio;
 
   @override
   void initState() {
     super.initState();
     _cdnSpeedTest = Pref.cdnSpeedTest;
+    _dio =
+        widget.dioBuilder?.call() ??
+        (Dio(
+            BaseOptions(
+              connectTimeout: kCdnSpeedTestConnectTimeout,
+              receiveTimeout: kCdnSpeedTestTimeout,
+            ),
+          )
+          ..options.headers = {
+            'user-agent': BrowserUa.pc,
+            'referer': HttpString.baseUrl,
+          });
+    final length = CDNService.values.length;
+    _cdnResList = List.generate(
+      length,
+      (_) => ValueNotifier<String?>(
+        _cdnSpeedTest ? '等待测速' : '测速已关闭',
+      ),
+    );
+    _speedValues = List<double?>.filled(length, null);
+    _tokens = List<CancelToken?>.filled(length, null);
+    _subscriptions = List<StreamSubscription<List<int>>?>.filled(length, null);
     if (_cdnSpeedTest) {
-      _dio =
-          widget.dioBuilder?.call() ??
-          (Dio(
-              BaseOptions(
-                connectTimeout: kCdnSpeedTestConnectTimeout,
-                receiveTimeout: kCdnSpeedTestTimeout,
-              ),
-            )
-            ..options.headers = {
-              'user-agent': BrowserUa.pc,
-              'referer': HttpString.baseUrl,
-            });
-      final length = CDNService.values.length;
-      _cdnResList = List.generate(
-        length,
-        (_) => ValueNotifier<String?>('等待测速'),
-      );
-      _tokens = List.generate(length, (_) => CancelToken());
-      _subscriptions = List.filled(length, null);
       _startSpeedTest();
+    }
+  }
+
+  void _cancelActiveTests() {
+    _testEpoch++;
+    for (int i = 0; i < _subscriptions.length; i++) {
+      _subscriptions[i]?.cancel();
+      _subscriptions[i] = null;
+    }
+    for (int i = 0; i < _tokens.length; i++) {
+      _tokens[i]?.cancel();
+      _tokens[i] = null;
     }
   }
 
   @override
   void dispose() {
-    if (_cdnSpeedTest) {
-      for (int i = 0; i < _subscriptions.length; i++) {
-        _subscriptions[i]?.cancel();
-        _subscriptions[i] = null;
-      }
-      for (int i = 0; i < _tokens.length; i++) {
-        _tokens[i]?.cancel();
-        _tokens[i] = null;
-      }
-      for (final notifier in _cdnResList) {
-        notifier.dispose();
-      }
-      _dio.close(force: true);
+    _cancelActiveTests();
+    for (final notifier in _cdnResList) {
+      notifier.dispose();
     }
+    _dio.close(force: true);
     super.dispose();
   }
 
-  Future<BaseItem> _getSampleUrl() async {
-    final result = await VideoHttp.videoUrl(
-      cid: 196018899,
-      bvid: 'BV1fK4y1t7hj',
-      qn: VideoQuality.high1080.code,
-      tryLook: false,
-      allowTrial: false,
-      videoType: VideoType.ugc,
-    );
-    final videos = result.dataOrNull?.dash?.video;
-    final item = (videos != null && videos.isNotEmpty) ? videos.first : null;
-    if (item == null) {
+  Future<List<BaseItem>> _getSampleItems() async {
+    // 优先使用 Web playurl（allowTrial: false），避免 App/Unite gRPC 返回的端侧签名流在 PC UA 测速时触发 403
+    const samples = <(String bvid, int cid)>[
+      ('BV1fK4y1t7hj', 196018899),
+      ('BV1xx411c7mD', 29892777),
+    ];
+
+    final collected = <BaseItem>[];
+    for (final (bvid, cid) in samples) {
+      final result = await VideoHttp.videoUrl(
+        cid: cid,
+        bvid: bvid,
+        qn: VideoQuality.high1080.code,
+        tryLook: true,
+        allowTrial: false,
+        videoType: VideoType.ugc,
+      );
+      final videos = result.dataOrNull?.dash?.video;
+      if (videos != null && videos.isNotEmpty) {
+        collected.addAll(videos);
+      }
+      final audios = result.dataOrNull?.dash?.audio;
+      if (collected.isEmpty && audios != null && audios.isNotEmpty) {
+        collected.addAll(audios);
+      }
+      if (collected.any(
+        (item) => item.playUrls.any((u) => !u.contains('.mcdn.')),
+      )) {
+        break;
+      }
+    }
+
+    // 若账号态/代理导致 VideoHttp.videoUrl 未取到有效 Web 镜像流，兜底直连匿名 Web try_look 接口
+    if (collected.isEmpty) {
+      try {
+        final rawRes = await _dio.get<Map<String, dynamic>>(
+          'https://api.bilibili.com/x/player/playurl',
+          queryParameters: const {
+            'bvid': 'BV1fK4y1t7hj',
+            'cid': 196018899,
+            'qn': 80,
+            'fnval': 4048,
+            'fourk': 1,
+            'try_look': 1,
+          },
+          options: Options(
+            responseType: ResponseType.json,
+            headers: {
+              'user-agent': BrowserUa.pc,
+              'referer': HttpString.baseUrl,
+            },
+          ),
+        );
+        final dash = rawRes.data?['data']?['dash'];
+        if (dash is Map) {
+          final videos = dash['video'];
+          if (videos is List) {
+            for (final v in videos.whereType<Map>()) {
+              collected.add(
+                VideoItem.fromJson(v.cast<String, dynamic>(), null),
+              );
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (collected.isEmpty) {
       throw Exception('无法获取测速视频流');
     }
-    return item;
+    // 将包含标准 upos 镜像的条目排在首位，保证各 CDNService 能正确重写 host 测速
+    collected.sort((a, b) {
+      int score(BaseItem item) {
+        final urls = item.playUrls;
+        if (urls.any((u) => u.contains('.bilivideo.com/upgcxcode/') && !u.contains('.mcdn.'))) {
+          return 0;
+        }
+        if (urls.any((u) => u.contains('/upgcxcode/') && !u.contains('.mcdn.'))) {
+          return 1;
+        }
+        return 2;
+      }
+      return score(a).compareTo(score(b));
+    });
+    return collected;
   }
 
   Future<void> _startSpeedTest() async {
+    _cancelActiveTests();
+    final epoch = _testEpoch;
+    setState(() {
+      _isTesting = true;
+      _completedCount = 0;
+      _fastestService = null;
+      _fastestSpeed = -1;
+      _fastestLabel = null;
+      for (int i = 0; i < _cdnResList.length; i++) {
+        _speedValues[i] = null;
+        _tokens[i] = CancelToken();
+        _cdnResList[i].value = '等待测速';
+      }
+    });
     try {
-      final videoItem = widget.sample ?? await _getSampleUrl();
-      if (!mounted) return;
-      await _testAllCdnServices(videoItem);
+      final sampleItems = widget.sample != null
+          ? <BaseItem>[widget.sample!]
+          : await _getSampleItems();
+      if (!mounted || epoch != _testEpoch) return;
+      await _testAllCdnServices(sampleItems, epoch: epoch);
     } catch (e) {
       if (kDebugMode) debugPrint('CDN speed test failed: $e');
-      if (!mounted) return;
+      if (!mounted || epoch != _testEpoch) return;
       final message = _formatSpeedTestError(e);
       for (final item in _cdnResList) {
         item.value = '样本获取失败: $message';
       }
+    } finally {
+      if (mounted && epoch == _testEpoch) {
+        setState(() => _isTesting = false);
+      }
     }
   }
 
-  Future<void> _testAllCdnServices(BaseItem videoItem) async {
-    for (final item in CDNService.values) {
-      if (!mounted) break;
-      await _testSingleCdn(item, videoItem);
+  Future<void> _testAllCdnServices(
+    List<BaseItem> sampleItems, {
+    int? epoch,
+  }) async {
+    final activeEpoch = epoch ?? _testEpoch;
+    final queue = List<CDNService>.from(CDNService.values);
+    const maxWorkers = 4;
+    int cursor = 0;
+
+    Future<void> runWorker() async {
+      while (mounted && activeEpoch == _testEpoch) {
+        if (cursor >= queue.length) break;
+        final service = queue[cursor++];
+        await _testSingleCdn(service, sampleItems, epoch: activeEpoch);
+      }
+    }
+
+    await Future.wait(
+      List.generate(maxWorkers, (_) => runWorker()),
+    );
+  }
+
+  void _recordParsedSpeed(CDNService service, String result) {
+    final match = RegExp(r'^([0-9]+(?:\.[0-9]+)?)\s*MB/s').firstMatch(result);
+    if (match != null) {
+      final mbps = double.tryParse(match.group(1) ?? '');
+      if (mbps != null) {
+        _speedValues[service.index] = mbps;
+        if (mbps > _fastestSpeed) {
+          _fastestSpeed = mbps;
+          _fastestService = service;
+          _fastestLabel = '${service.desc} ($result)';
+          if (mounted) setState(() {});
+        }
+      }
     }
   }
 
-  Future<void> _testSingleCdn(CDNService item, BaseItem videoItem) async {
-    if (!mounted) return;
+  Future<void> _testSingleCdn(
+    CDNService item,
+    List<BaseItem> sampleItems, {
+    int? epoch,
+  }) async {
+    final activeEpoch = epoch ?? _testEpoch;
+    if (!mounted || activeEpoch != _testEpoch) return;
     final index = item.index;
     _cdnResList[index].value = '测速中...';
     try {
-      final cdnUrl = VideoUtils.getCdnUrl(
-        videoItem.playUrls,
-        defaultCDNService: item,
-      );
-      if (cdnUrl.isEmpty) {
-        throw Exception('无可用测速地址');
+      final cdnUrls = <String>[
+        for (final sample in sampleItems)
+          ...getCdnSpeedTestUrls(sample.playUrls, item),
+      ].toSet().toList(growable: false);
+      if (cdnUrls.isEmpty) {
+        if (mounted && activeEpoch == _testEpoch) {
+          _cdnResList[index].value =
+              item == CDNService.akamai ? '仅限原生 Akamai 节点可用' : '无可用测速地址';
+        }
+        return;
       }
-      final result = await _measureDownloadSpeed(cdnUrl, index);
-      if (mounted) {
+      String? result;
+      Object? lastError;
+      for (final cdnUrl in cdnUrls) {
+        if (!mounted || activeEpoch != _testEpoch) return;
+        try {
+          result = await _measureDownloadSpeed(cdnUrl, index);
+          break;
+        } on DioException catch (error) {
+          lastError = error;
+          if (!_isRangeRejected(error) || cdnUrl == cdnUrls.last) {
+            rethrow;
+          }
+        }
+      }
+      if (result == null) {
+        Error.throwWithStackTrace(
+          lastError ?? Exception('测速失败'),
+          StackTrace.current,
+        );
+      }
+      if (mounted && activeEpoch == _testEpoch) {
         _cdnResList[index].value = result;
+        _recordParsedSpeed(item, result);
       }
     } catch (e) {
-      _handleSpeedTestError(e, index);
+      if (activeEpoch == _testEpoch) {
+        _handleSpeedTestError(e, index);
+      }
+    } finally {
+      if (mounted && activeEpoch == _testEpoch) {
+        setState(() => _completedCount++);
+      }
     }
   }
 
   Future<String> _measureDownloadSpeed(String url, int index) async {
     final cancelToken = _tokens[index];
+    try {
+      return await _measureDownloadSpeedRequest(
+        url,
+        index,
+        cancelToken,
+        includeRange: true,
+      );
+    } on DioException catch (error) {
+      if (!_isRangeRejected(error)) rethrow;
+      // Some CDN edges reject Range requests even though the stream itself is
+      // readable. Retry without Range; measureCdnByteStream still cancels the
+      // transfer as soon as the 4 MiB sample is collected.
+      return _measureDownloadSpeedRequest(
+        url,
+        index,
+        cancelToken,
+        includeRange: false,
+      );
+    }
+  }
+
+  Future<String> _measureDownloadSpeedRequest(
+    String url,
+    int index,
+    CancelToken? cancelToken, {
+    required bool includeRange,
+  }) async {
+    final uri = Uri.tryParse(url);
+    final isAndroidSigned = uri?.queryParameters['platform'] == 'android';
     final response = await _dio.get<ResponseBody>(
       url,
       cancelToken: cancelToken,
       options: Options(
         responseType: ResponseType.stream,
         headers: {
-          'user-agent': BrowserUa.pc,
-          'referer': HttpString.baseUrl,
-          'range': 'bytes=0-${kCdnSpeedTestMaxBytes - 1}',
+          'user-agent': isAndroidSigned ? BrowserUa.mob : BrowserUa.pc,
+          if (!isAndroidSigned) 'referer': HttpString.baseUrl,
+          if (includeRange) 'range': 'bytes=0-${kCdnSpeedTestMaxBytes - 1}',
         },
       ),
     );
@@ -379,10 +617,111 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
     _cdnResList[index].value = _formatSpeedTestError(error);
   }
 
+  Widget _buildSpeedHeader(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final total = CDNService.values.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    _isTesting ? Icons.speed : Icons.network_check_rounded,
+                    size: 16,
+                    color: cs.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _isTesting
+                          ? '并发测速中 ($_completedCount/$total)'
+                          : (_cdnSpeedTest ? '测速完成 ($_completedCount/$total)' : '测速已关闭'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () {
+                      if (!_cdnSpeedTest) {
+                        setState(() => _cdnSpeedTest = true);
+                      }
+                      _startSpeedTest();
+                    },
+                    child: Text(_isTesting ? '重测' : '立即测速',
+                        style: const TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+              if (_fastestService != null && _fastestLabel != null) ...[
+                const SizedBox(height: 4),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => Navigator.of(context).pop(_fastestService),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer.withValues(alpha: 0.8),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.bolt_rounded,
+                          size: 14,
+                          color: cs.onPrimaryContainer,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            '选用最快：$_fastestLabel',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: cs.onPrimaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SelectDialog<CDNService>(
       title: 'CDN 设置',
+      header: _buildSpeedHeader(context),
       values: CDNService.values.map((i) => (i, i.desc)).toList(),
       value: VideoUtils.cdnService,
       subtitleBuilder: _cdnSpeedTest

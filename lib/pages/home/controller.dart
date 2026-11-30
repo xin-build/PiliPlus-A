@@ -63,13 +63,14 @@ class HomeController extends GetxController
   Future<void> showRefresh() => controller.showRefresh();
 
   void setTabConfig() {
-    final tabs = GStorage.setting.get(SettingBoxKey.tabBarSort) as List?;
-    if (tabs != null) {
+    final tabs = GStorage.setting.get(SettingBoxKey.tabBarSort);
+    if (tabs is List) {
       this.tabs = tabs
           .map((i) => (i is int && i >= 0 && i < HomeTabType.values.length)
               ? HomeTabType.values[i]
               : null)
           .nonNulls
+          .toSet()
           .toList();
       if (this.tabs.isEmpty) {
         this.tabs = HomeTabType.values;

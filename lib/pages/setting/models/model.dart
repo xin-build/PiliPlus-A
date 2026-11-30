@@ -30,6 +30,79 @@ sealed class SettingsModel {
   });
 }
 
+/// 分组小标题：用于对设置页内部功能块做清晰视觉分区
+class SectionModel extends SettingsModel {
+  @override
+  final String title;
+
+  const SectionModel({
+    required this.title,
+    super.subtitle,
+    super.leading,
+    super.contentPadding,
+    super.titleStyle,
+  });
+
+  @override
+  String get effectiveTitle => title;
+
+  @override
+  String? get effectiveSubtitle => subtitle;
+
+  @override
+  Widget get widget => Builder(
+        builder: (context) {
+          final theme = Theme.of(context);
+          final cs = theme.colorScheme;
+          return Padding(
+            padding: contentPadding ?? const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Divider(
+                  height: 1,
+                  thickness: 0.6,
+                  color: cs.outlineVariant.withValues(alpha: 0.45),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (leading != null) ...[
+                      IconTheme(
+                        data: IconThemeData(size: 16, color: cs.primary),
+                        child: leading!,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Text(
+                      title,
+                      style:
+                          titleStyle ??
+                          theme.textTheme.labelLarge?.copyWith(
+                            color: cs.primary,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
+                          ),
+                    ),
+                  ],
+                ),
+                if (subtitle != null && subtitle!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.outline,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      );
+}
+
 class SplitModel extends SettingsModel {
   const SplitModel({
     super.contentPadding,
@@ -54,7 +127,8 @@ class SplitModel extends SettingsModel {
   @override
   Widget get widget => SetSwitchItem(
     title: effectiveTitle,
-    subtitle: effectiveSubtitle,
+    subtitle: normalModel.subtitle,
+    getSubtitle: normalModel.getSubtitle,
     setKey: switchModel.setKey,
     defaultVal: switchModel.defaultVal,
     onChanged: switchModel.onChanged,
@@ -256,10 +330,17 @@ SettingsModel getBanWordModel({
             TextButton(
               child: const Text('保存'),
               onPressed: () {
+                final RegExp regExp;
+                try {
+                  regExp = RegExp(editValue, caseSensitive: false);
+                } catch (e) {
+                  SmartDialog.showToast('正则表达式格式错误: $e');
+                  return;
+                }
                 Get.back();
                 banWord = editValue;
                 setState();
-                onChanged(RegExp(banWord, caseSensitive: false));
+                onChanged(regExp);
                 SmartDialog.showToast('已保存');
                 GStorage.setting.put(key, banWord);
               },
@@ -275,6 +356,7 @@ SettingsModel getVideoFilterSelectModel({
   required String title,
   String? subtitle,
   String? suffix,
+  String Function()? getSuffix,
   required String key,
   required List<int> values,
   int defaultValue = 0,
@@ -285,35 +367,42 @@ SettingsModel getVideoFilterSelectModel({
   assert(!isFilter || onChanged != null);
   final raw = GStorage.setting.get(key, defaultValue: defaultValue);
   int value = raw is num ? raw.toInt() : defaultValue;
+  String effectiveSuffix() => getSuffix?.call() ?? suffix ?? '';
   return NormalModel(
     title: '$title${isFilter ? '过滤' : ''}',
     leading: const Icon(Icons.timelapse_outlined),
     subtitle: subtitle,
     getSubtitle: subtitle == null
         ? () {
+            final curSuffix = effectiveSuffix();
             if (isFilter) {
-              final subtitle = '过滤掉$title小于「$value${suffix ?? ""}」的视频';
+              final subtitle = '过滤掉$title小于「$value$curSuffix」的视频';
               if (filterScope != null) {
                 return '作用域: $filterScope\n$subtitle';
               }
               return subtitle;
             }
-            return '当前$title:「$value${suffix ?? ""}」';
+            return '当前$title:「$value$curSuffix」';
           }
         : null,
     onTap: (context, setState) async {
+      final curSuffix = effectiveSuffix();
+      final options = values.toList();
+      if (!options.contains(value)) {
+        options.add(value);
+      }
+      options.sort();
       var result = await showDialog<int>(
         context: context,
         builder: (context) => SelectDialog<int>(
           title: '选择$title${isFilter ? '（0即不过滤）' : ''}',
           value: value,
-          values:
-              (values
-                    ..addIf(!values.contains(value), value)
-                    ..sort())
-                  .map((e) => (e, suffix == null ? e.toString() : '$e $suffix'))
-                  .toList()
-                ..add((-1, '自定义')),
+          values: options
+              .map(
+                (e) => (e, curSuffix.isEmpty ? e.toString() : '$e $curSuffix'),
+              )
+              .toList()
+            ..add((-1, '自定义')),
         ),
       );
       if (result != null) {
@@ -328,7 +417,9 @@ SettingsModel getVideoFilterSelectModel({
                 onChanged: (value) => valueStr = value,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(suffixText: suffix),
+                decoration: InputDecoration(
+                  suffixText: curSuffix.isEmpty ? null : curSuffix,
+                ),
               ),
               actions: [
                 TextButton(
@@ -340,12 +431,15 @@ SettingsModel getVideoFilterSelectModel({
                 ),
                 TextButton(
                   onPressed: () {
-                    try {
-                      result = int.parse(valueStr);
-                      Get.back();
-                    } catch (e) {
-                      SmartDialog.showToast(e.toString());
+                    final parsed = int.tryParse(valueStr.trim());
+                    if (parsed == null || (isFilter ? parsed < 0 : parsed <= 0)) {
+                      SmartDialog.showToast(
+                        isFilter ? '请输入非负整数' : '请输入大于0的整数',
+                      );
+                      return;
                     }
+                    result = parsed;
+                    Get.back();
                   },
                   child: const Text('确定'),
                 ),

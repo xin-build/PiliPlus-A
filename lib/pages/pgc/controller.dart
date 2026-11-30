@@ -72,6 +72,17 @@ class PgcController
   late Rx<LoadingState<List<TimelineResult>?>> timelineState =
       LoadingState<List<TimelineResult>?>.loading().obs;
 
+  static void refreshTimelineIfRegistered() {
+    for (final tab in const [HomeTabType.bangumi, HomeTabType.hk_bangumi]) {
+      try {
+        final ctr = Get.find<PgcController>(tag: tab.name);
+        if (ctr.showPgcTimeline) {
+          ctr.queryPgcTimeline();
+        }
+      } catch (_) {}
+    }
+  }
+
   Future<void> queryPgcTimeline() async {
     final isHk = tabType == HomeTabType.hk_bangumi;
     if (isHk && !HkApi.isConfigured) {
@@ -79,12 +90,18 @@ class PgcController
       return;
     }
     if (isHk) {
-      timelineState.value = await PgcHttp.pgcTimeline(
+      final res = await PgcHttp.pgcTimeline(
         types: 1,
         before: 6,
         after: 6,
         baseUrl: HkApi.baseUrl,
       );
+      if (res case Success(:final response)
+          when response != null && Pref.pgcTimelineNightMode) {
+        timelineState.value = Success(TimelineResult.applyNightMode(response));
+      } else {
+        timelineState.value = res;
+      }
       return;
     }
     final res = await Future.wait([
@@ -105,7 +122,12 @@ class PgcController
         list1[i].addAll(list2[i]);
       }
     }
-    timelineState.value = Success(list1 ?? list2);
+    final merged = list1 ?? list2;
+    timelineState.value = Success(
+      merged != null && Pref.pgcTimelineNightMode
+          ? TimelineResult.applyNightMode(merged)
+          : merged,
+    );
   }
 
   // 我的订阅

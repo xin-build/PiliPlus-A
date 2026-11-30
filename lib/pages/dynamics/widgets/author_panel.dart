@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/common/widgets/translucent_row.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -24,7 +25,6 @@ import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
-import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -324,8 +324,44 @@ class AuthorPanel extends StatelessWidget {
                 leading: const Icon(Icons.share_outlined, size: 19),
                 onTap: () {
                   Get.back();
-                  ShareUtils.shareText(
-                    '${HttpString.opusBaseUrl}/${item.idStr}',
+                  final dynModule = item.modules.moduleDynamic;
+                  final dynTitle = dynModule?.desc?.text ??
+                      dynModule?.major?.opus?.title ??
+                      dynModule?.major?.opus?.summary?.text ??
+                      '${moduleAuthor.name} 的动态';
+                  final dynCover =
+                      dynModule?.major?.opus?.pics?.firstOrNull?.url ??
+                          moduleAuthor.face ??
+                          '';
+                  Map<String, dynamic>? pm;
+                  if (BiliUtils.isDynOrArticle(commentType) &&
+                      dynModule?.major?.blocked == null) {
+                    final isDyn = commentType == 17;
+                    pm = <String, dynamic>{
+                      'id': isDyn ? item.idStr : (item.basic?.ridStr ?? item.idStr),
+                      'title': dynTitle,
+                      'headline': '',
+                      'source': switch (commentType) {
+                        11 => 2,
+                        12 => 6,
+                        _ => 11,
+                      },
+                      if (dynCover.isNotEmpty) 'thumb': dynCover,
+                      'author': moduleAuthor.name ?? '',
+                      'author_id': moduleAuthor.mid.toString(),
+                    };
+                  }
+                  BiliShareSheet.show(
+                    context,
+                    payload: BiliSharePayload(
+                      type: BiliShareType.dynamicPost,
+                      title: dynTitle,
+                      subtitle: '@${moduleAuthor.name ?? 'UP主'}',
+                      coverUrl: dynCover,
+                      url: '${HttpString.opusBaseUrl}/${item.idStr}',
+                      badgeLabel: 'Bilibili 动态',
+                      pmContent: pm,
+                    ),
                   );
                 },
                 minLeadingWidth: 0,

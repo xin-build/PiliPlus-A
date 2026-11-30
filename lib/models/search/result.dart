@@ -36,8 +36,7 @@ class SearchVideoData extends SearchNumData<SearchVideoItemModel> {
   }
 
   List<SearchUser>? searchUser;
-  List<SearchPgcItemModel>? searchMediaBgm;
-  List<SearchPgcItemModel>? searchMediaFt;
+  List<SearchPgcItemModel>? searchMedia;
   List<SearchActivity>? searchActivity;
   SearchEsports? searchEsports;
 
@@ -59,17 +58,11 @@ class SearchVideoData extends SearchNumData<SearchVideoItemModel> {
                 }
               }
             }
-          case 'media_bangumi':
+          case 'media_bangumi' || 'media_ft':
             if (item['data'] case List medias when medias.isNotEmpty) {
-              searchMediaBgm = medias
-                  .map((e) => SearchPgcItemModel.fromJson(e))
-                  .toList();
-            }
-          case 'media_ft':
-            if (item['data'] case List medias when medias.isNotEmpty) {
-              searchMediaFt = medias
-                  .map((e) => SearchPgcItemModel.fromJson(e))
-                  .toList();
+              (searchMedia ??= <SearchPgcItemModel>[]).addAll(
+                medias.map((e) => SearchPgcItemModel.fromJson(e)),
+              );
             }
           case 'activity':
             if (item['data'] case List activities when activities.isNotEmpty) {

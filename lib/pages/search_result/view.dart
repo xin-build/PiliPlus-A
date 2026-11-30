@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -24,20 +25,32 @@ class _SearchResultPageState extends State<SearchResultPage>
     with SingleTickerProviderStateMixin {
   late SearchResultController _searchResultController;
   late TabController _tabController;
-  final String _tag = DateTime.now().millisecondsSinceEpoch.toString();
-  final bool _isFromSearch = Get.arguments?['fromSearch'] ?? false;
+  late String _tag;
+  late final bool _isFromSearch;
   SSearchController? sSearchController;
   List<SearchType> get activeValues => SearchType.activeValues;
 
   @override
   void initState() {
     super.initState();
-    _searchResultController = Get.put(
-      SearchResultController(),
-      tag: _tag,
+    final args = RouteScope.argumentsOf(context);
+    final params = RouteScope.parametersOf(context);
+    _isFromSearch = args is Map ? (args['fromSearch'] as bool? ?? false) : false;
+    _tag = RouteScope.tagOf(
+      context,
+      DateTime.now().millisecondsSinceEpoch.toString(),
     );
+    _searchResultController = RouteScope.runWithContext(
+      context,
+      () => Get.put(SearchResultController(), tag: _tag),
+    );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<SearchResultController>(tag: _tag)) {
+        Get.delete<SearchResultController>(tag: _tag, force: true);
+      }
+    });
 
-    var initIndex = Get.arguments?['initIndex'] ?? 0;
+    var initIndex = (args is Map ? args['initIndex'] as int? : null) ?? 0;
     if (initIndex >= activeValues.length) {
       initIndex = 0;
     }
@@ -50,7 +63,7 @@ class _SearchResultPageState extends State<SearchResultPage>
     if (_isFromSearch) {
       try {
         sSearchController = Get.find<SSearchController>(
-          tag: Get.parameters['tag'],
+          tag: params['tag'],
         );
         _tabController.addListener(listener);
       } catch (_) {}
@@ -115,7 +128,7 @@ class _SearchResultPageState extends State<SearchResultPage>
                   .map(
                     (item) => Obx(
                       () {
-                        int count = _searchResultController.count[item.index];
+                        int count = _searchResultController.count[item] ?? -1;
                         return Tab(
                           text:
                               '${item.label}${count != -1 ? ' ${count > 99 ? '99+' : count}' : ''}',

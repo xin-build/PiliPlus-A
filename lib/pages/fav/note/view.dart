@@ -1,7 +1,7 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/pages/fav/note/child_view.dart';
 import 'package:PiliPlus/pages/fav/note/controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FavNotePage extends StatefulWidget {
@@ -75,8 +75,9 @@ class _FavNotePageState extends State<FavNotePage>
                 onTap: (index) {
                   try {
                     if (!_tabController.indexIsChanging) {
-                      Get.find<FavNoteController>(
-                        tag: index == 0 ? 'false' : 'true',
+                      RouteScope.findScoped<FavNoteController>(
+                        context,
+                        index == 0 ? 'false' : 'true',
                       ).scrollController.animToTop();
                     }
                   } catch (_) {}

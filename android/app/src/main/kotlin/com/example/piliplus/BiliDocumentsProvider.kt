@@ -339,7 +339,7 @@ class BiliDocumentsProvider : DocumentsProvider() {
         private val File.mimeType: String
             get() = if (isDirectory) DocumentsContract.Document.MIME_TYPE_DIR
             else extension.takeIf { it.isNotEmpty() }?.let {
-                MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
+                MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.lowercase())
             } ?: "application/octet-stream"
     }
 }

@@ -26,4 +26,14 @@ class Episode {
     seasonId: json['season_id'] as int?,
     title: json['title'] as String?,
   );
+
+  Episode copyWith({String? pubTime}) => Episode(
+    cover: cover,
+    episodeId: episodeId,
+    follow: follow,
+    pubIndex: pubIndex,
+    pubTime: pubTime ?? this.pubTime,
+    seasonId: seasonId,
+    title: title,
+  );
 }

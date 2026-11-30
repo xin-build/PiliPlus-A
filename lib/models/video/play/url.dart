@@ -1,11 +1,35 @@
 import 'dart:math' show max, min;
 
 import 'package:PiliPlus/grpc/bilibili/app/playurl/v1.pb.dart' show PlayViewReply;
-import 'package:PiliPlus/grpc/bilibili/playershared.pb.dart' as $shared show History, VodInfo;
+import 'package:PiliPlus/grpc/bilibili/playershared.pb.dart'
+    as $shared
+    show History, QnTrialInfo, VodInfo;
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
+
+class QnTrialMeta {
+  const QnTrialMeta({
+    required this.trialAble,
+    required this.remainingTimes,
+    required this.startSec,
+    required this.timeLengthSec,
+    required this.trialQualityType,
+    this.startToast = '',
+    this.endToast = '',
+    this.openTipText = '',
+  });
+
+  final bool trialAble;
+  final int remainingTimes;
+  final int startSec;
+  final int timeLengthSec;
+  final int trialQualityType;
+  final String startToast;
+  final String endToast;
+  final String openTipText;
+}
 
 class PlayUrlModel {
   PlayUrlModel({
@@ -25,6 +49,8 @@ class PlayUrlModel {
     this.supportFormats,
     this._lastPlayTime = 0,
     this.lastPlayCid,
+    this.isPreview,
+    this.qnTrialMeta,
   });
 
   String? from;
@@ -33,6 +59,8 @@ class PlayUrlModel {
   int? quality;
   String? format;
   int? timeLength;
+  int? isPreview;
+  QnTrialMeta? qnTrialMeta;
   String? acceptFormat;
   List<dynamic>? acceptDesc;
   List<int>? acceptQuality;
@@ -321,7 +349,25 @@ class PlayUrlModel {
     }
   }
 
-  PlayUrlModel.fromVodInfo($shared.VodInfo vi, {$shared.History? history}) {
+  PlayUrlModel.fromVodInfo(
+    $shared.VodInfo vi, {
+    $shared.History? history,
+    $shared.QnTrialInfo? qnTrialInfo,
+  }) {
+    if (qnTrialInfo != null) {
+      qnTrialMeta = QnTrialMeta(
+        trialAble: qnTrialInfo.trialAble,
+        remainingTimes: qnTrialInfo.remainingTimes,
+        startSec: qnTrialInfo.start,
+        timeLengthSec: qnTrialInfo.timeLength,
+        trialQualityType: qnTrialInfo.trialQualityType,
+        startToast: qnTrialInfo.hasStartToast() ? qnTrialInfo.startToast.text : '',
+        endToast: qnTrialInfo.hasEndToast() ? qnTrialInfo.endToast.text : '',
+        openTipText: qnTrialInfo.hasQualityOpenTipBtn()
+            ? qnTrialInfo.qualityOpenTipBtn.text
+            : '',
+      );
+    }
     quality = vi.quality;
     format = vi.format;
     timeLength = vi.timelength.toInt();

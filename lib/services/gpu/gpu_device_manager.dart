@@ -162,6 +162,13 @@ class GpuDeviceManager {
   List<GpuAdapterInfo> get adapters => List.unmodifiable(_cachedAdapters);
   GpuVerificationResult? get lastVerification => _lastVerification;
 
+  @visibleForTesting
+  void seedAdaptersForTest(List<GpuAdapterInfo> adapters) {
+    _cachedAdapters = List<GpuAdapterInfo>.from(adapters);
+    _initialized = true;
+    _performVerification();
+  }
+
   /// Returns the preferred adapter when in `auto` mode (prioritizes non-virtual dGPU, then iGPU).
   GpuAdapterInfo? getPreferredAdapter() {
     if (_cachedAdapters.isEmpty) return null;

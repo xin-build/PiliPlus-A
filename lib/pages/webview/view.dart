@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart'
     show routeObserver;
 import 'package:PiliPlus/common/widgets/selection_text.dart';
@@ -56,25 +57,40 @@ class _WebviewPageState extends State<WebviewPage> with RouteAware {
   InAppWebViewController? _webViewController;
   LinuxWebViewController? _linuxController;
 
+  GetPageRoute<dynamic>? _subscribedRoute;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (Platform.isAndroid && _subscribedRoute == null) {
+      final r = ModalRoute.of(context);
+      if (r is GetPageRoute) {
+        _subscribedRoute = r;
+        routeObserver.subscribe(this, r);
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    final parameters = Get.parameters;
-    _currentUrl = (widget.url ?? parameters['url']!).http2https;
+    final parameters = RouteScope.parametersOf(context);
+    _currentUrl = (widget.url ?? parameters['url'] ?? 'https://www.bilibili.com').http2https;
     _title = _currentUrl.obs;
+    final parsedUri = Uri.tryParse(_currentUrl);
+    final isMallHost = parsedUri?.host.endsWith('mall.bilibili.com') ?? false;
     userAgent = switch (parameters['uaType']) {
       'pc' => BrowserUa.pc,
       'mob' => BrowserUa.mob,
-      _ => BrowserUa.platform,
+      'biliApp' => BrowserUa.biliApp,
+      _ => isMallHost ? BrowserUa.biliApp : BrowserUa.platform,
     };
-    if (Get.arguments case final Map map) {
+    if (RouteScope.argumentsOf(context) case final Map map) {
       _inApp = map['inApp'] ?? false;
       _off = map['off'] ?? false;
     }
 
-    if (Platform.isAndroid) {
-      routeObserver.subscribe(this, Get.routing.route as GetPageRoute);
-    } else if (Platform.isWindows) {
+    if (Platform.isWindows) {
       initWebViewEnvironment().then((_) {
         if (mounted) setState(() {});
       });
@@ -83,7 +99,10 @@ class _WebviewPageState extends State<WebviewPage> with RouteAware {
 
   @override
   void dispose() {
-    if (Platform.isAndroid) routeObserver.unsubscribe(this);
+    if (_subscribedRoute != null) {
+      routeObserver.unsubscribe(this);
+      _subscribedRoute = null;
+    }
     _linuxController = null;
     _webViewController = null;
     super.dispose();
@@ -411,6 +430,18 @@ document.addEventListener('click', function(e) {
                   _title.value = title ?? '';
                 },
                 onCloseWindow: (controller) => Get.back(),
+                onCreateWindow: (controller, createWindowAction) async {
+                  final targetUrl =
+                      createWindowAction.request.url?.toString() ?? '';
+                  if (targetUrl.isNotEmpty) {
+                    Get.toNamed(
+                      '/webview',
+                      parameters: {'url': targetUrl},
+                      preventDuplicates: false,
+                    );
+                  }
+                  return true;
+                },
                 onLoadStop: (controller, uri) {
                   final url = uri.toString();
                   if (url.startsWith('https://www.bilibili.com/h5/note-app')) {

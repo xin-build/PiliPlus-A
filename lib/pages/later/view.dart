@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/appbar/appbar.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
@@ -26,14 +27,15 @@ class LaterPage extends StatefulWidget {
 
 class _LaterPageState extends State<LaterPage>
     with SingleTickerProviderStateMixin {
-  final LaterBaseController _baseCtr = Get.put(LaterBaseController());
+  late final LaterBaseController _baseCtr;
   late final TabController _tabController;
 
   LaterController currCtr([int? index]) {
     final type = LaterViewType.values[index ?? _tabController.index];
-    return Get.putOrFind(
-      () => LaterController(type),
-      tag: type.type.toString(),
+    final tag = RouteScope.tagOf(context, type.type.toString());
+    return RouteScope.runWithContext(
+      context,
+      () => Get.putOrFind(() => LaterController(type), tag: tag),
     );
   }
 
@@ -45,6 +47,7 @@ class _LaterPageState extends State<LaterPage>
   @override
   void initState() {
     super.initState();
+    _baseCtr = RouteScope.putScoped(context, LaterBaseController.new);
     _tabController = TabController(
       length: LaterViewType.values.length,
       vsync: this,
@@ -56,7 +59,10 @@ class _LaterPageState extends State<LaterPage>
     _tabController
       ..removeListener(listener)
       ..dispose();
-    Get.delete<LaterBaseController>();
+    final baseTag = RouteScope.scopeTagOf(context);
+    if (Get.isRegistered<LaterBaseController>(tag: baseTag)) {
+      Get.delete<LaterBaseController>(tag: baseTag, force: true);
+    }
     super.dispose();
   }
 

@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/grpc/bilibili/app/im/v1.pbenum.dart'
     show IMSettingType;
@@ -12,6 +13,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/msg/msg_reply/item.dart';
 import 'package:PiliPlus/pages/msg_feed_top/reply_me/controller.dart';
+import 'package:PiliPlus/pages/msg_feed_top/widgets/quick_reply_sheet.dart';
 import 'package:PiliPlus/pages/whisper_settings/view.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -27,7 +29,13 @@ class ReplyMePage extends StatefulWidget {
 }
 
 class _ReplyMePageState extends State<ReplyMePage> {
-  final _replyMeController = Get.put(ReplyMeController());
+  late final ReplyMeController _replyMeController;
+
+  @override
+  void initState() {
+    super.initState();
+    _replyMeController = RouteScope.putScoped(context, ReplyMeController.new);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -188,12 +196,52 @@ class _ReplyMePageState extends State<ReplyMePage> {
                           height: 1.5,
                         ),
                       ),
-                    Text(
-                      DateFormatUtils.dateFormat(item.replyTime),
-                      style: theme.textTheme.bodyMedium!.copyWith(
-                        fontSize: 13,
-                        color: theme.colorScheme.outline,
-                      ),
+                    Row(
+                      children: [
+                        Text(
+                          DateFormatUtils.dateFormat(item.replyTime),
+                          style: theme.textTheme.bodyMedium!.copyWith(
+                            fontSize: 13,
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                        const Spacer(),
+                        if ((item.item?.subjectId ?? 0) > 0 &&
+                            (item.item?.sourceId ?? 0) > 0) ...[
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            onPressed: () => quickLikeReplyFromNotice(
+                              oid: item.item!.subjectId!,
+                              rpid: item.item!.sourceId!,
+                              type: item.item!.businessId ?? 1,
+                            ),
+                            icon: const Icon(Icons.thumb_up_outlined, size: 15),
+                            label: const Text('赞', style: TextStyle(fontSize: 12)),
+                          ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            onPressed: () => NotificationQuickReplySheet.show(
+                              context,
+                              oid: item.item!.subjectId!,
+                              replyType: item.item!.businessId ?? 1,
+                              root: (item.item!.rootId ?? 0) > 0
+                                  ? item.item!.rootId!
+                                  : item.item!.sourceId!,
+                              parent: item.item!.sourceId!,
+                              targetUserName: item.user?.nickname ?? '',
+                              previewText: item.item?.sourceContent,
+                            ),
+                            icon: const Icon(Icons.reply_rounded, size: 15),
+                            label: const Text('快捷回复', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),

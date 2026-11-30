@@ -15,14 +15,28 @@ import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeCdnAdapter implements HttpClientAdapter {
+  final List<RequestOptions> requests = [];
+  final Set<String> denyHosts;
+  final Set<String> rejectRangeHosts;
+
+  _FakeCdnAdapter({
+    this.denyHosts = const {},
+    this.rejectRangeHosts = const {},
+  });
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    requests.add(options);
     final host = options.uri.host;
-    if (host == CDNService.akamai.host) {
+    final hasRange = options.headers.keys.any(
+      (key) => key.toLowerCase() == 'range',
+    );
+    if (denyHosts.contains(host) ||
+        (hasRange && rejectRangeHosts.contains(host))) {
       throw DioException.badResponse(
         statusCode: 403,
         requestOptions: options,
@@ -74,14 +88,17 @@ void main() {
       expect(calculateCdnSpeedMBps(2000000, 1000000), 2.0);
     });
 
-    test('formatCdnSpeedResult guards zero/negative duration against Infinity', () {
-      expect(formatCdnSpeedResult(0, 1000), isNull);
-      final fast = formatCdnSpeedResult(256 * 1024, 0);
-      expect(fast, isNotNull);
-      expect(fast, isNot(contains('Infinity')));
-      expect(fast, isNot(contains('NaN')));
-      expect(formatCdnSpeedResult(2000000, 1000000), '2.00MB/s');
-    });
+    test(
+      'formatCdnSpeedResult guards zero/negative duration against Infinity',
+      () {
+        expect(formatCdnSpeedResult(0, 1000), isNull);
+        final fast = formatCdnSpeedResult(256 * 1024, 0);
+        expect(fast, isNotNull);
+        expect(fast, isNot(contains('Infinity')));
+        expect(fast, isNot(contains('NaN')));
+        expect(formatCdnSpeedResult(2000000, 1000000), '2.00MB/s');
+      },
+    );
 
     test(
       'measureCdnByteStream computes speed on normal EOF below maxBytes (2 MiB regression)',
@@ -120,30 +137,36 @@ void main() {
       await controller.close();
     });
 
-    test('measureCdnByteStream computes partial speed on timeout if bytes arrived', () async {
-      final controller = StreamController<List<int>>();
-      final future = measureCdnByteStream(
-        controller.stream,
-        maxBytes: 4 * 1024 * 1024,
-        timeout: const Duration(milliseconds: 25),
-        elapsedMicrosecondsOverride: () => 25000,
-      );
+    test(
+      'measureCdnByteStream computes partial speed on timeout if bytes arrived',
+      () async {
+        final controller = StreamController<List<int>>();
+        final future = measureCdnByteStream(
+          controller.stream,
+          maxBytes: 4 * 1024 * 1024,
+          timeout: const Duration(milliseconds: 25),
+          elapsedMicrosecondsOverride: () => 25000,
+        );
 
-      controller.add(Uint8List(50000));
-      final res = await future;
-      expect(res, '2.00MB/s');
-      await controller.close();
-    });
+        controller.add(Uint8List(50000));
+        final res = await future;
+        expect(res, '2.00MB/s');
+        await controller.close();
+      },
+    );
 
-    test('measureCdnByteStream throws TimeoutException when zero bytes arrive', () async {
-      final controller = StreamController<List<int>>();
-      final future = measureCdnByteStream(
-        controller.stream,
-        timeout: const Duration(milliseconds: 20),
-      );
-      await expectLater(future, throwsA(isA<TimeoutException>()));
-      await controller.close();
-    });
+    test(
+      'measureCdnByteStream throws TimeoutException when zero bytes arrive',
+      () async {
+        final controller = StreamController<List<int>>();
+        final future = measureCdnByteStream(
+          controller.stream,
+          timeout: const Duration(milliseconds: 20),
+        );
+        await expectLater(future, throwsA(isA<TimeoutException>()));
+        await controller.close();
+      },
+    );
   });
 
   group('VideoUtils.getCdnUrl backupUrl selection', () {
@@ -153,15 +176,18 @@ void main() {
         'https://upos-sz-mirrorali.bilivideo.com/upgcxcode/01/video.m4s?os=alibv';
     const mcdn = 'https://example.mcdn.bilivideo.cn:4483/v1/resource/video.m4s';
 
-    test('backupUrl selects an alternate host instead of repeating urls.first', () {
-      expect(
-        VideoUtils.getCdnUrl(
-          [upos1, upos2],
-          defaultCDNService: CDNService.backupUrl,
-        ),
-        upos2,
-      );
-    });
+    test(
+      'backupUrl selects an alternate host instead of repeating urls.first',
+      () {
+        expect(
+          VideoUtils.getCdnUrl(
+            [upos1, upos2],
+            defaultCDNService: CDNService.backupUrl,
+          ),
+          upos2,
+        );
+      },
+    );
 
     test('backupUrl skips mcdn primary and selects valid upos backup', () {
       expect(
@@ -184,8 +210,81 @@ void main() {
     });
   });
 
+  group('CDN speed test URL selection', () {
+    test('does not count a different host as the Akamai result', () {
+      const urls = [
+        'https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/01/video.m4s',
+        'https://upos-sz-mirrorali.bilivideo.com/upgcxcode/01/video.m4s',
+      ];
+      expect(getCdnSpeedTestUrls(urls, CDNService.akamai), isEmpty);
+    });
+  });
+
   group('CdnSelectDialog widget speedtest flow', () {
-    testWidgets('updates subtitles from EOF and 403 without staying at ---', (
+    testWidgets(
+      'retries a 403 range request without Range and measures bytes',
+      (
+        tester,
+      ) async {
+        await tester.runAsync(
+          () => GStorage.setting.put(SettingBoxKey.cdnSpeedTest, true),
+        );
+        final sample = VideoItem(
+          id: VideoQuality.high1080.code,
+          quality: VideoQuality.high1080,
+          baseUrl:
+              'https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/01/video.m4s',
+          backupUrl: [
+            'https://upos-sz-mirrorali.bilivideo.com/upgcxcode/01/video.m4s',
+            'https://upos-hz-mirrorakam.akamaized.net/upgcxcode/01/video.m4s?hdnts=1',
+          ],
+        );
+
+        final adapter = _FakeCdnAdapter(
+          rejectRangeHosts: {CDNService.akamai.host!},
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CdnSelectDialog(
+                sample: sample,
+                dioBuilder: () => Dio()..httpClientAdapter = adapter,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.text('测速受限(403)'), findsNothing);
+        expect(
+          adapter.requests
+              .where((request) => request.uri.host == CDNService.akamai.host)
+              .any(
+                (request) => !request.headers.keys.any(
+                  (key) => key.toLowerCase() == 'range',
+                ),
+              ),
+          isTrue,
+        );
+        expect(find.text('---'), findsNothing);
+        expect(find.text('等待测速'), findsNothing);
+        expect(find.text('测速中...'), findsNothing);
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                ((w.data?.contains('MB/s') ?? false) ||
+                    (w.data?.contains('耗时过短') ?? false)),
+          ),
+          findsWidgets,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    testWidgets('keeps a persistent CDN 403 visible after retry', (
       tester,
     ) async {
       await tester.runAsync(
@@ -201,34 +300,21 @@ void main() {
           'https://upos-hz-mirrorakam.akamaized.net/upgcxcode/01/video.m4s?hdnts=1',
         ],
       );
-
+      final adapter = _FakeCdnAdapter(denyHosts: {CDNService.akamai.host!});
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: CdnSelectDialog(
               sample: sample,
-              dioBuilder: () => Dio()..httpClientAdapter = _FakeCdnAdapter(),
+              dioBuilder: () => Dio()..httpClientAdapter = adapter,
             ),
           ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pump(const Duration(milliseconds: 50));
-
       expect(find.text('测速受限(403)'), findsOneWidget);
       expect(find.text('---'), findsNothing);
-      expect(find.text('等待测速'), findsNothing);
-      expect(find.text('测速中...'), findsNothing);
-      expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is Text &&
-              ((w.data?.contains('MB/s') ?? false) ||
-                  (w.data?.contains('耗时过短') ?? false)),
-        ),
-        findsWidgets,
-      );
-
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });

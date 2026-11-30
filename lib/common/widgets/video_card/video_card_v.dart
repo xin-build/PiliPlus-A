@@ -16,7 +16,9 @@ import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/dimension_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/partition_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -249,6 +251,17 @@ class VideoCardV extends StatelessWidget {
           StatWidget(
             type: .danmaku,
             value: videoItem.stat.danmu,
+          ),
+        ],
+        if (Pref.showCardPartitionBadge &&
+            (videoItem.resolvedTname?.isNotEmpty ?? false)) ...[
+          const SizedBox(width: 6),
+          Flexible(
+            child: VideoPartitionChip(
+              tname: videoItem.resolvedTname!,
+              tid: videoItem.resolvedTid,
+              compact: true,
+            ),
           ),
         ],
         if (videoItem is RcmdVideoItemModel) ...[

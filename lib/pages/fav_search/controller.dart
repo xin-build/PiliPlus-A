@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/fav_order_type.dart';
@@ -26,12 +27,12 @@ class FavSearchController
 
   @override
   void onInit() {
-    final args = Get.arguments;
-    type = args['type'];
-    mediaId = args['mediaId'];
-    isOwner = args['isOwner'];
-    count = args['count'];
-    title = args['title'];
+    final args = RouteScope.argumentsOf() as Map? ?? const {};
+    type = args['type'] ?? 1;
+    mediaId = args['mediaId'] ?? 0;
+    isOwner = args['isOwner'] ?? false;
+    count = args['count'] ?? 0;
+    title = args['title'] ?? '';
     super.onInit();
   }
 

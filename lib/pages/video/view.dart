@@ -53,10 +53,12 @@ import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
+import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -86,7 +88,7 @@ class VideoDetailPageV extends StatefulWidget {
 
 class _VideoDetailPageVState extends State<VideoDetailPageV>
     with RouteAware, RouteAwareMixin, WidgetsBindingObserver {
-  final heroTag = Get.arguments['heroTag'];
+  late final String heroTag;
 
   late final VideoDetailController videoDetailController;
   late final VideoReplyController _videoReplyController;
@@ -146,23 +148,53 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   @override
   void initState() {
     super.initState();
+    final scopeArgs = RouteScope.argumentsOf(context);
+    heroTag =
+        (scopeArgs is Map ? scopeArgs['heroTag']?.toString() : null) ??
+        RouteScope.scopeTagOf(context) ??
+        'fallback_${DateTime.now().microsecondsSinceEpoch}';
 
-    videoDetailController = Get.put(VideoDetailController(), tag: heroTag);
+    videoDetailController = RouteScope.runWithContext(
+      context,
+      () => Get.put(VideoDetailController(), tag: heroTag),
+    );
 
-    introController = _initIntroCtr();
+    introController = RouteScope.runWithContext(context, _initIntroCtr);
 
     _setPlayCallBack();
 
-    if (videoDetailController.removeSafeArea) {
+    if (!videoDetailController.plPlayerController.isWindowInstance &&
+        videoDetailController.removeSafeArea) {
       hideSystemBar();
     }
 
     if (videoDetailController.showReply) {
-      _videoReplyController = Get.put(
-        VideoReplyController(heroTag: heroTag),
-        tag: heroTag,
+      _videoReplyController = RouteScope.runWithContext(
+        context,
+        () => Get.put(
+          VideoReplyController(heroTag: heroTag),
+          tag: heroTag,
+        ),
       );
     }
+
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<VideoReplyController>(tag: heroTag)) {
+        Get.delete<VideoReplyController>(tag: heroTag, force: true);
+      }
+      if (Get.isRegistered<UgcIntroController>(tag: heroTag)) {
+        Get.delete<UgcIntroController>(tag: heroTag, force: true);
+      }
+      if (Get.isRegistered<PgcIntroController>(tag: heroTag)) {
+        Get.delete<PgcIntroController>(tag: heroTag, force: true);
+      }
+      if (Get.isRegistered<LocalIntroController>(tag: heroTag)) {
+        Get.delete<LocalIntroController>(tag: heroTag, force: true);
+      }
+      if (Get.isRegistered<VideoDetailController>(tag: heroTag)) {
+        Get.delete<VideoDetailController>(tag: heroTag, force: true);
+      }
+    });
 
     videoSourceInit();
 
@@ -203,6 +235,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       (tag: heroTag, type: introController.runtimeType);
 
   void _setPlayCallBack() {
+    if (videoDetailController.plPlayerController.isWindowInstance) return;
     PlPlayerController.setPlayCallBack(
       playCallBack,
       playOwner: _playOwner,
@@ -422,6 +455,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         plPlayerController!.cid == videoDetailController.cid.value &&
         plPlayerController!.bvid == videoDetailController.bvid;
 
+    final hasAdoptedPip =
+        MultitaskWindowManager.maybeInstance?.adoptedPlayers.values
+            .contains(plPlayerController) ??
+        false;
+    if (hasAdoptedPip) {
+      return;
+    }
+
     plPlayerController?.isLive = false;
     if (videoDetailController.plPlayerController.playerStatus.isPlaying &&
         videoDetailController.playerStatus != PlayerStatus.playing) {
@@ -460,6 +501,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       }
       return;
     }
+    videoDetailController.videoState.value = false;
     if (videoDetailController.autoPlay) {
       videoDetailController.playerInit(
         autoplay: videoDetailController.playerStatus?.isPlaying ?? false,
@@ -1042,60 +1084,69 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   Widget _childWhenDisabledAlmostSquareInner(bool isFullScreen) {
     final shouldShowSeasonPanel = _shouldShowSeasonPanel;
-    final double height = maxHeight / 2.5;
-    final videoHeight = isFullScreen
-        ? maxHeight - (isWindowMode && !isPortrait ? 0 : padding.top)
-        : height;
-    final bottomHeight = maxHeight - height - padding.top;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: maxWidth,
-          height: videoHeight,
-          child: videoPlayer(
-            width: maxWidth,
-            height: videoHeight,
-          ),
-        ),
-        Offstage(
-          offstage: isFullScreen,
-          child: SizedBox(
-            width: maxWidth - padding.horizontal,
-            height: bottomHeight,
-            child: MiniScaffold(
-              key: videoDetailController.childKey,
-              body: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  buildTabBar(needIndicator: false),
-                  Expanded(
-                    child: Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availW = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : maxWidth;
+        final availH = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : maxHeight;
+        final double height = (availH / 2.5).floorToDouble();
+        final double videoHeight = isFullScreen ? availH : height;
+        final double bottomHeight = max(0.0, availH - height);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: availW,
+              height: videoHeight,
+              child: videoPlayer(
+                width: availW,
+                height: videoHeight,
+              ),
+            ),
+            Offstage(
+              offstage: isFullScreen,
+              child: SizedBox(
+                width: availW,
+                height: bottomHeight,
+                child: MiniScaffold(
+                    key: videoDetailController.childKey,
+                    body: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        buildTabBar(needIndicator: false),
                         Expanded(
-                          child: videoIntro(
-                            width: () {
-                              double flex = 1;
-                              if (videoDetailController.showReply) flex++;
-                              if (shouldShowSeasonPanel) flex++;
-                              return maxWidth / flex;
-                            }(),
-                            height: bottomHeight,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: videoIntro(
+                                  width: () {
+                                    double flex = 1;
+                                    if (videoDetailController.showReply) flex++;
+                                    if (shouldShowSeasonPanel) flex++;
+                                    return availW / flex;
+                                  }(),
+                                  height: bottomHeight,
+                                ),
+                              ),
+                              if (videoDetailController.showReply)
+                                Expanded(child: videoReplyPanel()),
+                              if (shouldShowSeasonPanel)
+                                Expanded(child: seasonPanel),
+                            ],
                           ),
                         ),
-                        if (videoDetailController.showReply)
-                          Expanded(child: videoReplyPanel()),
-                        if (shouldShowSeasonPanel) Expanded(child: seasonPanel),
                       ],
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -1201,11 +1252,34 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               ImageUtils.downloadImg([videoDetailController.cover.value]),
           child: const Text('保存封面'),
         ),
-      if (!videoDetailController.isFileSource && videoDetailController.isUgc)
+      if (!videoDetailController.isFileSource && videoDetailController.isUgc) ...[
         PopupMenuItem(
           onTap: videoDetailController.toAudioPage,
           child: const Text('听音频'),
         ),
+        PopupMenuItem(
+          onTap: () async {
+            final curProgress =
+                videoDetailController.plPlayerController.position.value;
+            videoDetailController.plPlayerController.pause();
+            final res = await Get.toNamed(
+              '/story',
+              arguments: {
+                'aid': videoDetailController.aid,
+                'cid': videoDetailController.cid.value,
+                'bvid': videoDetailController.bvid,
+                'progress': curProgress * 1000,
+              },
+            );
+            if (res is int && res > 0 && mounted) {
+              await videoDetailController.plPlayerController.seekTo(
+                Duration(milliseconds: res),
+              );
+            }
+          },
+          child: const Text('切换短视频模式'),
+        ),
+      ],
       PopupMenuItem(
         onTap: () {
           if (!Accounts.main.isLogin) {
@@ -1234,7 +1308,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     child: Obx(
       () {
         final owner = PlPlayerController.rxPlayOwner.value;
-        final isOwnedByOther = owner != null && owner != _playOwner;
+        final isOwnedByOther =
+            !(plPlayerController?.isWindowInstance ?? false) &&
+            owner != null &&
+            owner != _playOwner;
         if (!videoDetailController.videoState.value ||
             !videoDetailController.autoPlay ||
             plPlayerController?.rxVideoController.value == null ||
@@ -1289,9 +1366,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       child = plPlayer(width: maxWidth, height: maxHeight, isPipMode: true);
     } else if (!videoDetailController.horizontalScreen) {
       child = childWhenDisabled;
-    } else if (maxWidth / maxHeight >= kScreenRatio) {
+    } else if (maxWidth / maxHeight >= kScreenRatio && maxWidth >= 560) {
       child = childWhenDisabledLandscape;
-    } else if (maxWidth / Style.aspectRatio16x9 < 0.4 * maxHeight) {
+    } else if (maxWidth < 560 || maxWidth / Style.aspectRatio16x9 < 0.4 * maxHeight) {
       child = childWhenDisabled;
     } else {
       child = childWhenDisabledAlmostSquare;

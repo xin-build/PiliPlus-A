@@ -3,12 +3,11 @@ import 'package:PiliPlus/models/model_owner.dart';
 import 'package:PiliPlus/models/model_video.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
+import 'package:PiliPlus/utils/partition_catalog.dart';
 
 // 稍后再看, 排行榜等网页返回也使用该类
 class HotVideoItemModel extends HorizontalVideoModel with MultiSelectData {
   int? videos;
-  int? tid;
-  String? tname;
   int? copyright;
   int? ctime;
   int? state;
@@ -20,8 +19,17 @@ class HotVideoItemModel extends HorizontalVideoModel with MultiSelectData {
     cid = json["cid"];
     bvid = json["bvid"];
     videos = json["videos"];
-    tid = json["tid"];
-    tname = json["tname"];
+    tid = (json["tid"] as num?)?.toInt();
+    tidV2 = (json["tid_v2"] as num?)?.toInt();
+    tnameV2 = json["tname_v2"] as String?;
+    final rawTname = json["tname"] as String?;
+    tname = PartitionCatalog.resolveDisplayName(
+          tid: tid,
+          tidV2: tidV2,
+          tname: rawTname,
+          tnameV2: tnameV2,
+        ) ??
+        rawTname;
     copyright = json["copyright"];
     cover = json["pic"];
     title = json["title"];

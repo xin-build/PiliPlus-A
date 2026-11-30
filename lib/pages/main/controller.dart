@@ -225,15 +225,18 @@ class MainController extends GetxController
   }
 
   void setNavBarConfig() {
-    List<int>? navBarSort =
-        (GStorage.setting.get(SettingBoxKey.navBarSort) as List?)?.fromCast();
+    final navBarSort = GStorage.setting.get(SettingBoxKey.navBarSort);
     late final List<NavigationBarType> navigationBars;
-    if (navBarSort == null || navBarSort.isEmpty) {
+    if (navBarSort is! List || navBarSort.isEmpty) {
       navigationBars = NavigationBarType.values;
     } else {
-      navigationBars = navBarSort
+      final parsed = navBarSort
+          .whereType<int>()
+          .where((e) => e >= 0 && e < NavigationBarType.values.length)
+          .toSet()
           .map(NavigationBarType.values.elementAt)
           .toList();
+      navigationBars = parsed.isEmpty ? [NavigationBarType.home] : parsed;
     }
     this.navigationBars = navigationBars;
     final defPage = Pref.defaultHomePage;
@@ -289,9 +292,9 @@ class MainController extends GetxController
   }
 
   void setIndex(int value) {
+    final currentNav = navigationBars.getOrNull(value);
+    if (currentNav == null) return;
     feedBack();
-
-    final currentNav = navigationBars[value];
     if (value != selectedIndex.value) {
       selectedIndex.value = value;
       if (mainTabBarView) {

@@ -319,7 +319,8 @@ class _PlayerFocusState extends State<PlayerFocus> {
         if (isDigit1 || key == LogicalKeyboardKey.digit2) {
           if (HardwareKeyboard.instance.isShiftPressed && hasPlayer) {
             final speed = isDigit1 ? 1.0 : 2.0;
-            if (speed != plPlayerController.playbackSpeed) {
+            if (speed != plPlayerController.playbackSpeed ||
+                speed != plPlayerController.videoPlayerController?.state.rate) {
               plPlayerController.setPlaybackSpeed(speed);
             }
             SmartDialog.showToast('${speed}x播放');

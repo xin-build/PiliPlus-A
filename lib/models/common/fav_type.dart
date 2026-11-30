@@ -1,5 +1,6 @@
 import 'package:PiliPlus/pages/fav/article/view.dart';
 import 'package:PiliPlus/pages/fav/cheese/view.dart';
+import 'package:PiliPlus/pages/fav/workshop/view.dart';
 import 'package:PiliPlus/pages/fav/note/view.dart';
 import 'package:PiliPlus/pages/fav/pgc/view.dart';
 import 'package:PiliPlus/pages/fav/topic/view.dart';
@@ -14,6 +15,7 @@ enum FavTabType {
   note('笔记', FavNotePage()),
   topic('话题', FavTopicPage()),
   cheese('课堂', FavCheesePage()),
+  workshop('工坊', FavWorkshopPage()),
   ;
 
   final String title;

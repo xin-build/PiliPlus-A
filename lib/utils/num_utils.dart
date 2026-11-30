@@ -1,7 +1,21 @@
 import 'package:PiliPlus/utils/extension/num_ext.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 
 abstract final class NumUtils {
+  static bool? _useExactFormat;
+
+  static bool get useExactFormat {
+    if (_useExactFormat case final value?) return value;
+    try {
+      return _useExactFormat = Pref.exactNumberFormat;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static set useExactFormat(bool value) => _useExactFormat = value;
+
   static final _numRegExp = RegExp(r'([\d\.]+)([千万亿])?');
 
   static int _getUnit(String? unit) {
@@ -30,7 +44,7 @@ abstract final class NumUtils {
     }
   }
 
-  static String numFormat(dynamic number) {
+  static String numFormat(dynamic number, {bool? exact}) {
     if (number == null) {
       return '0';
     }
@@ -39,6 +53,10 @@ abstract final class NumUtils {
       if (number is String) {
         return number;
       }
+    }
+
+    if (exact ?? useExactFormat) {
+      return number.toString();
     }
 
     String format(first, second) {

@@ -16,11 +16,19 @@ import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
+
+/// Desktop uses the PC bottom-navigation layout by default; the explicit
+/// sidebar preference remains an override on every form factor.
+@visibleForTesting
+bool shouldUseBottomNavigationBar({
+  required bool useSideBar,
+  required bool isDesktop,
+  required bool isPortrait,
+}) => !useSideBar && (isDesktop || isPortrait);
 
 class MainApp extends StatefulWidget {
   const MainApp({super.key});
@@ -71,9 +79,11 @@ class _MainAppState extends PopScopeState<MainApp>
         );
       }
     }
-    if (!_mainController.useSideBar) {
-      _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
-    }
+    _mainController.useBottomNav = shouldUseBottomNavigationBar(
+      useSideBar: _mainController.useSideBar,
+      isDesktop: PlatformUtils.isDesktop,
+      isPortrait: MediaQuery.isPortraitOf(context),
+    );
   }
 
   @override
@@ -113,7 +123,7 @@ class _MainAppState extends PopScopeState<MainApp>
     }
     removeObserverMobile(this);
     PiliScheme.listener?.cancel();
-    GStorage.close();
+    // Other routes still use app-wide storage after the home page unmounts.
     super.dispose();
   }
 

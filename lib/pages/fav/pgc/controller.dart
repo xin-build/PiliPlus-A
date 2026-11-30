@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
@@ -13,6 +14,7 @@ class FavPgcController
     extends MultiSelectController<FavPgcData, FavPgcItemModel> {
   final int type;
   final int followStatus;
+  late final String? _scopeTag = RouteScope.scopeTagOf();
 
   FavPgcController(this.type, this.followStatus);
 
@@ -76,7 +78,10 @@ class FavPgcController
     );
     if (res case Success(:final response)) {
       try {
-        final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
+        final siblingTag = _scopeTag == null
+            ? '$type$followStatus'
+            : '${_scopeTag}::$type$followStatus';
+        final ctr = Get.find<FavPgcController>(tag: siblingTag);
         if (ctr.loadingState.value case Success(:final response)) {
           response?.insertAll(
             0,
@@ -106,7 +111,10 @@ class FavPgcController
       final item = list.removeAt(index);
       loadingState.refresh();
       try {
-        final ctr = Get.find<FavPgcController>(tag: '$type$followStatus');
+        final siblingTag = _scopeTag == null
+            ? '$type$followStatus'
+            : '${_scopeTag}::$type$followStatus';
+        final ctr = Get.find<FavPgcController>(tag: siblingTag);
         if (ctr.loadingState.value case Success(:final response)) {
           response?.insert(0, item);
           ctr

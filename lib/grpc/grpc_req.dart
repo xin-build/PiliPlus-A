@@ -5,12 +5,14 @@ import 'package:PiliPlus/grpc/bilibili/rpc.pb.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:archive/archive.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, compute;
 import 'package:protobuf/protobuf.dart' show GeneratedMessage;
 
 abstract final class GrpcReq {
   static const _isolateSize = 256 * 1024;
+  static const _gzipMinLength = 64;
 
   static final options = Options(
     contentType: 'application/grpc',
@@ -18,8 +20,12 @@ abstract final class GrpcReq {
   );
 
   static Uint8List compressProtobuf(Uint8List proto) {
+    final compress = proto.length > _gzipMinLength;
+    if (compress) {
+      proto = const GZipEncoder().encodeBytes(proto);
+    }
     return Uint8List(5 + proto.length)
-      ..[0] = 0
+      ..[0] = compress ? 1 : 0
       ..buffer.asByteData(1, 4).setInt32(0, proto.length, Endian.big)
       ..setAll(5, proto);
   }

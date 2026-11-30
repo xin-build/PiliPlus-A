@@ -8,6 +8,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:collection/collection.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPicker;
@@ -47,6 +48,99 @@ class ShutdownTimerService {
   bool _isWaiting = false;
   bool get isWaiting => _isWaiting;
   bool _waitUntilCompleted = false;
+  String? _lastRemindedWindowKey;
+
+  /// 将一天中的分钟数格式化为 `HH:mm`。
+  static String formatMinutesOfDay(int minutes) {
+    final normalized = minutes.clamp(0, 1439);
+    final h = (normalized ~/ 60).toString().padLeft(2, '0');
+    final m = (normalized % 60).toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  /// 判断指定时刻 [now] 是否处于 `[startMinutes, endMinutes)` 睡眠提醒时段内。
+  /// 支持跨午夜时段（如 `23:00` 到次日 `07:00`）。
+  static bool isInSleepWindow(
+    DateTime now, {
+    required int startMinutes,
+    required int endMinutes,
+  }) {
+    final current = now.hour * 60 + now.minute;
+    if (startMinutes == endMinutes) {
+      return true;
+    }
+    if (startMinutes < endMinutes) {
+      return current >= startMinutes && current < endMinutes;
+    }
+    return current >= startMinutes || current < endMinutes;
+  }
+
+  static String _sleepWindowKey(
+    DateTime now, {
+    required int startMinutes,
+    required int endMinutes,
+  }) {
+    final current = now.hour * 60 + now.minute;
+    final anchorDate = (startMinutes > endMinutes && current < endMinutes)
+        ? DateTime(now.year, now.month, now.day).subtract(
+            const Duration(days: 1),
+          )
+        : DateTime(now.year, now.month, now.day);
+    return '${anchorDate.year}-${anchorDate.month}-${anchorDate.day}_$startMinutes-$endMinutes';
+  }
+
+  static bool _readBoolPref(bool Function() getter) {
+    try {
+      return getter();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static int _readIntPref(int Function() getter, int fallback) {
+    try {
+      return getter();
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  /// 重置当前睡眠提醒去重记录（修改时段或切换开关后调用）。
+  void resetSleepReminderSession() {
+    _lastRemindedWindowKey = null;
+  }
+
+  /// 检查当前是否处于已开启的睡眠提醒时段，每个时段仅提醒一次。
+  bool checkSleepReminder({
+    DateTime? now,
+    bool? enabled,
+    int? startMinutes,
+    int? endMinutes,
+    VoidCallback? onRemind,
+  }) {
+    final isEnabled = enabled ?? _readBoolPref(() => Pref.enableSleepReminder);
+    if (!isEnabled) return false;
+    final start =
+        startMinutes ?? _readIntPref(() => Pref.sleepReminderStart, 23 * 60);
+    final end = endMinutes ?? _readIntPref(() => Pref.sleepReminderEnd, 7 * 60);
+    final time = now ?? DateTime.now();
+    if (!isInSleepWindow(time, startMinutes: start, endMinutes: end)) {
+      return false;
+    }
+    final key = _sleepWindowKey(time, startMinutes: start, endMinutes: end);
+    if (_lastRemindedWindowKey == key) {
+      return false;
+    }
+    _lastRemindedWindowKey = key;
+    if (onRemind != null) {
+      onRemind();
+    } else {
+      SmartDialog.showToast(
+        '已进入睡眠提醒时段（${formatMinutesOfDay(start)} - ${formatMinutesOfDay(end)}），注意休息',
+      );
+    }
+    return true;
+  }
 
   void _stopTimer() {
     if (_shutdownTimer != null) {
@@ -322,6 +416,17 @@ class ShutdownTimerService {
                   ),
                 ],
                 const SizedBox(height: 5),
+                if (_readBoolPref(() => Pref.enableSleepReminder))
+                  Padding(
+                    padding: const .fromLTRB(18, 2, 18, 6),
+                    child: Text(
+                      '睡眠提醒时段: ${formatMinutesOfDay(_readIntPref(() => Pref.sleepReminderStart, 23 * 60))} - ${formatMinutesOfDay(_readIntPref(() => Pref.sleepReminderEnd, 7 * 60))}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                  ),
                 Padding(
                   padding: const .only(left: 18),
                   child: Builder(

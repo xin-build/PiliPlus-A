@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/sub/sub/list.dart';
@@ -5,7 +6,6 @@ import 'package:PiliPlus/models_new/sub/sub_detail/data.dart';
 import 'package:PiliPlus/models_new/sub/sub_detail/media.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/pages/common/page_order/page_order_mixin.dart';
-import 'package:get/get.dart';
 
 class SubDetailController
     extends CommonListController<SubDetailData, SubDetailItemModel>
@@ -24,10 +24,11 @@ class SubDetailController
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
-    id = args['id'];
-    subInfo = args['subInfo'];
-    heroTag = args['heroTag'];
+    final args = RouteScope.argumentsOf();
+    final params = RouteScope.parametersOf();
+    id = args?['id'] ?? int.tryParse(params['id'] ?? '') ?? 0;
+    subInfo = args?['subInfo'];
+    heroTag = args?['heroTag'];
 
     if (count != 0) {
       updatePageOrderOnly(true);

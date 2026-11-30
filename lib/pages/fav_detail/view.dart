@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -42,11 +43,37 @@ class _FavDetailPageState extends State<FavDetailPage>
   @override
   void initState() {
     super.initState();
-    mediaId = Get.parameters['mediaId']!;
-    controller = Get.put(
-      FavDetailController(),
-      tag: Utils.makeHeroTag(mediaId),
-    );
+    final params = RouteScope.parametersOf(context);
+    mediaId = params['mediaId'] ?? '';
+    final tag = RouteScope.isInMiniWindow(context)
+        ? RouteScope.tagOf(context, 'fav_$mediaId')
+        : Utils.makeHeroTag(mediaId);
+    final mergedParams = <String, String>{
+      for (final e in params.entries)
+        if (e.value != null) e.key: e.value!,
+      'heroTag': tag,
+    };
+    final miniData = MiniWindowRouteScope.maybeOf(context);
+    if (miniData != null) {
+      final childData = MiniWindowRouteData(
+        windowId: miniData.windowId,
+        scopeTag: miniData.scopeTag,
+        arguments: miniData.arguments,
+        parameters: mergedParams,
+        isolatedPlayer: miniData.isolatedPlayer,
+      );
+      controller = RouteScope.runWithData(
+        childData,
+        () => Get.put(FavDetailController(), tag: tag),
+      );
+      RouteScope.registerDisposer(context, () {
+        if (Get.isRegistered<FavDetailController>(tag: tag)) {
+          Get.delete<FavDetailController>(tag: tag, force: true);
+        }
+      });
+    } else {
+      controller = Get.put(FavDetailController(), tag: tag);
+    }
   }
 
   late EdgeInsets padding;

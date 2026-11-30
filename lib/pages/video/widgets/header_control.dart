@@ -36,6 +36,7 @@ import 'package:PiliPlus/pages/video/widgets/header_mixin.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
+import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService, ShutdownPanel;
 import 'package:PiliPlus/utils/accounts.dart';
@@ -250,6 +251,8 @@ class HeaderControl extends StatefulWidget {
         context,
         mid: () => int.parse(extra.mid),
         ReportOptions.danmakuReport,
+        withContent: ReportOptions.danmakuReportCheck,
+        contentRequired: ReportOptions.danmakuReportCheck,
         (reasonType, reasonDesc, banUid) {
           if (banUid) {
             final filter = ctr.filters;
@@ -260,10 +263,10 @@ class HeaderControl extends StatefulWidget {
             DanmakuFilterHttp.danmakuFilterAdd(filter: extra.mid, type: 2);
           }
           return DanmakuHttp.danmakuReport(
-            reason: reasonType == 0 ? 11 : reasonType,
+            reason: reasonType,
             cid: ctr.cid!,
             id: extra.id,
-            content: reasonType == 0 ? reasonDesc : null,
+            content: reasonDesc,
           );
         },
       );
@@ -282,6 +285,8 @@ class HeaderControl extends StatefulWidget {
       return autoWrapReportDialog(
         context,
         ReportOptions.liveDanmakuReport,
+        withContent: ReportOptions.liveDanmakuReportCheck,
+        contentRequired: ReportOptions.liveDanmakuReportCheck,
         (reasonType, reasonDesc, banUid) {
           // if (banUid) {
           //   final filter = ctr.filters;
@@ -496,7 +501,8 @@ class HeaderControlState extends State<HeaderControl>
                         onTap: () => showPlayerVolumeDialog(
                           context,
                           () => (context as Element).markNeedsBuild(),
-                          onChanged: player.setVolume,
+                          onChanged: (v) =>
+                              plPlayerController.setVolumeCapped(player, v / 100),
                         ),
                       ),
                     ),
@@ -1188,6 +1194,7 @@ class HeaderControlState extends State<HeaderControl>
                         final res = await VideoHttp.getSubtitles(
                           url,
                           format: format,
+                          convertToSimp: item.convertToSimp,
                         );
                         if (res == null) return;
                         subtitle = res;
@@ -1202,7 +1209,9 @@ class HeaderControlState extends State<HeaderControl>
                     case .json:
                       final res = await SubtitleUtils.getSubtitle(url);
                       if (res == null) return;
-                      bytes = res;
+                      bytes = item.convertToSimp
+                          ? SubtitleUtils.convertJsonBytesToSimp(res)
+                          : res;
                   }
                   final videoDetail = introController.videoDetail.value;
                   final name =
@@ -1874,9 +1883,46 @@ class HeaderControlState extends State<HeaderControl>
                     ),
                   ),
                 ),
+                SizedBox(
+                  width: btnWidth,
+                  height: btnHeight,
+                  child: IconButton(
+                    tooltip: '应用内画中画',
+                    style: btnStyle,
+                    onPressed: () {
+                      final liveTitle = videoDetailCtr.isFileSource
+                          ? videoDetailCtr.args['title']?.toString()
+                          : introController.videoDetail.value.title;
+                      MultitaskWindowManager.to.enterInAppVideoPip(
+                        title: liveTitle,
+                        subtitle: videoDetailCtr.bvid,
+                        mediaArguments: {
+                          ...videoDetailCtr.args,
+                          'aid': videoDetailCtr.aid,
+                          'bvid': videoDetailCtr.bvid,
+                          'cid': videoDetailCtr.cid.value,
+                          'videoType': videoDetailCtr.videoType,
+                          'epId': ?videoDetailCtr.epId,
+                          'seasonId': ?videoDetailCtr.seasonId,
+                          'pgcType': ?videoDetailCtr.pgcType,
+                          'cover': videoDetailCtr.cover.value,
+                          if (liveTitle != null && liveTitle.isNotEmpty)
+                            'title': liveTitle,
+                          'progress': plPlayerController.positionInMilliseconds,
+                        },
+                        viewportSize: MediaQuery.sizeOf(context),
+                      );
+                    },
+                    icon: const Icon(
+                      Icons.picture_in_picture_alt_rounded,
+                      size: 19,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
                 if ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
                     (Platform.isIOS && IOSPipHelper.isAvailable) ||
-                    (PlatformUtils.isDesktop && !isFullScreen))
+                    PlatformUtils.isDesktop)
                   SizedBox(
                     width: btnWidth,
                     height: btnHeight,
@@ -1884,11 +1930,29 @@ class HeaderControlState extends State<HeaderControl>
                       tooltip: '画中画',
                       style: btnStyle,
                       onPressed: () {
-                        if (PlatformUtils.isDesktop) {
-                          plPlayerController.toggleDesktopPip();
-                        } else {
-                          plPlayerController.enterPip();
-                        }
+                        final liveTitle = videoDetailCtr.isFileSource
+                            ? videoDetailCtr.args['title']?.toString()
+                            : introController.videoDetail.value.title;
+                        MultitaskWindowManager.to.triggerPipWithAutoFallback(
+                          playerController: plPlayerController,
+                          title: liveTitle,
+                          subtitle: videoDetailCtr.bvid,
+                          mediaArguments: {
+                            ...videoDetailCtr.args,
+                            'aid': videoDetailCtr.aid,
+                            'bvid': videoDetailCtr.bvid,
+                            'cid': videoDetailCtr.cid.value,
+                            'videoType': videoDetailCtr.videoType,
+                            'epId': ?videoDetailCtr.epId,
+                            'seasonId': ?videoDetailCtr.seasonId,
+                            'pgcType': ?videoDetailCtr.pgcType,
+                            'cover': videoDetailCtr.cover.value,
+                            if (liveTitle != null && liveTitle.isNotEmpty)
+                              'title': liveTitle,
+                            'progress': plPlayerController.positionInMilliseconds,
+                          },
+                          viewportSize: MediaQuery.sizeOf(context),
+                        );
                       },
                       icon: const Icon(
                         Icons.picture_in_picture_outlined,

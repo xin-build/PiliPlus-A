@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/models/common/member/search_type.dart';
 import 'package:PiliPlus/pages/member_search/child/controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
@@ -11,14 +12,16 @@ class MemberSearchController extends GetxController
   late final TabController tabController;
   late final TextEditingController editingController;
 
-  final mid = Get.parameters['mid']!;
-  final uname = Get.parameters['uname'];
+  final mid = RouteScope.parametersOf()['mid']!;
+  final uname = RouteScope.parametersOf()['uname'];
 
   final RxBool hasData = false.obs;
   final RxList<int> counts = <int>[-1, -1].obs;
 
   late final MemberSearchChildController arcCtr;
   late final MemberSearchChildController dynCtr;
+  late final String _arcTag;
+  late final String _dynTag;
 
   @override
   void onInit() {
@@ -26,13 +29,15 @@ class MemberSearchController extends GetxController
     focusNode = FocusNode();
     editingController = TextEditingController();
     tabController = TabController(vsync: this, length: 2);
+    _arcTag = Utils.generateRandomString(8);
+    _dynTag = Utils.generateRandomString(8);
     arcCtr = Get.put(
       MemberSearchChildController(this, MemberSearchType.archive),
-      tag: Utils.generateRandomString(8),
+      tag: _arcTag,
     );
     dynCtr = Get.put(
       MemberSearchChildController(this, MemberSearchType.dynamic),
-      tag: Utils.generateRandomString(8),
+      tag: _dynTag,
     );
   }
 
@@ -64,6 +69,12 @@ class MemberSearchController extends GetxController
     focusNode.dispose();
     tabController.dispose();
     editingController.dispose();
+    if (Get.isRegistered<MemberSearchChildController>(tag: _arcTag)) {
+      Get.delete<MemberSearchChildController>(tag: _arcTag, force: true);
+    }
+    if (Get.isRegistered<MemberSearchChildController>(tag: _dynTag)) {
+      Get.delete<MemberSearchChildController>(tag: _dynTag, force: true);
+    }
     super.onClose();
   }
 }

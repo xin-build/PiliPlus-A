@@ -226,6 +226,12 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
               onChanged: (val) =>
                   setState(() => enableAutoLongPressSpeed = val),
             ),
+            SetSwitchItem(
+              title: '上滑锁定倍速',
+              subtitle: '长按视频快放期间手指上滑即可锁定当前倍速，松手保持不恢复',
+              setKey: SettingBoxKey.enableSwipeUpSpeedLock,
+              defaultVal: Pref.enableSwipeUpSpeedLock,
+            ),
             if (!enableAutoLongPressSpeed)
               ListTile(
                 title: const Text('默认长按倍速'),

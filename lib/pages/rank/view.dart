@@ -6,7 +6,9 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class RankPage extends StatefulWidget {
-  const RankPage({super.key});
+  const RankPage({super.key, this.initialType});
+
+  final RankType? initialType;
 
   @override
   State<RankPage> createState() => _RankPageState();
@@ -14,7 +16,10 @@ class RankPage extends StatefulWidget {
 
 class _RankPageState extends State<RankPage>
     with AutomaticKeepAliveClientMixin {
-  final RankController _rankController = Get.put(RankController());
+  late final RankController _rankController = Get.put(
+    RankController(initialType: widget.initialType),
+    tag: widget.initialType?.name,
+  );
 
   @override
   bool get wantKeepAlive => true;

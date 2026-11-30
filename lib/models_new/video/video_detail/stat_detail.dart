@@ -6,4 +6,6 @@ abstract class StatDetail {
   int? reply;
   int? share;
   int? view;
+  int nowRank = 0;
+  int hisRank = 0;
 }

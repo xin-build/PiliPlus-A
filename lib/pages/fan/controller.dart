@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/fan.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
@@ -14,7 +15,7 @@ class FansController extends FollowTypeController {
 
   @override
   void init() {
-    final Map? args = Get.arguments;
+    final Map? args = RouteScope.argumentsOf() as Map?;
     final ownerMid = Accounts.main.mid;
     final int? mid = args?['mid'];
     this.mid = mid ?? ownerMid;

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/article_list/view.dart';
 import 'package:PiliPlus/pages/audio/view.dart';
@@ -48,6 +49,7 @@ import 'package:PiliPlus/pages/msg_feed_top/reply_me/view.dart';
 import 'package:PiliPlus/pages/msg_feed_top/sys_msg/view.dart';
 import 'package:PiliPlus/pages/music/view.dart';
 import 'package:PiliPlus/pages/my_reply/view.dart';
+import 'package:PiliPlus/pages/podcast/view.dart';
 import 'package:PiliPlus/pages/popular_precious/view.dart';
 import 'package:PiliPlus/pages/popular_series/view.dart';
 import 'package:PiliPlus/pages/search/view.dart';
@@ -62,6 +64,7 @@ import 'package:PiliPlus/pages/setting/pages/logs.dart';
 import 'package:PiliPlus/pages/setting/pages/play_speed_set.dart';
 import 'package:PiliPlus/pages/setting/view.dart';
 import 'package:PiliPlus/pages/settings_search/view.dart';
+import 'package:PiliPlus/pages/space_garb/view.dart';
 import 'package:PiliPlus/pages/space_setting/view.dart';
 import 'package:PiliPlus/pages/sponsor_block/view.dart';
 import 'package:PiliPlus/pages/subscription/view.dart';
@@ -70,7 +73,17 @@ import 'package:PiliPlus/pages/video/view.dart';
 import 'package:PiliPlus/pages/webview/view.dart';
 import 'package:PiliPlus/pages/whisper/view.dart';
 import 'package:PiliPlus/pages/whisper_detail/view.dart';
+import 'package:PiliPlus/pages/workshop/view.dart';
+import 'package:PiliPlus/pages/mall/view.dart';
+import 'package:PiliPlus/pages/story/view.dart';
+import 'package:PiliPlus/pages/creator/creator_center_page.dart';
+import 'package:PiliPlus/pages/creator/manuscripts_page.dart';
+import 'package:PiliPlus/pages/creator/publish_edit_video_page.dart';
+import 'package:PiliPlus/pages/file_manager/view.dart';
+import 'package:PiliPlus/pages/ai_agent/view.dart';
+import 'package:PiliPlus/router/media_route_args.dart';
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
 
 class Routes {
   static final List<GetPage<dynamic>> getPages = [
@@ -80,7 +93,12 @@ class Routes {
     // 热门
     GetPage(name: '/hot', page: () => const HotPage()),
     // 视频详情
-    GetPage(name: '/videoV', page: () => const VideoDetailPageV()),
+    GetPage(
+      name: '/videoV',
+      page: () => validVideoArguments(RouteScope.argumentsOf())
+          ? const VideoDetailPageV()
+          : const _UnavailableMediaPage('视频'),
+    ),
     //
     GetPage(name: '/webview', page: () => const WebviewPage()),
     // 设置
@@ -106,7 +124,12 @@ class Routes {
     // 粉丝
     GetPage(name: '/fan', page: () => const FansPage()),
     // 直播详情
-    GetPage(name: '/liveRoom', page: () => const LiveRoomPage()),
+    GetPage(
+      name: '/liveRoom',
+      page: () => validLiveRoomArguments(RouteScope.argumentsOf())
+          ? const LiveRoomPage()
+          : const _UnavailableMediaPage('直播间'),
+    ),
     // 用户中心
     GetPage(name: '/member', page: () => const MemberPage()),
     GetPage(name: '/memberSearch', page: () => const MemberSearchPage()),
@@ -182,5 +205,27 @@ class Routes {
     GetPage(name: '/memberGuard', page: () => const MemberGuard()),
     GetPage(name: '/bubble', page: () => const BubblePage()),
     GetPage(name: '/fansMedal', page: () => const FansMedalPage()),
+    GetPage(name: '/workshop', page: () => const WorkshopPage()),
+    GetPage(name: '/mall', page: () => const MallPage()),
+    GetPage(name: '/podcast', page: () => const PodcastPage()),
+    GetPage(name: '/spaceGarb', page: () => const SpaceGarbPage()),
+    GetPage(name: '/story', page: () => const StoryPage()),
+    GetPage(name: '/creator', page: () => const CreatorCenterPage()),
+    GetPage(name: '/manuscripts', page: () => const ManuscriptsPage()),
+    GetPage(name: '/publishVideo', page: () => const PublishEditVideoPage()),
+    GetPage(name: '/editVideo', page: () => const PublishEditVideoPage()),
+    GetPage(name: '/fileManager', page: () => const FileManagerPage()),
+    GetPage(name: '/aiAgent', page: () => const AiAgentPage()),
   ];
+}
+
+class _UnavailableMediaPage extends StatelessWidget {
+  const _UnavailableMediaPage(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(label)),
+    body: Center(child: Text('$label信息已失效，请重新打开。')),
+  );
 }

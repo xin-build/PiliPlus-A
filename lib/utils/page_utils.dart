@@ -19,6 +19,7 @@ import 'package:PiliPlus/pages/common/publish/publish_route.dart';
 import 'package:PiliPlus/pages/contact/view.dart';
 import 'package:PiliPlus/pages/fav_panel/view.dart';
 import 'package:PiliPlus/pages/share/view.dart';
+import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -192,10 +193,11 @@ abstract final class PageUtils {
   }
 
   static bool _fitsInAndroidRequirements(int width, int height) {
+    if (width <= 0 || height <= 0) return false;
     final aspectRatio = width / height;
     const min = 1 / 2.39;
     const max = 2.39;
-    return (min <= aspectRatio) && (aspectRatio <= max);
+    return aspectRatio.isFinite && (min <= aspectRatio) && (aspectRatio <= max);
   }
 
   static void enterPip({
@@ -205,20 +207,20 @@ abstract final class PageUtils {
     required bool isLive,
     required bool isPlaying,
   }) {
-    if (width != null &&
-        height != null &&
-        !_fitsInAndroidRequirements(width, height)) {
-      if (height > width) {
-        width = 9;
-        height = 16;
+    int safeW = (width != null && width > 0) ? width : 16;
+    int safeH = (height != null && height > 0) ? height : 9;
+    if (!_fitsInAndroidRequirements(safeW, safeH)) {
+      if (safeH > safeW) {
+        safeW = 9;
+        safeH = 16;
       } else {
-        width = 16;
-        height = 9;
+        safeW = 16;
+        safeH = 9;
       }
     }
     PiliAndroidHelper.enterPip(
-      width ?? 16,
-      height ?? 9,
+      safeW,
+      safeH,
       autoEnter: autoEnter,
       isLive: isLive,
       isPlaying: isPlaying,
@@ -510,6 +512,7 @@ abstract final class PageUtils {
     if (roomId == null) {
       return;
     }
+    MultitaskWindowManager.maybeInstance?.prepareForMediaNavigation();
     Get.offOrToNamed(
       '/liveRoom',
       arguments: roomId,
@@ -536,6 +539,7 @@ abstract final class PageUtils {
     int? rootRpId,
     int? secondRpId,
   }) {
+    MultitaskWindowManager.maybeInstance?.prepareForMediaNavigation();
     final arguments = {
       'aid': aid ?? IdUtils.bv2av(bvid!),
       'bvid': bvid ?? IdUtils.av2bv(aid!),

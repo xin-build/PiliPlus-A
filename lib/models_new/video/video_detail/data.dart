@@ -9,12 +9,17 @@ import 'package:PiliPlus/models_new/video/video_detail/staff.dart';
 import 'package:PiliPlus/models_new/video/video_detail/stat.dart';
 import 'package:PiliPlus/models_new/video/video_detail/ugc_season.dart';
 import 'package:PiliPlus/utils/parse_string.dart';
+import 'package:PiliPlus/utils/partition_catalog.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 
 class VideoDetailData {
   String? bvid;
   int? aid;
   int? videos;
+  int? tid;
+  int? tidV2;
+  String? tname;
+  String? tnameV2;
   int? copyright;
   String? pic;
   String? title;
@@ -62,10 +67,29 @@ class VideoDetailData {
     return null;
   }
 
+  String? get resolvedTname => PartitionCatalog.resolveDisplayName(
+        tid: tid,
+        tidV2: tidV2,
+        tname: tname,
+        tnameV2: tnameV2,
+      );
+
+  int? get resolvedTid =>
+      (tidV2 != null &&
+              tidV2! > 0 &&
+              (tnameV2?.trim().isNotEmpty ?? false) &&
+              (tname == null || tname!.trim() == tnameV2!.trim()))
+          ? tidV2
+          : ((tid != null && tid! > 0) ? tid : tidV2);
+
   VideoDetailData({
     this.bvid,
     this.aid,
     this.videos,
+    this.tid,
+    this.tidV2,
+    this.tname,
+    this.tnameV2,
     this.copyright,
     this.pic,
     this.title,
@@ -88,50 +112,65 @@ class VideoDetailData {
     this.redirectUrl,
   });
 
-  factory VideoDetailData.fromJson(Map<String, dynamic> json) =>
-      VideoDetailData(
-        bvid: json['bvid'] as String?,
-        aid: json['aid'] as int?,
-        videos: json['videos'] as int?,
-        copyright: json['copyright'] as int?,
-        pic: json['pic'] as String?,
-        title: json['title'] as String?,
-        pubdate: json['pubdate'] as int?,
-        ctime: json['ctime'] as int?,
-        desc: json['desc'] as String?,
-        descV2: (json['desc_v2'] as List<dynamic>?)
-            ?.map((e) => DescV2.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        duration: json['duration'] as int?,
-        rights: json['rights'] == null
-            ? null
-            : Rights.fromJson(json['rights'] as Map<String, dynamic>),
-        owner: json['owner'] == null
-            ? null
-            : Owner.fromJson(json['owner'] as Map<String, dynamic>),
-        stat: json['stat'] == null
-            ? null
-            : VideoStat.fromJson(json['stat'] as Map<String, dynamic>),
-        argueInfo: json['argue_info'] == null
-            ? null
-            : ArgueInfo.fromJson(json['argue_info'] as Map<String, dynamic>),
-        cid: json['cid'] as int?,
-        dimension: json['dimension'] == null
-            ? null
-            : Dimension.fromJson(json['dimension'] as Map<String, dynamic>),
-        seasonId: json['season_id'] as int?,
-        isUpowerExclusive: json['is_upower_exclusive'] as bool?,
-        pages: (json['pages'] as List<dynamic>?)
-            ?.map((e) => Part.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        ugcSeason: json['ugc_season'] == null
-            ? null
-            : UgcSeason.fromJson(json['ugc_season'] as Map<String, dynamic>),
-        staff: (json["staff"] as List?)
-            ?.map((item) => Staff.fromJson(item))
-            .toList(),
-        redirectUrl: nonNullOrEmptyString(json['redirect_url']),
-      );
+  factory VideoDetailData.fromJson(Map<String, dynamic> json) {
+    final tid = (json['tid'] as num?)?.toInt();
+    final tidV2 = (json['tid_v2'] as num?)?.toInt();
+    final rawTname = nonNullOrEmptyString(json['tname']);
+    final tnameV2 = nonNullOrEmptyString(json['tname_v2']);
+    final resolved = PartitionCatalog.resolveDisplayName(
+      tid: tid,
+      tidV2: tidV2,
+      tname: rawTname,
+      tnameV2: tnameV2,
+    );
+    return VideoDetailData(
+      bvid: json['bvid'] as String?,
+      aid: json['aid'] as int?,
+      videos: json['videos'] as int?,
+      tid: tid,
+      tidV2: tidV2,
+      tname: resolved ?? rawTname ?? tnameV2,
+      tnameV2: tnameV2,
+      copyright: json['copyright'] as int?,
+      pic: json['pic'] as String?,
+      title: json['title'] as String?,
+      pubdate: json['pubdate'] as int?,
+      ctime: json['ctime'] as int?,
+      desc: json['desc'] as String?,
+      descV2: (json['desc_v2'] as List<dynamic>?)
+          ?.map((e) => DescV2.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      duration: json['duration'] as int?,
+      rights: json['rights'] == null
+          ? null
+          : Rights.fromJson(json['rights'] as Map<String, dynamic>),
+      owner: json['owner'] == null
+          ? null
+          : Owner.fromJson(json['owner'] as Map<String, dynamic>),
+      stat: json['stat'] == null
+          ? null
+          : VideoStat.fromJson(json['stat'] as Map<String, dynamic>),
+      argueInfo: json['argue_info'] == null
+          ? null
+          : ArgueInfo.fromJson(json['argue_info'] as Map<String, dynamic>),
+      cid: json['cid'] as int?,
+      dimension: json['dimension'] == null
+          ? null
+          : Dimension.fromJson(json['dimension'] as Map<String, dynamic>),
+      seasonId: json['season_id'] as int?,
+      isUpowerExclusive: json['is_upower_exclusive'] as bool?,
+      pages: (json['pages'] as List<dynamic>?)
+          ?.map((e) => Part.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      ugcSeason: json['ugc_season'] == null
+          ? null
+          : UgcSeason.fromJson(json['ugc_season'] as Map<String, dynamic>),
+      staff: (json['staff'] as List?)
+          ?.map((item) => Staff.fromJson(item))
+          .toList(),
+      redirectUrl: nonNullOrEmptyString(json['redirect_url']),
+    );
+  }
 
   @override
   bool operator ==(Object other) {

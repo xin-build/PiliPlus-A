@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -40,13 +41,22 @@ class FollowPage extends StatefulWidget {
 
 class _FollowPageState extends State<FollowPage>
     with SingleTickerProviderStateMixin, BaseFabMixin, LazyFabMixin {
-  final _tag = Utils.generateRandomString(8);
+  late final String _tag;
   late final FollowController _followController;
 
   @override
   void initState() {
     super.initState();
-    _followController = Get.put(FollowController(_tag), tag: _tag);
+    _tag = RouteScope.tagOf(context, Utils.generateRandomString(8));
+    _followController = RouteScope.runWithContext(
+      context,
+      () => Get.put(FollowController(_tag), tag: _tag),
+    );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<FollowController>(tag: _tag)) {
+        Get.delete<FollowController>(tag: _tag, force: true);
+      }
+    });
   }
 
   @override

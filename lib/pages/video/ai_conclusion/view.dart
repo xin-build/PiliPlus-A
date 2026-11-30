@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/models_new/video/video_ai_conclusion/model_result.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
@@ -101,8 +102,13 @@ class AiConclusionPanel extends CommonSlidePage {
                                         ? (NoDeadlineTapGestureRecognizer()
                                             ..onTap = () {
                                               try {
+                                                final rawArgs = RouteScope.argumentsOf(context);
+                                                final tag = (rawArgs is Map
+                                                        ? rawArgs['heroTag']?.toString()
+                                                        : null) ??
+                                                    RouteScope.scopeTagOf(context);
                                                 Get.find<VideoDetailController>(
-                                                  tag: Get.arguments['heroTag'],
+                                                  tag: tag,
                                                 ).plPlayerController.seekTo(
                                                   Duration(
                                                     seconds: item.timestamp!,

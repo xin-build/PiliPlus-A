@@ -48,6 +48,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/backward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/bottom_control.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/forward_seek.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/speed_lock_arrows.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -330,8 +331,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Keep playing in the PiP window.
-    if (Platform.isIOS && IOSPipHelper.isActive) return;
+    // Keep playing in the PiP window across iOS and Android.
+    if ((Platform.isIOS && IOSPipHelper.isActive) ||
+        (Platform.isAndroid && AndroidHelper.isPipMode)) {
+      return;
+    }
     if (!plPlayerController.continuePlayInBackground.value) {
       if (const <AppLifecycleState>[.paused, .detached].contains(state)) {
         final player = plPlayerController.videoPlayerController;
@@ -377,6 +381,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     _danmakuListener?.cancel();
     _tapGestureRecognizer.dispose();
     _longPressRecognizer?.dispose();
+    if (_isPointerLongPressing) {
+      _isPointerLongPressing = false;
+      if (plPlayerController.longPressStatus.value) {
+        plPlayerController.setLongPressStatus(false);
+      }
+    }
     _doubleTapGestureRecognizer.dispose();
     _scaleGestureRecognizer.dispose();
     _brightnessListener?.cancel();
@@ -740,34 +750,35 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
       /// 播放速度
       BottomControlType.speed => Obx(
-        () => GestureDetector(
-          onLongPress: () {
-            final current = plPlayerController.playbackSpeed;
-            final target = (current == 1.0) ? 2.0 : 1.0;
-            plPlayerController.setPlaybackSpeed(target);
-            SmartDialog.showToast('已切换为 ${target}X 倍速');
-          },
-          child: PopupMenuButton<double>(
-            tooltip: '倍速',
-            requestFocus: false,
-            initialValue: plPlayerController.playbackSpeed,
-            color: Colors.black.withValues(alpha: 0.8),
-            itemBuilder: (context) {
-              return plPlayerController.speedList
-                  .map(
-                    (double speed) => PopupMenuItem<double>(
-                      height: 35,
-                      padding: const EdgeInsets.only(left: 30),
-                      value: speed,
-                      onTap: () => plPlayerController.setPlaybackSpeed(speed),
-                      child: Text(
-                        "${speed}X",
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
-                        semanticsLabel: "$speed倍速",
-                      ),
+        () => PopupMenuButton<double>(
+          tooltip: '倍速',
+          requestFocus: false,
+          initialValue: plPlayerController.playbackSpeed,
+          color: Colors.black.withValues(alpha: 0.8),
+          itemBuilder: (context) {
+            return plPlayerController.speedList
+                .map(
+                  (double speed) => PopupMenuItem<double>(
+                    height: 35,
+                    padding: const EdgeInsets.only(left: 30),
+                    value: speed,
+                    onTap: () => plPlayerController.setPlaybackSpeed(speed),
+                    child: Text(
+                      "${speed}X",
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      semanticsLabel: "$speed倍速",
                     ),
-                  )
-                  .toList();
+                  ),
+                )
+                .toList();
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPress: () {
+              final current = plPlayerController.playbackSpeed;
+              final target = (current == 1.0) ? 2.0 : 1.0;
+              plPlayerController.setPlaybackSpeed(target);
+              SmartDialog.showToast('已切换为 ${target}X 倍速');
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1046,10 +1057,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         if (!plPlayerController.hasToasted) {
           plPlayerController
             ..seekToPos = null
-            ..hasToasted = true;
-          if (plPlayerController.showSeekPreview) {
-            plPlayerController.showPreview.value = false;
-          }
+            ..hasToasted = true
+            ..hidePreviewIfNeeded();
           SmartDialog.showAttach(
             targetContext: context,
             alignment: .center,
@@ -1132,7 +1141,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   }
 
   void onDoubleTapDownMobile(TapDownDetails details) {
-    if (plPlayerController.isLive || plPlayerController.controlsLock.value) {
+    if (plPlayerController.controlsLock.value) {
+      return;
+    }
+    if (plPlayerController.isLive) {
+      if (plPlayerController.liveDoubleTapPause) {
+        plPlayerController.onDoubleTapCenter();
+      }
       return;
     }
     final double tapPosition = details.localPosition.dx;
@@ -1195,6 +1210,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     }
   }
 
+  bool _isPointerLongPressing = false;
+  Offset? _longPressStartGlobal;
   LongPressGestureRecognizer? _longPressRecognizer;
   LongPressGestureRecognizer get longPressRecognizer => _longPressRecognizer ??=
       LongPressGestureRecognizer(
@@ -1202,11 +1219,35 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               ? const Duration(milliseconds: 300)
               : null,
         )
-        ..onLongPressStart = ((_) =>
-            plPlayerController.setLongPressStatus(true))
-        ..onLongPressEnd = ((_) => plPlayerController.setLongPressStatus(false))
-        ..onLongPressCancel = (() =>
-            plPlayerController.setLongPressStatus(false));
+        ..onLongPressStart = ((details) {
+          _isPointerLongPressing = true;
+          _longPressStartGlobal = details.globalPosition;
+          plPlayerController.resetSwipeUpHint();
+          plPlayerController.setLongPressStatus(true);
+        })
+        ..onLongPressMoveUpdate = ((details) {
+          if (!_isPointerLongPressing || _longPressStartGlobal == null) return;
+          plPlayerController.updateSwipeUpLockProgress(
+            details.globalPosition.dy - _longPressStartGlobal!.dy,
+          );
+        })
+        ..onLongPressEnd = ((_) {
+          _isPointerLongPressing = false;
+          _longPressStartGlobal = null;
+          if (plPlayerController.isSwipeUpReadyToLock.value &&
+              plPlayerController.longPressStatus.value) {
+            plPlayerController.lockLongPressSpeed();
+          } else {
+            plPlayerController.resetSwipeUpHint();
+            plPlayerController.setLongPressStatus(false);
+          }
+        })
+        ..onLongPressCancel = (() {
+          _isPointerLongPressing = false;
+          _longPressStartGlobal = null;
+          plPlayerController.resetSwipeUpHint();
+          plPlayerController.setLongPressStatus(false);
+        });
   late final ImmediateTapGestureRecognizer _tapGestureRecognizer;
   late final DoubleTapGestureRecognizer _doubleTapGestureRecognizer;
   late final PlayerScaleGestureRecognizer _scaleGestureRecognizer;
@@ -1243,8 +1284,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     if (PlatformUtils.isMobile) {
       _tapGestureRecognizer.addPointer(event);
       if (controlsUnlock) {
-        if (!plPlayerController.isLive) {
+        if (!plPlayerController.isLive ||
+            plPlayerController.liveDoubleTapPause) {
           _doubleTapGestureRecognizer.addPointer(event);
+        }
+        if (!plPlayerController.isLive) {
           longPressRecognizer.addPointer(event);
         }
         _scaleGestureRecognizer
@@ -1404,42 +1448,54 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             },
           ),
 
-        /// 长按倍速 toast
+        /// 长按倍速 toast + 上滑倍速锁定指示器
         if (!isLive)
-          IgnorePointer(
-            ignoring: true,
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: FractionalTranslation(
-                translation: isFullScreen
-                    ? const Offset(0.0, 1.2)
-                    : const Offset(0.0, 0.8),
-                child: Obx(
-                  () => AnimatedOpacity(
-                    curve: Curves.easeInOut,
-                    opacity: plPlayerController.longPressStatus.value
-                        ? 1.0
-                        : 0.0,
-                    duration: const Duration(milliseconds: 150),
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: const BoxDecoration(
-                        color: Color(0x88000000),
-                        borderRadius: BorderRadius.all(Radius.circular(16)),
-                      ),
-                      child: Obx(
-                        () => Text(
-                          '${plPlayerController.enableAutoLongPressSpeed ? (plPlayerController.longPressStatus.value ? plPlayerController.lastPlaybackSpeed : plPlayerController.playbackSpeed) * 2 : plPlayerController.longPressSpeed}倍速中',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
+          Align(
+            alignment: Alignment.topCenter,
+            child: FractionalTranslation(
+              translation: isFullScreen
+                  ? const Offset(0.0, 1.0)
+                  : const Offset(0.0, 0.55),
+              child: Obx(() {
+                final longPress = plPlayerController.longPressStatus.value;
+                final locked = plPlayerController.isSpeedLocked.value;
+                if (!longPress && !locked) {
+                  return const SizedBox.shrink();
+                }
+                final hintState = plPlayerController.speedLockHintState;
+                return IgnorePointer(
+                  ignoring: !locked,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (longPress) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: const BoxDecoration(
+                            color: Color(0x88000000),
+                            borderRadius: BorderRadius.all(Radius.circular(16)),
+                          ),
+                          child: Text(
+                            '${plPlayerController.enableAutoLongPressSpeed ? (plPlayerController.longPressStatus.value ? plPlayerController.lastPlaybackSpeed : plPlayerController.playbackSpeed) * 2 : plPlayerController.longPressSpeed}倍速中',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
+                        const SizedBox(height: 6),
+                      ],
+                      SpeedLockOverlay(
+                        state: hintState,
+                        onUnlock: plPlayerController.unlockSpeed,
                       ),
-                    ),
+                    ],
                   ),
-                ),
-              ),
+                );
+              }),
             ),
           ),
 

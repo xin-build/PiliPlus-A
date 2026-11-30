@@ -2,6 +2,7 @@ import 'dart:async' show Timer;
 import 'dart:io' show Platform;
 
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -49,7 +50,12 @@ class WindowController {
     switch (event) {
       case WindowFocusedEvent():
         // https://github.com/leanflutter/window_manager/issues/571
-        _setOpacityOnWindows(1.0);
+        final manager = MultitaskWindowManager.maybeInstance;
+        _setOpacityOnWindows(
+          manager?.isSystemMiniActive.value == true
+              ? manager!.systemWindowOpacity.value
+              : 1.0,
+        );
         break;
       case WindowBlurredEvent():
         break;
@@ -57,11 +63,20 @@ class WindowController {
         break;
       case WindowMaximizedEvent():
         windowMaximizedPref = _isMaximized = true;
+        MultitaskWindowManager.maybeInstance?.onDesktopWindowStateChanged(
+          isMaximized: true,
+        );
         break;
       case WindowRestoredEvent():
         if (_isMaximized) {
           windowMaximizedPref = _isMaximized = false;
         }
+        final wb = _window?.bounds;
+        MultitaskWindowManager.maybeInstance?.onDesktopWindowStateChanged(
+          width: wb?.width,
+          height: wb?.height,
+          isMaximized: false,
+        );
         break;
       case WindowMovedEvent():
         _moveTimer?.cancel();
@@ -104,6 +119,10 @@ class WindowController {
     if (PlPlayerController.instance?.updatePipBounds(window) ?? false) {
       return;
     }
+    if (MultitaskWindowManager.maybeInstance?.isSystemMiniActive.value ==
+        true) {
+      return;
+    }
     final position = window.position;
     _setting.put(SettingBoxKey.windowPosition, [position.x, position.y]);
   }
@@ -115,6 +134,15 @@ class WindowController {
       return;
     }
     final bounds = window.bounds;
+    final manager = MultitaskWindowManager.maybeInstance;
+    if (manager?.isSystemMiniActive.value == true) {
+      manager!.onDesktopWindowStateChanged(
+        width: bounds.width,
+        height: bounds.height,
+        isMaximized: window.isMaximized,
+      );
+      return;
+    }
     _setting.putAll({
       SettingBoxKey.windowSize: [bounds.width, bounds.height],
       SettingBoxKey.windowPosition: [bounds.x, bounds.y],

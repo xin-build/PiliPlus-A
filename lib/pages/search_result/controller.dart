@@ -1,10 +1,13 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/models/common/search/search_type.dart';
 import 'package:get/get.dart';
 
 class SearchResultController extends GetxController {
-  String keyword = Get.parameters['keyword'] ?? '';
+  String keyword = RouteScope.parametersOf()['keyword'] ?? '';
 
-  RxList<int> count = List.filled(SearchType.actives.length, -1).obs;
+  final RxMap<SearchType, int> count = {
+    for (final type in SearchType.values) type: -1,
+  }.obs;
 
   RxInt toTopIndex = (-1).obs;
 

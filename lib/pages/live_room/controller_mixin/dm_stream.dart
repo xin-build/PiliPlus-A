@@ -9,6 +9,7 @@ mixin _LiveDMStreamMixin
         _LiveBlockMixin {
   LiveMessageStream? _msgStream;
   LiveMessageStream? get msgStream => _msgStream;
+  LiveDanmakuWindowTracker? _liveDmTracker;
 
   late final headerKey = GlobalKey<TimeBatteryMixin>();
   late final RxString title = ''.obs;
@@ -66,7 +67,20 @@ mixin _LiveDMStreamMixin
 
     if (plPlayerController.showDanmaku) {
       if (item != null && plPlayerController.enableShowLiveDanmaku.value) {
-        danmakuController?.addDanmaku(item);
+        final dedup =
+            Pref.mergeDanmaku &&
+            !item.selfSend &&
+            (_liveDmTracker ??= LiveDanmakuWindowTracker(
+              window: Duration(
+                seconds: Pref.danmakuMergeWindowSec.clamp(3, 15),
+              ),
+            )).shouldMergeIncoming(
+              item.text,
+              sensitivity: Pref.danmakuMergeSensitivity,
+            );
+        if (!dedup) {
+          danmakuController?.addDanmaku(item);
+        }
       }
       if (autoScroll && !disableAutoScroll.value) {
         messages.add(msg);

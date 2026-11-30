@@ -48,8 +48,18 @@ class Item {
 }
 
 class _ColorSelectPageState extends State<ColorSelectPage> {
-  final ctr = Get.put(_ColorSelectController());
+  late final String _tag = 'color_sel_${identityHashCode(this)}';
+  late final _ColorSelectController ctr = Get.put(
+    _ColorSelectController(),
+    tag: _tag,
+  );
   FlexSchemeVariant _dynamicSchemeVariant = Pref.schemeVariant;
+
+  @override
+  void dispose() {
+    Get.delete<_ColorSelectController>(tag: _tag, force: true);
+    super.dispose();
+  }
 
   Future<void> _onChanged([bool? val]) async {
     val ??= !ctr.dynamicColor.value;
@@ -176,7 +186,8 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
         children: [
           Builder(
             builder: (context) {
-              final isCurr = currentColor > colorThemeTypes.length;
+              final isCurr =
+                  currentColor < 0 || currentColor >= colorThemeTypes.length;
               final color = isCurr
                   ? Color(currentColor)
                   : colorThemeTypes[currentColor].color;

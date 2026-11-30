@@ -1,21 +1,30 @@
 import 'package:flutter/widgets.dart';
-import 'package:get/get_core/src/get_main.dart';
-import 'package:get/get_navigation/src/extension_navigation.dart';
 import 'package:get/get_navigation/src/routes/default_route.dart'
     show GetPageRoute;
 
 final routeObserver = RouteObserver<GetPageRoute>();
 
 mixin RouteAwareMixin<T extends StatefulWidget> on State<T>, RouteAware {
+  GetPageRoute<dynamic>? _subscribedRoute;
+
   @override
-  void initState() {
-    super.initState();
-    routeObserver.subscribe(this, Get.routing.route as GetPageRoute);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_subscribedRoute == null) {
+      final route = ModalRoute.of(context);
+      if (route is GetPageRoute) {
+        _subscribedRoute = route;
+        routeObserver.subscribe(this, route);
+      }
+    }
   }
 
   @override
   void dispose() {
-    routeObserver.unsubscribe(this);
+    if (_subscribedRoute != null) {
+      routeObserver.unsubscribe(this);
+      _subscribedRoute = null;
+    }
     super.dispose();
   }
 }

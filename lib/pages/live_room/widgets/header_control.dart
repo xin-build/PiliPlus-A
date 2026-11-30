@@ -10,6 +10,7 @@ import 'package:PiliPlus/pages/setting/models/play_settings.dart'
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
+import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
 import 'package:PiliPlus/utils/android/android_helper.dart';
@@ -161,18 +162,35 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
               ),
               onTap: widget.onSendDanmaku,
             ),
+          ComBtn(
+            height: btnHeight,
+            tooltip: '应用内画中画',
+            onTap: () => MultitaskWindowManager.to.enterInAppVideoPip(
+              title: widget.title ?? liveController.title.value,
+              subtitle: widget.upName,
+              mediaArguments: liveController.roomId,
+              viewportSize: MediaQuery.sizeOf(context),
+            ),
+            icon: const Icon(
+              size: 18,
+              Icons.picture_in_picture_alt_rounded,
+              color: Colors.white,
+            ),
+          ),
           if ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
               (Platform.isIOS && IOSPipHelper.isAvailable) ||
-              (PlatformUtils.isDesktop && !isFullScreen))
+              PlatformUtils.isDesktop)
             ComBtn(
               height: btnHeight,
               tooltip: '画中画',
               onTap: () {
-                if (PlatformUtils.isDesktop) {
-                  plPlayerController.toggleDesktopPip();
-                } else {
-                  plPlayerController.enterPip();
-                }
+                MultitaskWindowManager.to.triggerPipWithAutoFallback(
+                  playerController: plPlayerController,
+                  title: widget.title ?? liveController.title.value,
+                  subtitle: widget.upName,
+                  mediaArguments: liveController.roomId,
+                  viewportSize: MediaQuery.sizeOf(context),
+                );
               },
               icon: const Icon(
                 size: 18,

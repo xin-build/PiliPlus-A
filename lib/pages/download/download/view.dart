@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:PiliPlus/common/widgets/appbar/appbar.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
 import 'package:PiliPlus/models_new/download/download_info.dart';
@@ -33,7 +34,13 @@ class DownloadPage extends StatefulWidget {
 class _DownloadPageState extends State<DownloadPage>
     with GridMixin, BaseDownloadActionMixin<DownloadPage, DownloadSeasonInfo> {
   final _progress = ChangeNotifier();
-  final _controller = Get.put(DownloadController());
+  late final DownloadController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RouteScope.putScoped(context, DownloadController.new);
+  }
 
   @override
   final downloadService = Get.find<DownloadService>();

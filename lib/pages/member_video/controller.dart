@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart'
     show RefreshIndicatorState;
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show ReloadMixin;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/member.dart';
@@ -89,7 +90,7 @@ class MemberVideoCtr
   void onInit() {
     super.onInit();
     if (isVideo) {
-      fromViewAid = Get.parameters['from_view_aid'];
+      fromViewAid = RouteScope.parametersOf()['from_view_aid'];
       if (fromViewAid?.isNotEmpty ?? false) {
         refreshKey = GlobalKey();
       }

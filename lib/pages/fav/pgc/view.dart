@@ -1,7 +1,7 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/pages/fav/pgc/child_view.dart';
 import 'package:PiliPlus/pages/fav/pgc/controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FavPgcPage extends StatefulWidget {
@@ -79,8 +79,9 @@ class _FavPgcPageState extends State<FavPgcPage>
                 onTap: (index) {
                   try {
                     if (!_tabController.indexIsChanging) {
-                      Get.find<FavPgcController>(
-                        tag: '${widget.type}${index + 1}',
+                      RouteScope.findScoped<FavPgcController>(
+                        context,
+                        '${widget.type}${index + 1}',
                       ).scrollController.animToTop();
                     }
                   } catch (_) {}

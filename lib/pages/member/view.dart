@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/dialog/report_member.dart';
 import 'package:PiliPlus/common/widgets/dynamic_sliver_app_bar/dynamic_sliver_app_bar.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart'
     show NoOverscrollIndicator;
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
@@ -67,12 +68,26 @@ class _MemberPageState extends State<MemberPage> {
   @override
   void initState() {
     super.initState();
-    _mid = int.tryParse(Get.parameters['mid']!) ?? -1;
-    _heroTag = Utils.makeHeroTag(_mid);
-    _userController = Get.put(
-      MemberController(mid: _mid),
-      tag: _heroTag,
+    final params = RouteScope.parametersOf(context);
+    _mid = int.tryParse(params['mid'] ?? '') ?? -1;
+    _heroTag = RouteScope.isInMiniWindow(context)
+        ? RouteScope.tagOf(context, 'member_$_mid')
+        : Utils.makeHeroTag(_mid);
+    _userController = RouteScope.runWithContext(
+      context,
+      () => Get.put(
+        MemberController(mid: _mid),
+        tag: _heroTag,
+      ),
     );
+    RouteScope.registerDisposer(context, () {
+      if (Get.isRegistered<MemberContributeCtr>(tag: _heroTag)) {
+        Get.delete<MemberContributeCtr>(tag: _heroTag, force: true);
+      }
+      if (Get.isRegistered<MemberController>(tag: _heroTag)) {
+        Get.delete<MemberController>(tag: _heroTag, force: true);
+      }
+    });
   }
 
   @override
@@ -376,7 +391,7 @@ class _MemberPageState extends State<MemberPage> {
             ),
         ],
         PopupMenuItem(
-          onTap: _userController.shareUser,
+          onTap: () => _userController.shareUser(context),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -385,6 +400,17 @@ class _MemberPageState extends State<MemberPage> {
               Text(
                 _userController.account.mid != _mid ? '分享UP主' : '分享我的主页',
               ),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          onTap: () => Get.toNamed('/spaceGarb?mid=$_mid'),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.checkroom_outlined, size: 19),
+              SizedBox(width: 10),
+              Text('空间装扮'),
             ],
           ),
         ),
@@ -446,6 +472,39 @@ class _MemberPageState extends State<MemberPage> {
           ),
         if (_userController.account.isLogin)
           if (_userController.mid == _userController.account.mid) ...[
+            PopupMenuItem(
+              onTap: () => Get.toNamed('/publishVideo'),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.video_call_outlined, size: 19),
+                  SizedBox(width: 10),
+                  Text('投稿发布视频'),
+                ],
+              ),
+            ),
+            PopupMenuItem(
+              onTap: () => Get.toNamed('/creator'),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.analytics_outlined, size: 19),
+                  SizedBox(width: 10),
+                  Text('创作中心'),
+                ],
+              ),
+            ),
+            PopupMenuItem(
+              onTap: () => Get.toNamed('/fileManager'),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.folder_open_rounded, size: 19),
+                  SizedBox(width: 10),
+                  Text('文件管家'),
+                ],
+              ),
+            ),
             if ((_userController
                         .loadingState
                         .value

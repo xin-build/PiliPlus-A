@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero.dart';
@@ -87,7 +86,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
           ),
           const SizedBox(height: 6),
           // 点赞收藏转发 布局样式2
-          if (introController.isPgc) actionGrid(item.stat!, introController),
+          if (introController.isPgc) actionGrid(item.stat, introController),
           if (isPortrait ||
               !videoDetailCtr.plPlayerController.horizontalSeasonPanel) ...[
             // seasons
@@ -162,25 +161,22 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
   }
 
   Widget _buildCover(PgcInfoModel item) {
+    final cover = item.cover;
+    final image = NetworkImgLayer(width: 115, height: 153, src: cover);
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        GestureDetector(
-          onTap: () => PageUtils.imageView(
-            imgList: [SourceModel(url: item.cover!)],
+        if (cover == null || cover.isEmpty)
+          image
+        else
+          GestureDetector(
+            onTap: () =>
+                PageUtils.imageView(imgList: [SourceModel(url: cover)]),
+            child: fromHero(tag: cover, child: image),
           ),
-          child: fromHero(
-            tag: item.cover!,
-            child: NetworkImgLayer(
-              width: 115,
-              height: 153,
-              src: item.cover!,
-            ),
-          ),
-        ),
-        if (item.rating != null)
+        if (item.rating?.score case final score?)
           PBadge(
-            text: '评分 ${item.rating!.score!}',
+            text: '评分 $score',
             top: null,
             right: 6,
             bottom: 6,
@@ -266,7 +262,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
         children: [
           Expanded(
             child: Text(
-              item.title!,
+              item.title ?? item.seasonTitle ?? '',
               style: const TextStyle(fontSize: 16),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -275,30 +271,28 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
           subBtn(),
         ],
       );
+      final releaseInfo = [
+        item.areas?.firstOrNull?.name,
+        item.publish?.pubTimeShow,
+      ].nonNulls.where((value) => value.isNotEmpty).join('  ');
       List<Widget> desc() => [
-        Text(
-          item.newEp!.desc!,
-          style: TextStyle(fontSize: 12, color: colorScheme.outline),
-        ),
-        Text.rich(
-          TextSpan(
-            children: [
-              if (item.areas?.isNotEmpty == true)
-                TextSpan(text: '${item.areas!.first.name!}  '),
-              TextSpan(
-                text: item.publish!.pubTimeShow!,
-              ),
-            ],
+        if (item.newEp?.desc case final desc? when desc.isNotEmpty)
+          Text(
+            desc,
+            style: TextStyle(fontSize: 12, color: colorScheme.outline),
           ),
-          style: TextStyle(fontSize: 12, color: colorScheme.outline),
-        ),
+        if (releaseInfo.isNotEmpty)
+          Text(
+            releaseInfo,
+            style: TextStyle(fontSize: 12, color: colorScheme.outline),
+          ),
       ];
       Widget stat() => Wrap(
         spacing: 6,
         runSpacing: 2,
         children: [
-          StatWidget(type: .play, value: item.stat!.view),
-          StatWidget(type: .danmaku, value: item.stat!.danmaku),
+          StatWidget(type: .play, value: item.stat?.view),
+          StatWidget(type: .danmaku, value: item.stat?.danmaku),
           if (!isPortrait) ...desc(),
         ],
       );
@@ -320,7 +314,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               const SizedBox(height: 5),
               Expanded(
                 child: Text(
-                  '简介：${item.evaluate}',
+                  item.evaluate == null ? '' : '简介：${item.evaluate}',
                   style: TextStyle(fontSize: 13, color: colorScheme.outline),
                 ),
               ),
@@ -331,10 +325,10 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
     }
 
     // pugv
-    Widget upInfo(int mid, String avatar, String name, {String? role}) =>
+    Widget upInfo(int? mid, String? avatar, String? name, {String? role}) =>
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => Get.toNamed('/member?mid=$mid'),
+          onTap: mid == null ? null : () => Get.toNamed('/member?mid=$mid'),
           child: Row(
             spacing: 8,
             mainAxisSize: MainAxisSize.min,
@@ -349,7 +343,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(name),
+                  Text(name ?? ''),
                   if (role != null && role.isNotEmpty)
                     Text(
                       role,
@@ -372,7 +366,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
             child: Row(
               spacing: 25,
               children: item.cooperators!.map((e) {
-                return upInfo(e.mid!, e.avatar!, e.nickName!, role: e.role);
+                return upInfo(e.mid, e.avatar, e.nickName, role: e.role);
               }).toList(),
             ),
           ),
@@ -380,13 +374,13 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
         ] else if (item.upInfo?.mid != null) ...[
           upInfo(
             item.upInfo!.mid!,
-            item.upInfo!.avatar!,
-            item.upInfo!.uname!,
+            item.upInfo!.avatar,
+            item.upInfo!.uname,
           ),
           const SizedBox(height: 6),
         ],
         Text(
-          item.title!,
+          item.title ?? item.seasonTitle ?? '',
           style: const TextStyle(fontSize: 16),
         ),
         if (item.subtitle?.isNotEmpty == true) ...[
@@ -403,7 +397,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
     );
   }
 
-  Widget actionGrid(PgcStat stat, PgcIntroController introController) {
+  Widget actionGrid(PgcStat? stat, PgcIntroController introController) {
     return SizedBox(
       height: 48,
       child: Row(
@@ -416,7 +410,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               selectIcon: const Icon(FontAwesomeIcons.solidThumbsUp),
               selectStatus: introController.hasLike.value,
               semanticsLabel: '点赞',
-              text: NumUtils.numFormat(stat.like),
+              text: NumUtils.numFormat(stat?.like),
               onStartTriple: introController.onStartTriple,
               onCancelTriple: introController.onCancelTriple,
             ),
@@ -429,7 +423,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               onTap: introController.actionCoinVideo,
               selectStatus: introController.hasCoin,
               semanticsLabel: '投币',
-              text: NumUtils.numFormat(stat.coin),
+              text: NumUtils.numFormat(stat?.coin),
             ),
           ),
           Obx(
@@ -444,14 +438,8 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               ),
               selectStatus: introController.hasFav.value,
               semanticsLabel: '收藏',
-              text: NumUtils.numFormat(stat.favorite),
+              text: NumUtils.numFormat(stat?.favorite),
             ),
-          ),
-          ActionItem(
-            icon: const Icon(CustomIcons.download),
-            onTap: () => videoDetailCtr.onDownload(context),
-            text: '缓存',
-            semanticsLabel: '缓存',
           ),
           Obx(
             () => ActionItem(
@@ -469,7 +457,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
             onTap: () => introController.actionShareVideo(context),
             selectStatus: false,
             semanticsLabel: '转发',
-            text: NumUtils.numFormat(stat.share),
+            text: NumUtils.numFormat(stat?.share),
           ),
           if (!videoDetailCtr.isFileSource)
             ActionItem(

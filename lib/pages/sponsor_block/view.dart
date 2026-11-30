@@ -100,14 +100,15 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                 ),
                 TextButton(
                   onPressed: () {
-                    try {
-                      _blockLimit = double.parse(_textController.text);
-                      Get.back();
-                      setting.put(SettingBoxKey.blockLimit, _blockLimit);
-                      (context as Element).markNeedsBuild();
-                    } catch (e) {
-                      SmartDialog.showToast(e.toString());
+                    final parsed = double.tryParse(_textController.text.trim());
+                    if (parsed == null || !parsed.isFinite || parsed < 0) {
+                      SmartDialog.showToast('请输入非负数值');
+                      return;
                     }
+                    _blockLimit = parsed;
+                    Get.back();
+                    setting.put(SettingBoxKey.blockLimit, _blockLimit);
+                    (context as Element).markNeedsBuild();
                   },
                   child: const Text('确定'),
                 ),
@@ -345,8 +346,17 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                 ),
                 TextButton(
                   onPressed: () {
+                    final trimmed = _textController.text.trim();
+                    final uri = Uri.tryParse(trimmed);
+                    if (trimmed.isEmpty ||
+                        uri == null ||
+                        !uri.hasScheme ||
+                        uri.host.isEmpty) {
+                      SmartDialog.showToast('请输入有效的服务器地址');
+                      return;
+                    }
                     Get.back();
-                    _blockServer = _textController.text;
+                    _blockServer = trimmed;
                     setting.put(SettingBoxKey.blockServer, _blockServer);
                     AccountManager.blockServer = _blockServer;
                     _checkServerStatus();
