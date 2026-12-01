@@ -24,7 +24,8 @@ try {
             } else {
                 $semverPubVersion = $rawPubVersion
             }
-            $versionName = if ($tagVersion) { $tagVersion } else { $semverPubVersion }
+            $baseVersionName = if ($tagVersion) { $tagVersion } else { $semverPubVersion }
+            $versionName = $baseVersionName
             if ($Arg -eq 'android') {
                 $versionName += '-' + $commitHash.Substring(0, 9)
             }
@@ -57,6 +58,8 @@ try {
 
     if ($env:GITHUB_ENV) {
         Add-Content -Path $env:GITHUB_ENV -Value "version=$versionName+$versionCode"
+        Add-Content -Path $env:GITHUB_ENV -Value "build_name=$baseVersionName"
+        Add-Content -Path $env:GITHUB_ENV -Value "build_number=$versionCode"
     }
 }
 catch {

@@ -98,18 +98,18 @@ jobs:
             - name: Write key
               if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
               run: |
-                  if [ ! -z "${{ secrets.SIGN_KEYSTORE_BASE64 }}" ]; then
+                  if [ -n "${{ secrets.SIGN_KEYSTORE_BASE64 }}" ]; then
                     echo "${{ secrets.SIGN_KEYSTORE_BASE64 }}" | base64 --decode > android/app/key.jks
-                    echo storeFile='key.jks' >> android/key.properties
-                    echo storePassword='${{ secrets.KEYSTORE_PASSWORD }}' >> android/key.properties
-                    echo keyAlias='${{ secrets.KEY_ALIAS }}' >> android/key.properties
-                    echo keyPassword='${{ secrets.KEY_PASSWORD }}' >> android/key.properties
-                  elif [ ! -z "${{ secrets.KEYSTORE_FILE }}" ]; then
+                    printf "storeFile=key.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+                      "${{ secrets.KEYSTORE_PASSWORD }}" \
+                      "${{ secrets.KEY_ALIAS }}" \
+                      "${{ secrets.KEY_PASSWORD }}" > android/key.properties
+                  elif [ -n "${{ secrets.KEYSTORE_FILE }}" ]; then
                     echo "${{ secrets.KEYSTORE_FILE }}" | base64 --decode > android/app/key.jks
-                    echo storeFile='key.jks' >> android/key.properties
-                    echo storePassword='${{ secrets.KEYSTORE_PASSWORD }}' >> android/key.properties
-                    echo keyAlias='${{ secrets.KEY_ALIAS }}' >> android/key.properties
-                    echo keyPassword='${{ secrets.KEY_PASSWORD }}' >> android/key.properties
+                    printf "storeFile=key.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+                      "${{ secrets.KEYSTORE_PASSWORD }}" \
+                      "${{ secrets.KEY_ALIAS }}" \
+                      "${{ secrets.KEY_PASSWORD }}" > android/key.properties
                   fi
 
             - name: Set and Extract version
@@ -120,7 +120,24 @@ jobs:
 
             - name: Flutter Build Release Apk
               if: ${{ github.event_name != 'pull_request' }}
-              run: flutter build apk --release --split-per-abi --dart-define-from-file=pili_release.json --no-pub
+              run: flutter build apk --release --split-per-abi --build-name="${{ env.build_name }}" --build-number="${{ env.build_number }}" --dart-define-from-file=pili_release.json --no-pub
+
+            - name: Verify APK Signing Certificate
+              if: ${{ github.event_name != 'pull_request' }}
+              shell: bash
+              run: |
+                  EXPECTED_SHA256="93:B9:1A:A2:0D:CA:8E:A0:B0:EC:B0:85:4E:AA:6F:15:D9:08:77:D2:8A:67:51:B1:D2:A5:4A:40:7D:B1:E5:D5"
+                  for file in build/app/outputs/flutter-apk/app-*-release.apk; do
+                    echo "Verifying certificate for $file..."
+                    cert_out=$(keytool -printcert -jarfile "$file")
+                    echo "$cert_out" | grep -E "Owner:|Issuer:|Serial|SHA1:|SHA256:" || true
+                    if [ ! -f android/key.properties ]; then
+                      echo "$cert_out" | grep -q "$EXPECTED_SHA256" || {
+                        echo "::error::APK signing certificate mismatch for $file (expected $EXPECTED_SHA256)"
+                        exit 1
+                      }
+                    fi
+                  done
 
             - name: Flutter Build Dev Apk
               if: ${{ github.event_name == 'pull_request' }}

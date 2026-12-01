@@ -6,6 +6,8 @@ import 'package:PiliPlus/ai_agent/backends/openai_backend.dart';
 import 'package:PiliPlus/ai_agent/core/error_and_failover.dart';
 import 'package:PiliPlus/ai_agent/core/reasoning_parser.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/build_config.dart';
+import 'package:PiliPlus/common/constants.dart';
 import 'package:path/path.dart' as p;
 
 /// AGY ACP (`agy acp --stdio`) 本地智能体 CLI JSON-RPC 2.0 后端
@@ -294,7 +296,12 @@ class AgyAcpBackend {
             'fs': {'readTextFile': false, 'writeTextFile': false},
             'terminal': false,
           },
-          'clientInfo': {'name': 'PiliPlus', 'version': '2.3.0'},
+          'clientInfo': {
+            'name': Constants.appName,
+            'version': BuildConfig.versionName == 'SNAPSHOT'
+                ? '2.4.2'
+                : BuildConfig.versionName,
+          },
         },
         timeout: const Duration(seconds: 25),
       );

@@ -75,6 +75,26 @@ abstract final class Update {
     return dio;
   }
 
+  /// Normalizes `PackageInfo` strings so `version` never carries a duplicate `+buildCode`.
+  static ({String version, int buildCode}) normalizePlatformVersion(
+    String rawVersion,
+    String rawBuildNumber, {
+    int fallbackCode = 1,
+  }) {
+    final trimmed = rawVersion.trim();
+    final plusIdx = trimmed.indexOf('+');
+    final version =
+        (plusIdx > 0 ? trimmed.substring(0, plusIdx) : trimmed).trim();
+    int? parsedCode = int.tryParse(rawBuildNumber.trim());
+    if (parsedCode == null && plusIdx >= 0 && plusIdx < trimmed.length - 1) {
+      parsedCode = int.tryParse(trimmed.substring(plusIdx + 1).trim());
+    }
+    return (
+      version: version.isEmpty ? 'SNAPSHOT' : version,
+      buildCode: parsedCode ?? fallbackCode,
+    );
+  }
+
   /// Resolves the running app's semantic version & build code.
   static Future<({String version, int buildCode, int buildTime})>
       resolveCurrentVersionInfo() async {
@@ -86,11 +106,20 @@ abstract final class Update {
     if (ver.isEmpty || ver == 'SNAPSHOT') {
       try {
         final info = await PackageInfo.fromPlatform();
-        if (info.version.trim().isNotEmpty) {
-          ver = info.version.trim();
+        final normalized = normalizePlatformVersion(
+          info.version,
+          info.buildNumber,
+          fallbackCode: code,
+        );
+        if (normalized.version != 'SNAPSHOT') {
+          ver = normalized.version;
         }
-        code = int.tryParse(info.buildNumber.trim()) ?? code;
+        code = normalized.buildCode;
       } catch (_) {}
+    } else if (ver.contains('+')) {
+      final normalized = normalizePlatformVersion(ver, '$code', fallbackCode: code);
+      ver = normalized.version;
+      code = normalized.buildCode;
     }
     return (
       version: ver.isEmpty ? 'SNAPSHOT' : ver,

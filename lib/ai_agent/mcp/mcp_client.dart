@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:PiliPlus/ai_agent/backends/openai_backend.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/build_config.dart';
+import 'package:PiliPlus/common/constants.dart';
 import 'package:dio/dio.dart';
 
 class McpDiscoveredTool {
@@ -194,7 +196,12 @@ class _McpConnection {
     await _rpc('initialize', {
       'protocolVersion': '2024-11-05',
       'capabilities': const <String, dynamic>{},
-      'clientInfo': const {'name': 'PiliPlus', 'version': '2.3.0'},
+      'clientInfo': {
+        'name': Constants.appName,
+        'version': BuildConfig.versionName == 'SNAPSHOT'
+            ? '2.4.2'
+            : BuildConfig.versionName,
+      },
     });
 
     await _notify('notifications/initialized', const <String, dynamic>{});

@@ -44,16 +44,18 @@ android {
     }
 
     val defaultKeystore = file("piliplus_release.jks")
-    val config = keyProperties.getProperty("storeFile")?.let {
+    val customStorePath = keyProperties.getProperty("storeFile")?.trim()?.takeIf { it.isNotEmpty() }
+    val customKeystore = customStorePath?.let { file(it) }?.takeIf { it.exists() && it.length() > 0L }
+    val config = if (customKeystore != null) {
         signingConfigs.create("release") {
-            storeFile = file(it)
+            storeFile = customKeystore
             storePassword = keyProperties.getProperty("storePassword")
             keyAlias = keyProperties.getProperty("keyAlias")
             keyPassword = keyProperties.getProperty("keyPassword")
             enableV1Signing = true
             enableV2Signing = true
         }
-    } ?: if (defaultKeystore.exists()) {
+    } else if (defaultKeystore.exists() && defaultKeystore.length() > 0L) {
         signingConfigs.create("release") {
             storeFile = defaultKeystore
             storePassword = "piliplus"
@@ -62,7 +64,9 @@ android {
             enableV1Signing = true
             enableV2Signing = true
         }
-    } else null
+    } else {
+        error("Missing Android release keystore: android/app/piliplus_release.jks")
+    }
 
     buildFeatures {
         if (project.hasProperty("dev")) {

@@ -160,14 +160,16 @@ class _AboutPageState extends State<AboutPage> {
           ListTile(
             title: Text(
               '''
-Build Time: ${DateFormatUtils.format(BuildConfig.buildTime, format: DateFormatUtils.longFormatDs)}
+Build Time: ${BuildConfig.buildTime > 0 ? DateFormatUtils.format(BuildConfig.buildTime, format: DateFormatUtils.longFormatDs) : '本地构建'}
 Commit Hash: ${BuildConfig.commitHash}''',
               style: const TextStyle(fontSize: 14),
             ),
             leading: const Icon(Icons.info_outline),
-            onTap: () => PageUtils.launchURL(
-              '${Constants.sourceCodeUrl}/commit/${BuildConfig.commitHash}',
-            ),
+            onTap: BuildConfig.commitHash != 'N/A' && BuildConfig.commitHash.isNotEmpty
+                ? () => PageUtils.launchURL(
+                      '${Constants.sourceCodeUrl}/commit/${BuildConfig.commitHash}',
+                    )
+                : null,
             onLongPress: () => Utils.copyText(BuildConfig.commitHash),
             onSecondaryTap: PlatformUtils.isMobile
                 ? null

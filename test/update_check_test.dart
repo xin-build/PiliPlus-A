@@ -366,5 +366,20 @@ void main() {
         await tester.pump(const Duration(seconds: 3));
       },
     );
+
+    test('normalizePlatformVersion strips duplicate +buildCode safely', () {
+      expect(
+        Update.normalizePlatformVersion('2.4.2+39', ''),
+        (version: '2.4.2', buildCode: 39),
+      );
+      expect(
+        Update.normalizePlatformVersion('2.4.2+39', '40'),
+        (version: '2.4.2', buildCode: 40),
+      );
+      expect(
+        Update.normalizePlatformVersion('', '', fallbackCode: 7),
+        (version: 'SNAPSHOT', buildCode: 7),
+      );
+    });
   });
 }
