@@ -380,6 +380,24 @@ void main() {
         Update.normalizePlatformVersion('', '', fallbackCode: 7),
         (version: 'SNAPSHOT', buildCode: 7),
       );
+      expect(
+        Update.isSameOrNewer(
+          latestTag: 'v2.2.1.1',
+          latestBuildCode: 40,
+          currentVersion: '2.1.6.3-34480981f',
+          currentBuildCode: 28,
+        ),
+        isFalse,
+      );
+      expect(
+        Update.isSameOrNewer(
+          latestTag: 'v2.2.1.1',
+          latestBuildCode: 40,
+          currentVersion: '2.2.1.1-abcdef123',
+          currentBuildCode: 40,
+        ),
+        isTrue,
+      );
     });
   });
 }

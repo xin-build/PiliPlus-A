@@ -171,14 +171,14 @@ zip -r9 PiliPlus-A_ios.ipa Payload
 
 ### 1. 自动打标签发布
 
-只需推送符合规范的版本标签（如 `v2.4.2`、`release-2.4.2`），CI 会自动触发并在编译成功后把全平台 12 个安装包一并关联至该 Release：
+只需推送符合规范的版本标签（如 `v2.2.1.1`、`release-2.2.1.1`），CI 会自动触发并在编译成功后把全平台 12 个安装包一并关联至该 Release：
 
 ```bash
 # 创建版本标签
-git tag v2.4.2
+git tag v2.2.1.1
 
 # 推送标签至 GitHub 仓库
-git push origin v2.4.2
+git push origin v2.2.1.1
 ```
 
 GitHub Actions 将自动执行：
@@ -224,8 +224,8 @@ GitHub Actions 将自动执行：
 1. **`flutter-action` 版本检查**：
    - `.github/workflows/` 中统一固定使用 `flutter-version: 3.47.7`，需与 `pubspec.yaml` 中 `environment` SDK/Flutter 下限保持兼容。
 2. **`pubspec.yaml` 版本规范与发布标签**：
-   - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（例如 `2.4.2+39`），切勿使用非标准四段式（如 `2.4.2.1+39`）。
-   - CI 构建脚本 `build.ps1` 会自动从 Git 标签（例如 `v2.4.2`）提取发布版本号，并通过 `--build-name` / `--build-number` 与 `pili_release.json` 注入 Android Manifest 与各平台安装包中。
+   - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（例如 `2.2.1+40`），切勿使用非标准四段式（如 `2.2.1.1+40`）。
+   - CI 构建脚本 `build.ps1` 会自动从 Git 标签（例如 `v2.2.1.1`）提取发布版本号，并通过 `--build-name` / `--build-number` 与 `pili_release.json` 注入 Android Manifest 与各平台安装包中。
 3. **`patch.ps1` 提示找不到 cupertino_ui**：
    - 执行 patch 之前必须先执行 `flutter pub get`，确保缓存中有相关组件包。
 4. **Android 统一发布签名规范（永久一致保障）**：
@@ -239,6 +239,6 @@ GitHub Actions 将自动执行：
      - **SHA-256 指纹**：`93:B9:1A:A2:0D:CA:8E:A0:B0:EC:B0:85:4E:AA:6F:15:D9:08:77:D2:8A:67:51:B1:D2:A5:4A:40:7D:B1:E5:D5`
    - **平滑覆盖更新机制**：
      - 无论是 GitHub Actions 自动化编译还是本地构建，一律强制使用此固定发布密钥进行 V1 + V2 签名并在 CI 构建后校验 SHA-256 指纹。
-     - **从 `v2.1.6.2`、`v2.1.6.3`、`v2.4.0` 起，后续所有版本（含 `v2.4.2`）签名永久 100% 绝对一致**，支持直接覆盖升级；仅更早期（`v2.1.3`～`v2.1.6.1`，引入固定密钥库前由 CI 临时生成的测试签名）需卸载重装一次以完成证书切换。
+     - **从 `v2.1.6.2`、`v2.1.6.3` 起，后续所有版本（含 `v2.2.1.1`）签名永久 100% 绝对一致**，支持直接覆盖升级；仅更早期（`v2.1.3`～`v2.1.6.1`，引入固定密钥库前由 CI 临时生成的测试签名）需卸载重装一次以完成证书切换。
    - **私有签名覆盖**：
      - 若需使用个人的独立私有签名，在 `android/key.properties` 中填入对应证书路径与密码即可，构建系统将自动优先采用私有密钥。
