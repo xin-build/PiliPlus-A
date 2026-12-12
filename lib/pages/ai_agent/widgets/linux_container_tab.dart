@@ -70,7 +70,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
 
   Future<void> _downloadRootfs() async {
     final res = await _svc.downloadAndInstallRootfs();
-    SmartDialog.showToast(res.message);
+    SmartDialog.showToast(
+      res.ok ? res.message : '镜像准备未完成，请查看卡片内状态提示或尝试切换镜像源',
+    );
   }
 
   Future<void> _installAntigravity() async {
@@ -351,23 +353,49 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    statusMsg,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.primary,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
                     ),
-                  ),
-                  if (cap != null && cap.note.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      cap.note,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
+                    decoration: BoxDecoration(
+                      color: state == ContainerLifecycleState.error
+                          ? cs.errorContainer.withValues(alpha: 0.45)
+                          : cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: state == ContainerLifecycleState.error
+                            ? cs.error.withValues(alpha: 0.35)
+                            : cs.outlineVariant.withValues(alpha: 0.3),
                       ),
                     ),
-                  ],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          statusMsg,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: state == ContainerLifecycleState.error
+                                ? cs.onErrorContainer
+                                : cs.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (cap != null && cap.note.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            cap.note,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                   if (isBusy) ...[
                     const SizedBox(height: 10),
                     LinearProgressIndicator(
@@ -457,13 +485,17 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                     runSpacing: 10,
                     children: [
                       SizedBox(
-                        width: widget.isDesktop ? 270 : double.infinity,
+                        width: widget.isDesktop ? 260 : double.infinity,
                         child: DropdownButtonFormField<DebianSuite>(
                           isExpanded: true,
                           initialValue: cfg.suite,
                           decoration: const InputDecoration(
                             labelText: 'Debian 版本',
                             isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
                             border: OutlineInputBorder(),
                           ),
                           items: DebianSuite.values
@@ -488,13 +520,17 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                         ),
                       ),
                       SizedBox(
-                        width: widget.isDesktop ? 270 : double.infinity,
+                        width: widget.isDesktop ? 260 : double.infinity,
                         child: DropdownButtonFormField<DebianMirror>(
                           isExpanded: true,
                           initialValue: cfg.mirror,
                           decoration: const InputDecoration(
-                            labelText: '镜像源 (大陆高速推荐清华/中科大)',
+                            labelText: '镜像源 (自动回退)',
                             isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
                             border: OutlineInputBorder(),
                           ),
                           items: DebianMirror.values
@@ -519,13 +555,17 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                         ),
                       ),
                       SizedBox(
-                        width: widget.isDesktop ? 250 : double.infinity,
+                        width: widget.isDesktop ? 240 : double.infinity,
                         child: DropdownButtonFormField<ContainerArch>(
                           isExpanded: true,
                           initialValue: cfg.effectiveArch,
                           decoration: const InputDecoration(
-                            labelText: '目标 CPU 架构',
+                            labelText: 'CPU 架构',
                             isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
                             border: OutlineInputBorder(),
                           ),
                           items: ContainerArch.values

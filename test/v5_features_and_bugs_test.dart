@@ -1150,7 +1150,7 @@ proxies:
       expect(proxy.config.value.effectiveSelectableNodes.single.name, '香港专线');
 
       final mihomoYaml = proxy.generateCoreConfigContent(ProxyCoreKind.mihomo);
-      expect(mihomoYaml, contains('mixed-port: 7890'));
+      expect(mihomoYaml, contains('mixed-port: 27890'));
       expect(mihomoYaml, contains('tun:'));
       expect(mihomoYaml, contains('香港专线'));
       expect(mihomoYaml, isNot(contains('德国法兰克福')));
@@ -1263,6 +1263,473 @@ proxies:
         unawaited(SmartDialog.dismiss(status: SmartStatus.allToast));
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 5));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('8. Built-in Proxy & Debian Container FlClash-level Fixes & Upgrades', () {
+    test(
+      'ContainerConfig resolves multi-mirror fallback chain & DebianContainerService handles %3A hrefs + concise errors',
+      () async {
+        const ustcCfg = ContainerConfig(
+          enabled: true,
+          suite: DebianSuite.bookworm,
+          mirror: DebianMirror.ustc,
+          arch: ContainerArch.amd64,
+        );
+        final candidates = ustcCfg.resolveCandidateRootfsUrls();
+        expect(candidates.length, greaterThanOrEqualTo(3));
+        expect(
+          candidates.any((u) => u.contains('mirrors.tuna.tsinghua.edu.cn/lxc-images')),
+          isTrue,
+        );
+        expect(
+          candidates.any((u) => u.contains('mirrors.bfsu.edu.cn/lxc-images')),
+          isTrue,
+        );
+        expect(
+          candidates.any((u) => u.contains('mirrors.iscas.ac.cn/lxc-images')),
+          isTrue,
+        );
+        // USTC does not host LXC images cleanly; verify it is not treated as an LXC directory URL
+        expect(
+          candidates.any((u) => u.contains('mirrors.ustc.edu.cn/lxc-images')),
+          isFalse,
+        );
+
+        final svc = DebianContainerService.instance;
+        final prevCfg = svc.config.value;
+        final seenUrls = <String>[];
+        final mockDio = Dio()
+          ..httpClientAdapter = _MockDioAdapter((opts) {
+          final url = opts.uri.toString();
+          seenUrls.add(url);
+          if (url.contains('tuna.tsinghua.edu.cn') && url.endsWith('/')) {
+            return ResponseBody.fromString('Not Found', 404);
+          }
+          if (url.contains('bfsu.edu.cn') && url.endsWith('/')) {
+            return ResponseBody.fromString(
+              '<html><body><a href="../">../</a>'
+              '<a href="20261211_05%3A24/">20261211_05:24/</a></body></html>',
+              200,
+              headers: {
+                Headers.contentTypeHeader: ['text/html'],
+              },
+            );
+          }
+          return ResponseBody.fromString('Not Found', 404);
+        });
+        DebianContainerService.testDioOverride = mockDio;
+        addTearDown(() async {
+          DebianContainerService.testDioOverride = null;
+          await svc.updateConfig((_) => prevCfg);
+        });
+
+        await svc.updateConfig(
+          (_) => const ContainerConfig(
+            enabled: true,
+            suite: DebianSuite.bookworm,
+            mirror: DebianMirror.tuna,
+            arch: ContainerArch.amd64,
+          ),
+        );
+        final res = await svc.downloadAndInstallRootfs();
+        expect(res.ok, isFalse);
+        // %3A timestamp directory was parsed and fallback across mirrors triggered
+        expect(
+          seenUrls.any((u) => u.contains('bfsu.edu.cn') && u.contains('20261211_05%3A24/rootfs.tar.xz')),
+          isTrue,
+        );
+        // Human-readable concise error without raw DioException developer-docs wall
+        expect(res.message, isNot(contains('developer.mozilla.org')));
+        expect(res.message, isNot(contains('validateStatus')));
+        expect(res.message.length, lessThan(180));
+      },
+    );
+
+    test(
+      'Built-in isolated proxy defaults avoid host proxy ports, propagate container env & dynamically relocate busy ports',
+      () async {
+        const defCfg = AgentProxyConfig();
+        expect(defCfg.enabled, isFalse);
+        expect(defCfg.mixedPort, 27890);
+        expect(defCfg.socksPort, 27891);
+        expect(defCfg.controllerPort, 29090);
+        expect(defCfg.dns.listenPort, 21053);
+        expect(defCfg.isolationMode, ProxyIsolationMode.builtinIsolated);
+        expect(defCfg.effectiveIsolationMode, ProxyIsolationMode.builtinIsolated);
+        expect(defCfg.targetArch, ProxyTargetArch.auto);
+        expect(defCfg.applyToMcp, isTrue);
+
+        // Bind a loopback socket to simulate host proxy port collision
+        final occupier = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(occupier.close);
+        final proxy = AgentProxyService.instance;
+        final prevCfg = proxy.config.value;
+        final prevRunning = proxy.isRunning.value;
+        final prevMixed = proxy.runtimeMixedPort.value;
+        addTearDown(() async {
+          proxy.isRunning.value = prevRunning;
+          proxy.runtimeMixedPort.value = prevMixed;
+          await proxy.updateConfig((_) => prevCfg);
+        });
+
+        final resolved = await proxy.resolveIsolatedPorts(
+          defCfg.copyWith(mixedPort: occupier.port),
+        );
+        expect(resolved.adjusted, isTrue);
+        expect(resolved.mixed, isNot(occupier.port));
+
+        await proxy.updateConfig((_) => defCfg.copyWith(enabled: true));
+        proxy.runtimeMixedPort.value = 27890;
+        proxy.runtimeSocksPort.value = 27891;
+        proxy.isRunning.value = true;
+
+        final containerEnv = DebianContainerService.instance.buildContainerEnv();
+        expect(containerEnv['HTTP_PROXY'], contains('127.0.0.1:27890'));
+        expect(containerEnv['HTTPS_PROXY'], contains('127.0.0.1:27890'));
+        expect(containerEnv['ALL_PROXY'], 'socks5://127.0.0.1:27891');
+
+        final mcpEnv = proxy.envVarsForSubprocess(forMcp: true);
+        expect(mcpEnv['HTTPS_PROXY'], contains('27890'));
+      },
+    );
+
+    test(
+      'Architecture asset matcher rejects APK/installers, separates Xray 64 vs arm64 & handles GitHub 403 HTML fallback',
+      () async {
+        expect(ProxyCoreKind.flclash.effectiveDownloadRepo, 'MetaCubeX/mihomo');
+        expect(ProxyCoreKind.nekobox.effectiveDownloadRepo, 'SagerNet/sing-box');
+
+        final mihomoAssets = [
+          {
+            'name': 'mihomo-android-arm64-v8-v1.19.0.apk',
+            'browser_download_url': 'https://example.com/bad.apk',
+          },
+          {
+            'name': 'mihomo-android-arm64-v8-v1.19.0.gz',
+            'browser_download_url': 'https://example.com/mihomo-android-arm64-v8-v1.19.0.gz',
+          },
+          {
+            'name': 'mihomo-windows-amd64-v1.19.0.zip',
+            'browser_download_url': 'https://example.com/mihomo-windows-amd64-v1.19.0.zip',
+          },
+          {
+            'name': 'mihomo-windows-amd64-v1.19.0-setup.exe',
+            'browser_download_url': 'https://example.com/installer.exe',
+          },
+        ];
+        final pickedAndroidArm64 = AgentProxyService.selectBestReleaseAsset(
+          ProxyCoreKind.mihomo,
+          mihomoAssets,
+          osOverride: 'android',
+          archOverride: 'arm64',
+        );
+        expect(
+          pickedAndroidArm64?['name'],
+          'mihomo-android-arm64-v8-v1.19.0.gz',
+        );
+
+        final pickedWinAmd64 = AgentProxyService.selectBestReleaseAsset(
+          ProxyCoreKind.mihomo,
+          mihomoAssets,
+          osOverride: 'windows',
+          archOverride: 'amd64',
+        );
+        expect(pickedWinAmd64?['name'], 'mihomo-windows-amd64-v1.19.0.zip');
+
+        final xrayAssets = [
+          {
+            'name': 'Xray-windows-64.zip.dgst',
+            'browser_download_url': 'https://example.com/Xray-windows-64.zip.dgst',
+          },
+          {
+            'name': 'Xray-windows-arm64-v8a.zip',
+            'browser_download_url': 'https://example.com/Xray-windows-arm64-v8a.zip',
+          },
+          {
+            'name': 'Xray-windows-64.zip',
+            'browser_download_url': 'https://example.com/Xray-windows-64.zip',
+          },
+        ];
+        final pickedXrayArm64 = AgentProxyService.selectBestReleaseAsset(
+          ProxyCoreKind.xray,
+          xrayAssets,
+          osOverride: 'windows',
+          archOverride: 'arm64',
+        );
+        expect(pickedXrayArm64?['name'], 'Xray-windows-arm64-v8a.zip');
+
+        final pickedXrayAmd64 = AgentProxyService.selectBestReleaseAsset(
+          ProxyCoreKind.xray,
+          xrayAssets,
+          osOverride: 'windows',
+          archOverride: 'amd64',
+        );
+        expect(pickedXrayAmd64?['name'], 'Xray-windows-64.zip');
+
+        // GitHub API 403 triggers HTML /releases/latest + expanded_assets fallback
+        final proxy = AgentProxyService.instance;
+        final prevCfg = proxy.config.value;
+        final mockDio = Dio()
+          ..httpClientAdapter = _MockDioAdapter((opts) {
+          final u = opts.uri.toString();
+          if (u.contains('api.github.com/repos/MetaCubeX/mihomo/releases/latest')) {
+            return ResponseBody.fromString('rate limit exceeded', 403);
+          }
+          if (u.contains('github.com/MetaCubeX/mihomo/releases/latest')) {
+            return ResponseBody.fromString(
+              '<html><head><link rel="canonical" href="https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.10" /></head><body></body></html>',
+              200,
+              headers: {
+                Headers.contentTypeHeader: ['text/html'],
+              },
+            );
+          }
+          if (u.contains('/releases/expanded_assets/v1.19.10')) {
+            return ResponseBody.fromString(
+              '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-windows-arm64-v1.19.10.zip">win-arm64</a>'
+              '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-linux-arm64-v1.19.10.gz">linux-arm64</a>'
+              '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-darwin-arm64-v1.19.10.gz">darwin-arm64</a>'
+              '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-android-arm64-v8-v1.19.10.gz">android-arm64</a>',
+              200,
+              headers: {
+                Headers.contentTypeHeader: ['text/html'],
+              },
+            );
+          }
+          return ResponseBody.fromString('not found', 404);
+        });
+        AgentProxyService.testDioOverride = mockDio;
+        addTearDown(() async {
+          AgentProxyService.testDioOverride = null;
+          await proxy.updateConfig((_) => prevCfg);
+        });
+
+        final upd = await proxy.checkCoreUpdate(
+          ProxyCoreKind.flclash,
+          archOverride: 'arm64',
+        );
+        expect(upd.error, isNull);
+        expect(upd.info?.tagName, 'v1.19.10');
+        expect(upd.info?.assetName, contains('v1.19.10'));
+      },
+    );
+
+    test(
+      'Subscription block-YAML/SIP002 parsing, full Mihomo Fake-IP/Sniffer/RuleSet generation & rule priority mutations',
+      () async {
+        const subRaw = '''
+proxies:
+  - name: "日本-Reality"
+    type: vless
+    server: 198.51.100.10
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    flow: xtls-rprx-vision
+    servername: cdn.example.com
+    reality-opts:
+      public-key: pubkey_demo_123
+      short-id: abcd1234
+  - name: "新加坡-Hy2"
+    type: hysteria2
+    server: 198.51.100.20
+    port: 8443
+    password: hy2-secret-pass
+    obfs: salamander
+    obfs-password: obfs-pw
+    sni: edge.example.com
+''';
+        final parsedYaml = AgentProxyService.parseSubscriptionContent(
+          subRaw,
+          subscriptionId: 'sub_block',
+        );
+        expect(parsedYaml.length, 2);
+        expect(parsedYaml[0].protocol, ProxyProtocol.vless);
+        expect(parsedYaml[0].params['flow'], 'xtls-rprx-vision');
+        expect(parsedYaml[1].protocol, ProxyProtocol.hysteria2);
+        expect(parsedYaml[1].params['obfs'], 'salamander');
+
+        final sip002 = AgentProxyService.parseSubscriptionContent(
+          'ss://YWVzLTI1Ni1nY206bXktc3MtcGFzcw==@203.0.113.5:8388#HK-SS\n'
+          'hy2://pw123@203.0.113.6:9443?obfs=salamander&obfs-password=opw&sni=hi.example.com#US-Hy2',
+          subscriptionId: 'sub_uri',
+        );
+        expect(sip002.length, 2);
+        expect(sip002[0].protocol, ProxyProtocol.ss);
+        expect(sip002[0].name, 'HK-SS');
+        expect(sip002[1].protocol, ProxyProtocol.hysteria2);
+        expect(sip002[1].params['obfs'], 'salamander');
+
+        final proxy = AgentProxyService.instance;
+        final prevCfg = proxy.config.value;
+        addTearDown(() => proxy.updateConfig((_) => prevCfg));
+
+        await proxy.updateConfig(
+          (_) => AgentProxyConfig(
+            enabled: true,
+            activeCore: ProxyCoreKind.mihomo,
+            isolationMode: ProxyIsolationMode.builtinIsolated,
+            nodes: parsedYaml,
+            activeNodeId: parsedYaml.first.id,
+          ),
+        );
+        await proxy.addOrToggleRuleProvider(
+          const ProxyRuleProvider(
+            id: 'rp_test_ai',
+            name: 'ai_domains',
+            url: 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/openai.yaml',
+          ),
+        );
+
+        final yaml = proxy.generateCoreConfigContent(ProxyCoreKind.mihomo);
+        expect(yaml, contains('mixed-port: 27890'));
+        expect(yaml, contains('external-controller: 127.0.0.1:29090'));
+        expect(yaml, contains('enhanced-mode: fake-ip'));
+        expect(yaml, contains('respect-rules: true'));
+        expect(yaml, contains('prefer-h3: true'));
+        expect(yaml, contains('sniffer:'));
+        expect(yaml, contains('geodata-mode: true'));
+        expect(yaml, contains('rule-providers:'));
+        expect(yaml, contains('RULE-SET,ai_domains,PROXY'));
+        expect(yaml, contains('- name: AUTO'));
+        expect(yaml, contains('- name: FALLBACK'));
+        expect(yaml, contains('uuid: "11111111-2222-3333-4444-555555555555"'));
+        expect(yaml, contains('obfs: salamander'));
+        expect(yaml, isNot(contains('\ntun:')));
+
+        await proxy.applyRulePreset('ai_pack');
+        expect(
+          proxy.config.value.rules.any((r) => r.pattern == 'openai.com'),
+          isTrue,
+        );
+        final firstId = proxy.config.value.rules.first.id;
+        await proxy.moveRule(firstId, 1);
+        expect(proxy.config.value.rules[1].id, firstId);
+      },
+    );
+
+    testWidgets(
+      'AnalyticsSharePosterDialog keeps 360px pinned cover toggle visible and switches themes cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        const posterData = AnalyticsSharePosterData(
+          badge: '视频数据战报',
+          title: '窄屏无遮挡海报回归测试',
+          authorName: 'UP主测试',
+          coverUrl: 'http://127.0.0.1:1/demo.jpg',
+          qrUrl: 'https://www.bilibili.com/video/BV1test',
+          tags: ['测试1', '测试2', '测试3', '测试4', '测试5'],
+          metrics: [
+            AnalyticsPosterMetric(label: '播放量', value: '12,345', delta: '+9'),
+            AnalyticsPosterMetric(label: '点赞数', value: '1,234'),
+          ],
+          bars: [
+            AnalyticsPosterBar(label: '点赞率', ratio: 0.4, valueText: '10.00%'),
+          ],
+        );
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: AnalyticsSharePosterDialog(data: posterData),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Pinned cover toggle stays inside 360px viewport bounds (no offscreen hit-test miss)
+        final coverFinder = find.text('封面背景');
+        expect(coverFinder, findsOneWidget);
+        final coverBox = tester.getRect(coverFinder);
+        expect(coverBox.right, lessThanOrEqualTo(360.0));
+        await tester.tap(coverFinder);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+
+        for (final preset in PosterThemeStyle.values) {
+          final finder = find.text(preset.label);
+          if (finder.evaluate().isNotEmpty) {
+            await tester.ensureVisible(finder);
+            await tester.tap(finder, warnIfMissed: false);
+            await tester.pump(const Duration(milliseconds: 120));
+          }
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Upgraded AgentLinuxContainerTab & AgentProxyTab render arch, isolation & Fake-IP DNS controls cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(980, 920);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final proxy = AgentProxyService.instance;
+        final prevProxyCfg = proxy.config.value;
+        addTearDown(() => proxy.updateConfig((_) => prevProxyCfg));
+        await proxy.updateConfig((_) => const AgentProxyConfig());
+
+        final ctr = await tester.runAsync(() async {
+          final c = Get.isRegistered<AiAgentController>()
+              ? Get.find<AiAgentController>()
+              : Get.put(AiAgentController(), permanent: true);
+          await c.ensureReady();
+          return c;
+        });
+        expect(ctr, isNotNull);
+        final controller = ctr!;
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            builder: FlutterSmartDialog.init(),
+            home: Scaffold(
+              body: AgentLinuxContainerTab(
+                controller: controller,
+                isDesktop: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Debian 版本'), findsOneWidget);
+        expect(find.text('镜像源 (自动回退)'), findsOneWidget);
+        expect(find.text('CPU 架构'), findsOneWidget);
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            builder: FlutterSmartDialog.init(),
+            home: Scaffold(
+              body: AgentProxyTab(
+                controller: controller,
+                isDesktop: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('架构与内核'), findsWidgets);
+        expect(find.textContaining('完全内置隔离'), findsWidgets);
+
+        final dnsTitle = find.textContaining('DNS (Fake-IP');
+        for (var i = 0; i < 6 && dnsTitle.evaluate().isEmpty; i++) {
+          await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(dnsTitle, findsWidgets);
+
+        unawaited(SmartDialog.dismiss(status: SmartStatus.allToast));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
         expect(tester.takeException(), isNull);
       },
     );

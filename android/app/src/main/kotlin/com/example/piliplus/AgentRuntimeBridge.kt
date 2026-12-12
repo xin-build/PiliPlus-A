@@ -268,6 +268,21 @@ class AgentRuntimeBridge(private val activity: Activity) {
         val cmdArgs: List<String>
         val backendUsed: String
         if (prootPath.isNotEmpty() && hasShellInRootfs) {
+            val guestEnvArgs = mutableListOf(
+                "/usr/bin/env", "-i",
+                "HOME=/root",
+                "TERM=xterm-256color",
+                "LANG=C.UTF-8",
+                "DEBIAN_FRONTEND=noninteractive",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            )
+            extraEnv?.forEach { (k, v) ->
+                val ks = k?.toString()
+                val vs = v?.toString()
+                if (!ks.isNullOrBlank() && vs != null && ks != "LD_LIBRARY_PATH" && ks != "PROOT_TMP_DIR") {
+                    guestEnvArgs.add("$ks=$vs")
+                }
+            }
             cmdArgs = listOf(
                 prootPath,
                 "-0",
@@ -279,12 +294,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 "-b", "${tmp.absolutePath}:/tmp",
                 "-b", "${workspace.absolutePath}:/root/workspace",
                 "-w", workingDir,
-                "/usr/bin/env", "-i",
-                "HOME=/root",
-                "TERM=xterm-256color",
-                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                "/bin/sh", "-lc", command,
-            )
+            ) + guestEnvArgs + listOf("/bin/sh", "-lc", command)
             backendUsed = "android_proot"
         } else {
             val shPath = if (File(rootfs, "bin/sh").exists()) {
@@ -301,6 +311,10 @@ class AgentRuntimeBridge(private val activity: Activity) {
             val env = pb.environment()
             env["PROOT_TMP_DIR"] = tmp.absolutePath
             env["PROOT_NO_SECCOMP"] = "1"
+            if (File(binDir).exists()) {
+                val curLd = env["LD_LIBRARY_PATH"]
+                env["LD_LIBRARY_PATH"] = if (curLd.isNullOrBlank()) binDir else "$binDir:$curLd"
+            }
             extraEnv?.forEach { (k, v) ->
                 val ks = k?.toString()
                 val vs = v?.toString()

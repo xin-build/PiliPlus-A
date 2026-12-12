@@ -81,95 +81,95 @@ class _PosterPalette {
     return switch (style) {
       PosterThemeStyle.auroraDark => const _PosterPalette(
           isDark: true,
-          bgTop: Color(0xFF0B1117),
-          bgMid: Color(0xFF101923),
-          bgBottom: Color(0xFF0D141C),
+          bgTop: Color(0xFF0A1016),
+          bgMid: Color(0xFF0F1822),
+          bgBottom: Color(0xFF0B121A),
           glowPrimary: Color(0xFF2DD4BF),
           glowSecondary: Color(0xFF38BDF8),
-          outerBorder: Color(0x4D2DD4BF),
-          cardBg: Color(0xE615202B),
-          cardBorder: Color(0x80273849),
-          spotlightTop: Color(0xFF122C31),
-          spotlightBottom: Color(0xFF131F2C),
-          spotlightBorder: Color(0x702DD4BF),
+          outerBorder: Color(0x382DD4BF),
+          cardBg: Color(0xCC141F2B),
+          cardBorder: Color(0x4D2A3B4E),
+          spotlightTop: Color(0xFF10282E),
+          spotlightBottom: Color(0xFF121E2A),
+          spotlightBorder: Color(0x522DD4BF),
           textPrimary: Color(0xFFF8FAFC),
           textSecondary: Color(0xFF94A3B8),
           accent: Color(0xFF2DD4BF),
           accentSecondary: Color(0xFF38BDF8),
-          accentTertiary: Color(0xFFA78BFA),
-          trackBg: Color(0xFF233242),
+          accentTertiary: Color(0xFF7DD3FC),
+          trackBg: Color(0xFF1D2B3A),
           deltaUp: Color(0xFF34D399),
           deltaDown: Color(0xFFFB7185),
-          dockBg: Color(0xD9111B24),
+          dockBg: Color(0x99111B24),
         ),
       PosterThemeStyle.biliSakura => const _PosterPalette(
           isDark: false,
-          bgTop: Color(0xFFFFF5F8),
-          bgMid: Color(0xFFFFFCFD),
-          bgBottom: Color(0xFFF2F8FF),
+          bgTop: Color(0xFFFFF6F9),
+          bgMid: Color(0xFFFFFFFF),
+          bgBottom: Color(0xFFF6F9FF),
           glowPrimary: Color(0xFFFB7299),
-          glowSecondary: Color(0xFF23ADE5),
-          outerBorder: Color(0x66FB7299),
-          cardBg: Color(0xF2FFFFFF),
-          cardBorder: Color(0xFFF5D0DE),
+          glowSecondary: Color(0xFF38BDF8),
+          outerBorder: Color(0x4DFB7299),
+          cardBg: Color(0xF5FFFFFF),
+          cardBorder: Color(0xFFEBD6DF),
           spotlightTop: Color(0xFFFFEEF4),
-          spotlightBottom: Color(0xFFFFFFFF),
-          spotlightBorder: Color(0x88FB7299),
-          textPrimary: Color(0xFF1F1A24),
+          spotlightBottom: Color(0xFFFFF8FB),
+          spotlightBorder: Color(0x66FB7299),
+          textPrimary: Color(0xFF1E1924),
           textSecondary: Color(0xFF6B6575),
           accent: Color(0xFFFB7299),
-          accentSecondary: Color(0xFF23ADE5),
-          accentTertiary: Color(0xFFF59E0B),
-          trackBg: Color(0xFFF3E2E9),
+          accentSecondary: Color(0xFFFB923C),
+          accentTertiary: Color(0xFF38BDF8),
+          trackBg: Color(0xFFF4E4EC),
           deltaUp: Color(0xFFE11D48),
           deltaDown: Color(0xFFDC2626),
-          dockBg: Color(0xECFFFFFF),
+          dockBg: Color(0xCCFFFFFF),
         ),
       PosterThemeStyle.obsidianGold => const _PosterPalette(
           isDark: true,
-          bgTop: Color(0xFF110F0B),
-          bgMid: Color(0xFF19150E),
-          bgBottom: Color(0xFF12100C),
-          glowPrimary: Color(0xFFF59E0B),
-          glowSecondary: Color(0xFFFDE68A),
-          outerBorder: Color(0x5CFBBF24),
-          cardBg: Color(0xE6201A12),
-          cardBorder: Color(0x80423523),
-          spotlightTop: Color(0xFF2C2111),
-          spotlightBottom: Color(0xFF1E1810),
-          spotlightBorder: Color(0x7AFBBF24),
+          bgTop: Color(0xFF100E0A),
+          bgMid: Color(0xFF18140E),
+          bgBottom: Color(0xFF110F0B),
+          glowPrimary: Color(0xFFFBBF24),
+          glowSecondary: Color(0xFFF59E0B),
+          outerBorder: Color(0x42FBBF24),
+          cardBg: Color(0xCC1E1912),
+          cardBorder: Color(0x52453825),
+          spotlightTop: Color(0xFF292011),
+          spotlightBottom: Color(0xFF1B160F),
+          spotlightBorder: Color(0x5CFBBF24),
           textPrimary: Color(0xFFFEFCE8),
           textSecondary: Color(0xFFB5A996),
           accent: Color(0xFFFBBF24),
-          accentSecondary: Color(0xFFF97316),
-          accentTertiary: Color(0xFFA3E635),
-          trackBg: Color(0xFF33291C),
+          accentSecondary: Color(0xFFF59E0B),
+          accentTertiary: Color(0xFFFDE68A),
+          trackBg: Color(0xFF2E2519),
           deltaUp: Color(0xFFFBBF24),
           deltaDown: Color(0xFFF87171),
-          dockBg: Color(0xD917130D),
+          dockBg: Color(0x9916120D),
         ),
       PosterThemeStyle.cleanPaper => const _PosterPalette(
           isDark: false,
           bgTop: Color(0xFFF8FAFC),
           bgMid: Color(0xFFFFFFFF),
-          bgBottom: Color(0xFFEFF6FF),
+          bgBottom: Color(0xFFF1F5F9),
           glowPrimary: Color(0xFF2563EB),
-          glowSecondary: Color(0xFF06B6D4),
-          outerBorder: Color(0x4D2563EB),
-          cardBg: Color(0xFAFFFFFF),
+          glowSecondary: Color(0xFF0EA5E9),
+          outerBorder: Color(0x382563EB),
+          cardBg: Color(0xFCFFFFFF),
           cardBorder: Color(0xFFE2E8F0),
           spotlightTop: Color(0xFFEFF6FF),
-          spotlightBottom: Color(0xFFFFFFFF),
-          spotlightBorder: Color(0x662563EB),
+          spotlightBottom: Color(0xFFF8FAFC),
+          spotlightBorder: Color(0x522563EB),
           textPrimary: Color(0xFF0F172A),
           textSecondary: Color(0xFF64748B),
           accent: Color(0xFF2563EB),
           accentSecondary: Color(0xFF0EA5E9),
-          accentTertiary: Color(0xFF8B5CF6),
+          accentTertiary: Color(0xFF4F46E5),
           trackBg: Color(0xFFE2E8F0),
           deltaUp: Color(0xFF059669),
           deltaDown: Color(0xFFDC2626),
-          dockBg: Color(0xF5F8FAFC),
+          dockBg: Color(0xCCF8FAFC),
         ),
     };
   }
@@ -355,284 +355,260 @@ class AnalyticsSharePosterCard extends StatelessWidget {
                 ),
               ),
             ),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (hasCover)
-                  _PosterCoverHeader(
-                    coverUrl: ImageUtils.thumbnailUrl(data.coverUrl, 6),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _PosterTopBar(
                     badge: data.badge,
-                    authorName: data.authorName,
-                    authorAvatar: data.authorAvatar,
                     palette: palette,
                   ),
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    18,
-                    hasCover ? 10 : 18,
-                    18,
-                    16,
+                  if (hasCover) ...[
+                    const SizedBox(height: 12),
+                    _PosterFramedCover(
+                      coverUrl: ImageUtils.thumbnailUrl(data.coverUrl, 6),
+                      palette: palette,
+                    ),
+                  ],
+                  if (hasAuthor) ...[
+                    const SizedBox(height: 12),
+                    _PosterAuthorStrip(
+                      authorName: data.authorName!,
+                      authorAvatar: data.authorAvatar,
+                      palette: palette,
+                    ),
+                  ],
+                  SizedBox(height: hasAuthor ? 8 : 12),
+                  Text(
+                    data.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                      height: 1.34,
+                      letterSpacing: -0.2,
+                    ),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!hasCover) ...[
-                        _PosterTopBar(
-                          badge: data.badge,
-                          palette: palette,
-                        ),
-                        if (hasAuthor) ...[
-                          const SizedBox(height: 8),
-                          _PosterAuthorStrip(
-                            authorName: data.authorName!,
-                            authorAvatar: data.authorAvatar,
-                            palette: palette,
+                  if (data.subtitle != null &&
+                      data.subtitle!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 3,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            color: palette.accent,
+                            borderRadius: BorderRadius.circular(99),
                           ),
-                        ],
-                        const SizedBox(height: 12),
-                      ] else if (hasAuthor) ...[
-                        _PosterAuthorStrip(
-                          authorName: data.authorName!,
-                          authorAvatar: data.authorAvatar,
-                          palette: palette,
                         ),
-                        const SizedBox(height: 8),
-                      ],
-                      Text(
-                        data.title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          height: 1.32,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      if (data.subtitle != null &&
-                          data.subtitle!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 3,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: palette.accent,
-                                borderRadius: BorderRadius.circular(99),
-                              ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            data.subtitle!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11.5,
+                              height: 1.35,
+                              fontWeight: FontWeight.w500,
                             ),
-                            const SizedBox(width: 7),
-                            Expanded(
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (data.tags.isNotEmpty) ...[
+                    const SizedBox(height: 9),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 5,
+                      children: data.tags
+                          .take(4)
+                          .map(
+                            (t) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.cardBg.withValues(alpha: 0.7),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: palette.cardBorder.withValues(
+                                    alpha: 0.7,
+                                  ),
+                                  width: 0.7,
+                                ),
+                              ),
                               child: Text(
-                                data.subtitle!,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                                t,
                                 style: TextStyle(
                                   color: palette.textSecondary,
-                                  fontSize: 12,
-                                  height: 1.35,
-                                  fontWeight: FontWeight.w500,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
+                          )
+                          .toList(),
+                    ),
+                  ],
+                  const SizedBox(height: 13),
+                  if (heroMetric != null) ...[
+                    _PosterHeroMetricCard(
+                      metric: heroMetric,
+                      palette: palette,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (gridMetrics.isNotEmpty)
+                    LayoutBuilder(
+                      builder: (_, box) {
+                        final cols = box.maxWidth >= 260 ? 2 : 1;
+                        final cardW = cols == 2
+                            ? (box.maxWidth - 8) / 2
+                            : box.maxWidth;
+                        return Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (int i = 0; i < gridMetrics.length; i++)
+                              _PosterMetricTile(
+                                metric: gridMetrics[i],
+                                width: cardW,
+                                highlight: !useHeroSpotlight && i == 0,
+                                palette: palette,
+                              ),
                           ],
+                        );
+                      },
+                    ),
+                  if (data.bars.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      decoration: BoxDecoration(
+                        color: palette.cardBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: palette.cardBorder,
+                          width: 0.75,
                         ),
-                      ],
-                      if (data.tags.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 5,
-                          children: data.tags
-                              .take(6)
-                              .map(
-                                (t) => Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 3,
-                                  ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (int i = 0; i < data.bars.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            _PosterBarRow(
+                              bar: data.bars[i],
+                              normalizedRatio:
+                                  (data.bars[i].ratio / maxBarRatio).clamp(
+                                0.06,
+                                1.0,
+                              ),
+                              barColors: _barColorsForIndex(i, palette),
+                              palette: palette,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Divider(
+                    height: 1,
+                    thickness: 0.75,
+                    color: palette.cardBorder.withValues(alpha: 0.8),
+                  ),
+                  const SizedBox(height: 11),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 5,
+                                  height: 5,
                                   decoration: BoxDecoration(
-                                    color: palette.cardBg.withValues(alpha: 0.72),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: palette.cardBorder.withValues(
-                                        alpha: 0.75,
-                                      ),
-                                    ),
+                                    color: palette.accent,
+                                    shape: BoxShape.circle,
                                   ),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
                                   child: Text(
-                                    t,
+                                    data.footerNote ?? '统计时间：$generatedAt',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: palette.textSecondary,
                                       fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                 ),
-                              )
-                              .toList(),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      if (heroMetric != null) ...[
-                        _PosterHeroMetricCard(
-                          metric: heroMetric,
-                          palette: palette,
-                        ),
-                        const SizedBox(height: 9),
-                      ],
-                      if (gridMetrics.isNotEmpty)
-                        LayoutBuilder(
-                          builder: (_, box) {
-                            final cols = box.maxWidth >= 260 ? 2 : 1;
-                            final cardW = cols == 2
-                                ? (box.maxWidth - 9) / 2
-                                : box.maxWidth;
-                            return Wrap(
-                              spacing: 9,
-                              runSpacing: 9,
-                              children: [
-                                for (int i = 0; i < gridMetrics.length; i++)
-                                  _PosterMetricTile(
-                                    metric: gridMetrics[i],
-                                    width: cardW,
-                                    highlight: !useHeroSpotlight && i == 0,
-                                    palette: palette,
-                                  ),
                               ],
-                            );
-                          },
-                        ),
-                      if (data.bars.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-                          decoration: BoxDecoration(
-                            color: palette.cardBg,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: palette.cardBorder),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (int i = 0; i < data.bars.length; i++) ...[
-                                if (i > 0) const SizedBox(height: 9),
-                                _PosterBarRow(
-                                  bar: data.bars[i],
-                                  normalizedRatio:
-                                      (data.bars[i].ratio / maxBarRatio).clamp(
-                                    0.06,
-                                    1.0,
-                                  ),
-                                  barColors: _barColorsForIndex(i, palette),
-                                  palette: palette,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 13),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.dockBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: palette.cardBorder.withValues(alpha: 0.72),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 6,
-                                        height: 6,
-                                        decoration: BoxDecoration(
-                                          color: palette.accent,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        child: Text(
-                                          data.footerNote ??
-                                              '统计时间：$generatedAt',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: palette.textSecondary,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  if (data.qrUrl != null &&
-                                      data.qrUrl!.trim().isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      data.qrUrl!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: palette.accent,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
                             ),
                             if (data.qrUrl != null &&
                                 data.qrUrl!.trim().isNotEmpty) ...[
-                              const SizedBox(width: 10),
-                              Container(
-                                width: 54,
-                                height: 54,
-                                padding: const EdgeInsets.all(4.5),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: palette.accent.withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: PrettyQrView.data(
-                                  data: data.qrUrl!,
-                                  decoration: const PrettyQrDecoration(
-                                    shape: PrettyQrSmoothSymbol(
-                                      color: Color(0xFF0F172A),
-                                    ),
-                                  ),
+                              const SizedBox(height: 4),
+                              Text(
+                                data.qrUrl!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.accent,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
                           ],
                         ),
                       ),
+                      if (data.qrUrl != null &&
+                          data.qrUrl!.trim().isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Container(
+                          width: 50,
+                          height: 50,
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: palette.accent.withValues(alpha: 0.25),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: PrettyQrView.data(
+                            data: data.qrUrl!,
+                            decoration: const PrettyQrDecoration(
+                              shape: PrettyQrSmoothSymbol(
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -696,123 +672,42 @@ class _PosterTopBar extends StatelessWidget {
   }
 }
 
-class _PosterCoverHeader extends StatelessWidget {
-  const _PosterCoverHeader({
+class _PosterFramedCover extends StatelessWidget {
+  const _PosterFramedCover({
     required this.coverUrl,
-    required this.badge,
-    this.authorName,
-    this.authorAvatar,
     required this.palette,
   });
 
   final String coverUrl;
-  final String badge;
-  final String? authorName;
-  final String? authorAvatar;
   final _PosterPalette palette;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 112,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  palette.accent.withValues(alpha: 0.24),
-                  palette.bgMid,
-                ],
-              ),
-            ),
-            child: CachedNetworkImage(
-              imageUrl: coverUrl,
-              fit: BoxFit.cover,
-              placeholder: (_, _) => const SizedBox.shrink(),
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.42),
-                  palette.bgTop.withValues(alpha: 0.35),
-                  palette.bgTop,
-                ],
-                stops: const [0.0, 0.56, 1.0],
-              ),
-            ),
-          ),
-          Positioned(
-            top: 13,
-            left: 16,
-            right: 16,
-            child: Row(
-              children: [
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: palette.accent,
-                      borderRadius: BorderRadius.circular(999),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.24),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Text(
-                      badge,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.isDark
-                            ? const Color(0xFF081018)
-                            : Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.2),
-                    ),
-                  ),
-                  child: const Text(
-                    Constants.appName,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+    return Container(
+      height: 124,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: palette.cardBorder.withValues(alpha: 0.85),
+          width: 0.8,
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            palette.accent.withValues(alpha: 0.14),
+            palette.bgMid,
+          ],
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11.2),
+        child: CachedNetworkImage(
+          imageUrl: coverUrl,
+          fit: BoxFit.cover,
+          placeholder: (_, _) => const SizedBox.shrink(),
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
       ),
     );
   }
@@ -1337,65 +1232,83 @@ class _AnalyticsSharePosterDialogState
                 ],
               ),
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
                 children: [
-                  for (final preset in PosterThemeStyle.values)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () => setState(() => _style = preset),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _style == preset
-                              ? cs.primaryContainer
-                              : cs.surfaceContainerLowest,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: _style == preset
-                                ? cs.primary
-                                : cs.outlineVariant.withValues(alpha: 0.6),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: preset.previewBg,
-                                border: Border.all(
-                                  color: preset.previewAccent,
-                                  width: 2.2,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (
+                            var i = 0;
+                            i < PosterThemeStyle.values.length;
+                            i++
+                          ) ...[
+                            if (i > 0) const SizedBox(width: 6),
+                            () {
+                              final preset = PosterThemeStyle.values[i];
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => setState(() => _style = preset),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _style == preset
+                                        ? cs.primaryContainer
+                                        : cs.surfaceContainerLowest,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: _style == preset
+                                          ? cs.primary
+                                          : cs.outlineVariant.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 11,
+                                        height: 11,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: preset.previewBg,
+                                          border: Border.all(
+                                            color: preset.previewAccent,
+                                            width: 2.2,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        preset.label,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: _style == preset
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: _style == preset
+                                              ? cs.onPrimaryContainer
+                                              : cs.onSurface,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              preset.label,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: _style == preset
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: _style == preset
-                                    ? cs.onPrimaryContainer
-                                    : cs.onSurface,
-                              ),
-                            ),
+                              );
+                            }(),
                           ],
-                        ),
+                        ],
                       ),
                     ),
-                  if (hasCover)
+                  ),
+                  if (hasCover) ...[
+                    const SizedBox(width: 8),
                     InkWell(
                       borderRadius: BorderRadius.circular(999),
                       onTap: () => setState(() => _showCover = !_showCover),
@@ -1413,7 +1326,7 @@ class _AnalyticsSharePosterDialogState
                           border: Border.all(
                             color: _showCover
                                 ? cs.secondary
-                                : cs.outlineVariant.withValues(alpha: 0.6),
+                                : cs.outlineVariant.withValues(alpha: 0.45),
                           ),
                         ),
                         child: Row(
@@ -1445,6 +1358,7 @@ class _AnalyticsSharePosterDialogState
                         ),
                       ),
                     ),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),

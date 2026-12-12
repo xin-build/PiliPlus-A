@@ -111,8 +111,8 @@
 - **多协议渠道引擎**：原生支持 **OpenAI Compatible**、**Anthropic Messages**、**Google Gemini** 与本地 **AGY ACP CLI** 通道，不内置任何第三方中转站地址，支持用户自主配置与故障回退。
 - **交互与工具工程化**：支持消息引用回复、回答分支对比切换（`< 1/N >`）、历史会话分支 Fork、编辑撤销、沙箱工作区与内置 `assets/agent_skills/` 技能包。
 - **Token 与缓存可观测性**：实时记录并统计单次与累计输入/输出 Token、`cachedTokens` 缓存命中率、请求耗时与参考费用估算，并以 `fl_chart` 图表可视化展示；同时支持多任务自主接管与未登录只读隔离保护。
-- **虚拟 Linux 容器（Debian + AGY ACP）**：面向缺失原生终端的移动端（Android / iOS）与跨平台调试需求，通过 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）提供按需下载与启停的轻量虚拟 Debian 环境，**默认关闭且零后台占用**，支持配置并联动容器内 `AGY ACP` 能力。
-- **内置多内核开源代理（默认关闭）**：通过 `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）提供多内核切换（支持从 GitHub Releases 按需下载与检测更新，安装包**不预打包任何代理内核**），支持多协议订阅导入、规则管理、节点白名单、透明代理与 YAML/JSON 配置生成。
+- **虚拟 Linux 容器（Debian + AGY ACP）**：面向缺失原生终端的移动端（Android / iOS）与跨平台调试需求，通过 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）提供按需下载与启停的轻量虚拟 Debian 环境，**默认关闭且零后台占用**；支持 TUNA / BFSU / ISCAS LXC 目录（含 `%3A` URL 编码时间戳解析）自动回退与 Termux `.deb` 提取 `proot`/`libtalloc`，并通过独立 `Isolate` 解压与 `AgentRuntimeBridge.kt` 完整代理环境变量透传联动容器内 `AGY ACP`。
+- **内置隔离环境多内核开源代理（默认关闭）**：通过 `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）与 `AgentProxyTab` 提供完全运行于应用内置隔离环境的代理引擎（默认非冲突高端口 `27890` / `27891` / `29090` / `21053` 并支持动态端口探测避让与系统代理隔离，绝不冲突本机 Clash / FlClash；支持 `ProxyTargetArch` CPU 架构选择、GitHub API 403 HTML/`expanded_assets` 回退解析、`FlClash`/`NekoBox` 自动解析真 CLI 引擎、安装包**不预打包任何代理内核**），支持多协议订阅解析（Clash YAML、`ss://`、`vmess`、`vless` Reality、`trojan`、`hy2`、`tuic`）、`PROXY`/`AUTO`/`FALLBACK` 策略组、Fake-IP/DoH DNS、`Sniffer` 嗅探、`GeoData`/`Rule-Providers` 规则集、规则优先级调度及 Clash REST 实时连接/延迟控制，并统一接入 `McpClientManager` 与容器出站链路。
 
 ### 5. 多任务暂存、后台任务挂起、自由小窗与应用内画中画
 - **后台等待任务一键挂起**：通过 `BackgroundTaskService`（`lib/services/background_task_service.dart`）支持将下载、缓存、上传等耗时任务一键挂起转入后台持续运行，并在全局查看实时进度、切换返回或管理状态。

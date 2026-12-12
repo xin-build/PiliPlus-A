@@ -97,3 +97,16 @@
    - 新增 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）为移动端（Android / iOS）补足可自由下载、启停、联动 `AGY ACP` 的 Debian 容器环境；新增 `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）支持从 GitHub Releases 按需下载更新、多内核切换、订阅解析与节点白名单管理，二者默认均保持关闭且零内置内核体积占用。
 5. **版本检测与 `main` 测试编译规范**：
    - 升级 `Update.isSameOrNewer`（`lib/utils/update.dart`）与 `lib/scripts/build.ps1`：以三段式 SemVer + 单调递增 `buildCode` 联动比对，并允许在 `main` 分支构建时回溯前缀一致的四段式祖先标签，彻底解决 `2.2.1+40` 对 `v2.2.1.1+40` 误弹窗复发问题；确认直接推送 `main` 仅产出 **GitHub Actions Artifacts** 测试包而不发布 Releases。
+
+---
+
+### Reflection Round 5（第 5 轮精修：战报海报无遮挡布局、Debian 镜像 `%3A` 修复与内置隔离环境 FlClash 级代理升级）
+1. **战报海报与容器表单视觉精修**：
+   - 优化 `AnalyticsSharePosterCard` / `AnalyticsSharePosterDialog`（`lib/common/widgets/share/analytics_share_poster.dart`）：将 `_PosterTopBar` 移至独立无文字遮挡封面卡片 `_PosterFramedCover` 上方，统一 4 套 `PosterThemeStyle` 进度条同色系、柔化卡片边框分割线并限制最多 4 个标签，同时在 360px 窄屏弹窗工具栏将「封面背景」切换固定于右侧可见区。
+   - 优化 `AgentLinuxContainerTab`（`lib/pages/ai_agent/widgets/linux_container_tab.dart`）下拉标签长度与内边距，避免标签压线截断，并以简明错误摘要替代长篇原始 `DioException` 堆叠。
+2. **虚拟 Debian 容器下载与 Android PRoot 链路修复**：
+   - 修复 `ContainerConfig`（`lib/ai_agent/container/container_models.dart`）与 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）无法解析 TUNA / BFSU / ISCAS LXC 目录 `%3A` 编码时间戳链接导致 `404` 的问题，补充多镜像自动回退、失效地址清理、`Isolate.run` 异步解压、从 Termux `.deb` 解析提取 `proot` / `libtalloc`、`testExecutorOverride`/`FLUTTER_TEST` 测试进程保护，以及 `AgentRuntimeBridge.kt` 向 `/usr/bin/env -i` 透传隔离代理环境变量。
+3. **内置隔离环境与 FlClash 级开源代理能力补齐**：
+   - `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）与 `proxy_models.dart` / `proxy_tab.dart` / `mcp_client.dart` 全面对齐 FlClash 能力：默认 `ProxyIsolationMode.builtinIsolated` 使用非冲突高端口（`27890` / `27891` / `29090` / `21053`）与 `resolveIsolatedPorts` 端口占用避让、剔除子进程本机代理循环环境变量、MCP 与容器直连隔离链路；
+   - 新增 `ProxyTargetArch`（`auto`/`arm64`/`amd64`/`armv7`/`x86`）与精确 Release 资产匹配（过滤 `.apk` / `.dgst` / GUI 安装包、区分 `Xray` `64` 与 `arm64`、`FlClash`/`NekoBox` 解析真 CLI 引擎、GitHub 403 HTML/`expanded_assets` 回退）；
+   - 补齐块状 Clash YAML 与 SIP002 `ss://` 完整协议参数解析序列化、`PROXY`/`AUTO`/`FALLBACK` 策略组、Fake-IP/DoH DNS、`Sniffer`、`GeoData`/`Rule-Providers`、规则排序与预置包、以及 Clash REST 实时连接与延迟接口。

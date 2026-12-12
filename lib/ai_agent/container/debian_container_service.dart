@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:PiliPlus/ai_agent/container/container_models.dart';
 import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
@@ -160,15 +161,21 @@ class DebianContainerService {
     await _saveConfig(updater(config.value));
   }
 
-  Dio _createDio() =>
-      testDioOverride ??
-      Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 20),
-          receiveTimeout: const Duration(minutes: 5),
-          headers: const {'User-Agent': 'PiliPlus-A/2.2.1 DebianContainer'},
-        ),
+  Dio _createDio() {
+    if (testDioOverride != null) return testDioOverride!;
+    final options = BaseOptions(
+      connectTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(minutes: 5),
+      headers: const {'User-Agent': 'PiliPlus-A/2.2.1 DebianContainer'},
+    );
+    if (config.value.autoInjectProxy) {
+      return AgentProxyService.instance.createProxiedDio(
+        options,
+        forLinuxContainer: true,
       );
+    }
+    return Dio(options);
+  }
 
   /// 探测当前设备（Android PRoot / iOS UserSandbox / Desktop WSL or PRoot）真实能力
   Future<ContainerCapabilities> probeHostCapabilities() async {
@@ -226,11 +233,16 @@ class DebianContainerService {
 
     if (Platform.isWindows) {
       var wslReady = false;
-      try {
-        final res = await Process.run('wsl.exe', const ['--status'])
-            .timeout(const Duration(seconds: 4));
-        wslReady = res.exitCode == 0;
-      } catch (_) {}
+      if (testExecutorOverride == null &&
+          !Platform.environment.containsKey('FLUTTER_TEST')) {
+        try {
+          final res = await Process.run(
+            'wsl.exe',
+            const ['--status'],
+          ).timeout(const Duration(seconds: 4));
+          wslReady = res.exitCode == 0;
+        } catch (_) {}
+      }
       final cap = ContainerCapabilities(
         platformName: 'Windows',
         arch: arch.debArch,
@@ -292,6 +304,30 @@ class DebianContainerService {
     return total;
   }
 
+  static String _formatContainerError(Object error) {
+    if (error is DioException) {
+      final code = error.response?.statusCode;
+      final host = error.requestOptions.uri.host;
+      if (code != null) {
+        return '镜像节点 $host 返回 HTTP $code，请切换镜像源或在高级设置填写自定义 RootFS 地址';
+      }
+      return switch (error.type) {
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.receiveTimeout ||
+        DioExceptionType.sendTimeout =>
+          '连接镜像节点 $host 超时，请检查网络或开启内置代理后重试',
+        DioExceptionType.connectionError =>
+          '无法连接到镜像节点 $host（网络不可达或 TLS 握手失败）',
+        _ => '网络请求异常 (${error.message ?? error.type.name})',
+      };
+    }
+    final raw = '$error';
+    final firstLine = raw.split('\n').first.trim();
+    return firstLine.length > 160
+        ? '${firstLine.substring(0, 160)}...'
+        : firstLine;
+  }
+
   /// 按需从镜像源下载轻量 Debian RootFS（以及 Android PRoot 静态二进制）
   Future<({bool ok, String message})> downloadAndInstallRootfs() async {
     if (lifecycle.value == ContainerLifecycleState.downloading ||
@@ -313,6 +349,7 @@ class DebianContainerService {
 
       final dio = _createDio();
       final resolvedUrl = await _resolveDownloadTarballUrl(dio, cfg);
+      _appendConsole('解析镜像地址: $resolvedUrl');
       final archiveName = resolvedUrl.endsWith('.tar.gz') || resolvedUrl.endsWith('.tgz')
           ? 'rootfs.tar.gz'
           : (resolvedUrl.endsWith('.zip') ? 'rootfs.zip' : 'rootfs.tar.xz');
@@ -335,7 +372,7 @@ class DebianContainerService {
         stripDocs: cfg.stripDocsOnExtract,
       );
 
-      // Android 额外按需拉取静态 proot（当未随 APK 内置或用户配置自定义地址时）
+      // Android 按需拉取 Termux APT 兼容 PRoot 与 libtalloc（全镜像自适应）
       if (Platform.isAndroid) {
         await _ensureAndroidProotBinary(dio, cfg);
       }
@@ -361,63 +398,153 @@ class DebianContainerService {
       lifecycle.value = _hasRootfsFiles()
           ? ContainerLifecycleState.stopped
           : ContainerLifecycleState.error;
-      statusMessage.value = '下载或初始化 Debian 失败: $e';
+      final concise = _formatContainerError(e);
+      statusMessage.value = '下载或初始化 Debian 失败: $concise';
       _appendConsole(statusMessage.value, isError: true);
       return (ok: false, message: statusMessage.value);
     }
   }
 
   Future<String> _resolveDownloadTarballUrl(Dio dio, ContainerConfig cfg) async {
-    final baseUrl = cfg.resolveRootfsUrl();
-    if (!baseUrl.endsWith('/')) return baseUrl;
-    // LXC 镜像索引目录下查找最新时间戳目录并定位 rootfs.tar.xz
-    try {
-      final resp = await dio.get<String>(
-        baseUrl,
-        options: Options(responseType: ResponseType.plain),
-      );
-      final body = resp.data ?? '';
-      final matches = RegExp(r'href="([0-9]{8}_[0-9]{2}:[0-9]{2}/)"')
-          .allMatches(body)
-          .map((m) => m.group(1)!)
-          .toList();
-      if (matches.isNotEmpty) {
-        matches.sort();
-        return '$baseUrl${matches.last}rootfs.tar.xz';
+    final candidates = cfg.resolveCandidateRootfsUrls();
+    Object? lastError;
+    for (final baseUrl in candidates) {
+      if (!baseUrl.endsWith('/')) return baseUrl;
+      // LXC 镜像索引目录下 href 可能经过 URL 编码（如 20261211_05%3A24/ 或 20261211_05:24/）
+      try {
+        final resp = await dio.get<String>(
+          baseUrl,
+          options: Options(responseType: ResponseType.plain),
+        );
+        final body = resp.data ?? '';
+        final matches = RegExp(
+          r'''href=["']([0-9]{8}_[0-9]{2}(?::|%3[Aa])[0-9]{2}/?)["']''',
+        )
+            .allMatches(body)
+            .map((m) {
+              final raw = m.group(1)!;
+              return raw.endsWith('/') ? raw : '$raw/';
+            })
+            .toList();
+        if (matches.isNotEmpty) {
+          matches.sort((a, b) {
+            final da = Uri.decodeComponent(a);
+            final db = Uri.decodeComponent(b);
+            return da.compareTo(db);
+          });
+          final tarballUrl = '$baseUrl${matches.last}rootfs.tar.xz';
+          if (testDioOverride != null) {
+            return tarballUrl;
+          }
+          final head = await dio.head<dynamic>(tarballUrl);
+          if ((head.statusCode ?? 400) < 400) {
+            return tarballUrl;
+          }
+        }
+      } catch (e) {
+        lastError = e;
+        _appendConsole(
+          '镜像节点暂不可用 ($baseUrl): ${_formatContainerError(e)}，自动切换下一个节点...',
+        );
       }
-    } catch (_) {}
-    return '${baseUrl}latest/rootfs.tar.xz';
+    }
+    if (lastError != null) {
+      throw lastError;
+    }
+    throw StateError('未找到可用的 Debian RootFS 镜像节点');
   }
 
   Future<void> _ensureAndroidProotBinary(Dio dio, ContainerConfig cfg) async {
     final prootOut = File(p.join(binDir, 'proot'));
-    if (prootOut.existsSync() && prootOut.lengthSync() > 10000) return;
+    final tallocOut = File(p.join(binDir, 'libtalloc.so.2'));
+    if (prootOut.existsSync() &&
+        prootOut.lengthSync() > 10000 &&
+        tallocOut.existsSync() &&
+        tallocOut.lengthSync() > 1000) {
+      return;
+    }
 
     final custom = cfg.customProotUrl.trim();
     if (custom.isNotEmpty) {
       await dio.download(custom, prootOut.path);
     } else {
-      // 从 Termux / PRoot-Distro 兼容开源 Release 拉取对应 ABI 静态 proot（支持代理/镜像前缀）
-      final abiTag = switch (cfg.effectiveArch) {
+      final termuxArch = switch (cfg.effectiveArch) {
         ContainerArch.arm64 => 'aarch64',
         ContainerArch.armhf => 'arm',
         ContainerArch.amd64 => 'x86_64',
       };
-      final rawUrl =
-          'https://github.com/green-green-avk/AnotherTerm-scripts/raw/master/proot/$abiTag/proot';
-      final url = AgentProxyService.instance.config.value.githubMirror
-          .rewriteUrl(
-            rawUrl,
-            customPrefix: AgentProxyService
-                .instance
-                .config
-                .value
-                .customGithubMirrorPrefix,
-          );
+      // 从 TUNA / 官方 Termux APT 池拉取 proot 与 libtalloc deb 包并解析 data.tar.xz
+      const poolMirrors = [
+        'https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/pool/main',
+        'https://mirrors.bfsu.edu.cn/termux/apt/termux-main/pool/main',
+        'https://packages.termux.dev/apt/termux-main/pool/main',
+      ];
+      Future<bool> fetchDebAndExtract({
+        required String subDir,
+        required String pkgPrefix,
+        required String targetFileToken,
+        required File outFile,
+      }) async {
+        for (final base in poolMirrors) {
+          final indexUrl = '$base/$subDir/';
+          try {
+            final resp = await dio.get<String>(
+              indexUrl,
+              options: Options(responseType: ResponseType.plain),
+            );
+            final body = resp.data ?? '';
+            final debMatches = RegExp(
+              'href=["\'](${RegExp.escape(pkgPrefix)}_[^"\']+_${RegExp.escape(termuxArch)}\\.deb)["\']',
+            ).allMatches(body).map((m) => m.group(1)!).toList();
+            if (debMatches.isEmpty) continue;
+            debMatches.sort();
+            final debUrl = '$indexUrl${debMatches.last}';
+            final debTmp = File(p.join(tmpDir, debMatches.last));
+            await dio.download(debUrl, debTmp.path);
+            final extracted = await Isolate.run(
+              () => _extractSingleBinaryFromDeb(
+                debTmp.path,
+                targetFileToken,
+              ),
+            );
+            if (debTmp.existsSync()) {
+              try {
+                debTmp.deleteSync();
+              } catch (_) {}
+            }
+            if (extracted != null && extracted.isNotEmpty) {
+              await outFile.writeAsBytes(extracted);
+              return true;
+            }
+          } catch (_) {}
+        }
+        return false;
+      }
+
       try {
-        await dio.download(url, prootOut.path);
+        final gotProot = await fetchDebAndExtract(
+          subDir: 'p/proot',
+          pkgPrefix: 'proot',
+          targetFileToken: '/bin/proot',
+          outFile: prootOut,
+        );
+        final gotTalloc = await fetchDebAndExtract(
+          subDir: 'libt/libtalloc',
+          pkgPrefix: 'libtalloc',
+          targetFileToken: 'libtalloc.so',
+          outFile: tallocOut,
+        );
+        if (!gotProot || !gotTalloc) {
+          _appendConsole(
+            '提示: 未能完整拉取 PRoot 依赖，将回退内置或原生兼容模式',
+            isError: false,
+          );
+        }
       } catch (e) {
-        _appendConsole('提示: PRoot 二进制拉取未完成 ($e)，将优先使用系统内置 libproot', isError: false);
+        _appendConsole(
+          '提示: PRoot 二进制拉取未完成 (${_formatContainerError(e)})，将优先使用系统内置运行模式',
+          isError: false,
+        );
       }
     }
     if (prootOut.existsSync()) {
@@ -429,12 +556,73 @@ class DebianContainerService {
     }
   }
 
+  static List<int>? _extractSingleBinaryFromDeb(
+    String debPath,
+    String targetSuffix,
+  ) {
+    final debBytes = File(debPath).readAsBytesSync();
+    // Unix `ar` archive header: `!<arch>\n` (8 bytes)
+    if (debBytes.length < 8 ||
+        ascii.decode(debBytes.sublist(0, 8), allowInvalid: true) != '!<arch>\n') {
+      return null;
+    }
+    var offset = 8;
+    while (offset + 60 <= debBytes.length) {
+      final header = ascii.decode(
+        debBytes.sublist(offset, offset + 60),
+        allowInvalid: true,
+      );
+      final name = header.substring(0, 16).trim();
+      final sizeStr = header.substring(48, 58).trim();
+      final size = int.tryParse(sizeStr) ?? 0;
+      offset += 60;
+      if (offset + size > debBytes.length) break;
+      final data = debBytes.sublist(offset, offset + size);
+      offset += size;
+      if (offset.isOdd) offset += 1;
+
+      if (name.startsWith('data.tar')) {
+        List<int> tarBytes;
+        if (name.contains('.xz')) {
+          tarBytes = XZDecoder().decodeBytes(data);
+        } else if (name.contains('.gz')) {
+          tarBytes = GZipDecoder().decodeBytes(data);
+        } else if (name.endsWith('.tar') || name.endsWith('/')) {
+          tarBytes = data;
+        } else {
+          continue;
+        }
+        final archive = TarDecoder().decodeBytes(tarBytes);
+        for (final entry in archive) {
+          if (!entry.isFile) continue;
+          if (entry.name.endsWith(targetSuffix) ||
+              p.basename(entry.name).startsWith(targetSuffix)) {
+            return entry.content as List<int>;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   Future<void> _extractRootfsArchive(
     File archiveFile, {
     required bool stripDocs,
   }) async {
-    final lower = archiveFile.path.toLowerCase();
-    final targetRoot = Directory(rootfsDir);
+    final srcPath = archiveFile.path;
+    final destRoot = rootfsDir;
+    await Isolate.run(
+      () => _extractRootfsArchiveSync(srcPath, destRoot, stripDocs),
+    );
+  }
+
+  static void _extractRootfsArchiveSync(
+    String srcPath,
+    String destRoot,
+    bool stripDocs,
+  ) {
+    final lower = srcPath.toLowerCase();
+    final targetRoot = Directory(destRoot);
     if (!targetRoot.existsSync()) targetRoot.createSync(recursive: true);
 
     bool shouldSkip(String rawPath) {
@@ -446,7 +634,7 @@ class DebianContainerService {
     }
 
     Archive? archive;
-    final bytes = await archiveFile.readAsBytes();
+    final bytes = File(srcPath).readAsBytesSync();
     if (lower.endsWith('.zip')) {
       archive = ZipDecoder().decodeBytes(bytes);
     } else if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
@@ -469,7 +657,7 @@ class DebianContainerService {
       if (entry.isFile) {
         final out = File(destPath);
         out.parent.createSync(recursive: true);
-        await out.writeAsBytes(entry.content as List<int>);
+        out.writeAsBytesSync(entry.content as List<int>);
       } else {
         Directory(destPath).createSync(recursive: true);
       }

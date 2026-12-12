@@ -19,14 +19,16 @@ enum DebianSuite {
 }
 
 enum DebianMirror {
-  tuna('清华 TUNA 镜像 (大陆推荐)', 'mirrors.tuna.tsinghua.edu.cn'),
-  ustc('中科大 USTC 镜像', 'mirrors.ustc.edu.cn'),
-  bfsu('北外 BFSU 镜像', 'mirrors.bfsu.edu.cn'),
-  official('Debian 官方源', 'deb.debian.org');
+  tuna('清华 TUNA 镜像', 'mirrors.tuna.tsinghua.edu.cn', true),
+  bfsu('北外 BFSU 镜像', 'mirrors.bfsu.edu.cn', true),
+  iscas('中科院 ISCAS 镜像', 'mirrors.iscas.ac.cn', true),
+  ustc('中科大 USTC 镜像', 'mirrors.ustc.edu.cn', false),
+  official('LinuxContainers 官方', 'deb.debian.org', false);
 
-  const DebianMirror(this.label, this.host);
+  const DebianMirror(this.label, this.host, this.supportsLxcImages);
   final String label;
   final String host;
+  final bool supportsLxcImages;
 
   static DebianMirror fromName(String? raw) => values.firstWhere(
     (e) => e.name == raw || e.host == raw,
@@ -124,18 +126,43 @@ class ContainerConfig {
 
   ContainerArch get effectiveArch => arch ?? ContainerArch.detectHostArch();
 
-  /// 返回精简官方 Docker/LXC/Cloud rootfs 下载 URL（支持大陆高校镜像加速）
-  String resolveRootfsUrl() {
+  /// 返回主选镜像源地址（用于兼容单 URL 校验与 UI 预览）
+  String resolveRootfsUrl() => resolveCandidateRootfsUrls().first;
+
+  /// 返回按优先级排列的候选 Debian RootFS LXC 镜像列表（支持镜像 403/404 自动回退）
+  List<String> resolveCandidateRootfsUrls() {
     if (customRootfsUrl.trim().isNotEmpty) {
-      return customRootfsUrl.trim();
+      return [customRootfsUrl.trim()];
     }
     final archSlug = effectiveArch.debArch;
-    // Debian LXC/Cloud minimal rootfs tarball（约 30-45MB，解压后裁剪 doc 仅 ~110MB）
-    final baseHost = mirror.host;
-    if (mirror == DebianMirror.official) {
-      return 'https://github.com/debuerreotype/docker-debian-artifacts/raw/dist-$archSlug/${suite.codename}/slim/rootfs.tar.xz';
+    final c = suite.codename;
+    String lxcUrlFor(DebianMirror m) {
+      if (m == DebianMirror.official) {
+        return 'https://images.linuxcontainers.org/images/debian/$c/$archSlug/default/';
+      }
+      return 'https://${m.host}/lxc-images/images/debian/$c/$archSlug/default/';
     }
-    return 'https://$baseHost/lxc-images/images/debian/${suite.codename}/$archSlug/default/';
+
+    final candidates = <String>[];
+    void addUnique(String url) {
+      if (!candidates.contains(url)) candidates.add(url);
+    }
+
+    if (mirror == DebianMirror.official) {
+      addUnique(lxcUrlFor(DebianMirror.official));
+    } else if (mirror.supportsLxcImages) {
+      addUnique(lxcUrlFor(mirror));
+    }
+
+    for (final fallback in const [
+      DebianMirror.tuna,
+      DebianMirror.bfsu,
+      DebianMirror.iscas,
+      DebianMirror.official,
+    ]) {
+      addUnique(lxcUrlFor(fallback));
+    }
+    return candidates;
   }
 
   /// 生成 apt sources.list（写入容器内部保证高效装包）

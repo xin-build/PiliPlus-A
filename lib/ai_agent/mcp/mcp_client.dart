@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:PiliPlus/ai_agent/backends/openai_backend.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:dio/dio.dart';
@@ -165,10 +166,14 @@ class _McpConnection {
       if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
         throw UnsupportedError('移动端不支持 Stdio MCP 进程，请使用 HTTP/SSE 传输');
       }
+      final proxyEnv = AgentProxyService.instance.envVarsForSubprocess(
+        forMcp: true,
+      );
+      final mergedEnv = <String, String>{...proxyEnv, ...config.env};
       _proc = await Process.start(
         config.command,
         config.args,
-        environment: config.env.isEmpty ? null : config.env,
+        environment: mergedEnv.isEmpty ? null : mergedEnv,
         workingDirectory: config.workingDirectory,
         runInShell: Platform.isWindows &&
             !config.command.contains('\\') &&
@@ -179,7 +184,7 @@ class _McpConnection {
           .transform(const LineSplitter())
           .listen(_handleStdioLine);
     } else {
-      _dio = Dio(
+      _dio = AgentProxyService.instance.createProxiedDio(
         BaseOptions(
           connectTimeout: const Duration(seconds: 15),
           receiveTimeout: Duration(seconds: config.timeoutSeconds.clamp(10, 180)),
@@ -190,6 +195,7 @@ class _McpConnection {
             ...config.headers,
           },
         ),
+        forMcp: true,
       );
     }
 
