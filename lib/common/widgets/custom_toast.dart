@@ -1,3 +1,9 @@
+import 'dart:math' as math;
+
+import 'package:PiliPlus/models/common/theme/ui_design_style.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,27 +12,219 @@ class CustomToast extends StatelessWidget {
 
   final String msg;
 
-  static double toastOpacity = Pref.defaultToastOp;
+  static double? _toastOpacity;
+  static double get toastOpacity {
+    if (_toastOpacity case final v?) {
+      return v;
+    }
+    try {
+      return _toastOpacity = Pref.defaultToastOp;
+    } catch (_) {
+      return 0.92;
+    }
+  }
+
+  static set toastOpacity(double value) => _toastOpacity = value;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.of(context);
+    final cs = ColorScheme.of(context);
+    final tokens = AppDesign.of(context);
+
+    final Widget toastBody;
+    if (tokens.isFluent) {
+      toastBody = DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.cardColor.withValues(alpha: math.max(0.94, toastOpacity)),
+          borderRadius: const BorderRadius.all(Radius.circular(6)),
+          border: Border.all(color: tokens.hairlineColor),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.14),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 9, 14, 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 3,
+                height: 14,
+                margin: const EdgeInsets.only(right: 9),
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  borderRadius: const BorderRadius.all(Radius.circular(1.5)),
+                ),
+              ),
+              DesignThemeIcon(
+                role: AppIconRole.about,
+                size: 15,
+                color: cs.primary,
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  msg,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else if (tokens.isMiuix) {
+      toastBody = DecoratedBox(
+        decoration: ShapeDecoration(
+          color: tokens.cardColor.withValues(alpha: math.max(0.95, toastOpacity)),
+          shape: const RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.all(Radius.circular(18)),
+          ),
+          shadows: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.10),
+              blurRadius: 16,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: cs.primary,
+                ),
+              ),
+              Flexible(
+                child: Text(
+                  msg,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else {
+      toastBody = DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.primaryContainer.withValues(alpha: toastOpacity),
+          borderRadius: const BorderRadius.all(Radius.circular(20)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 10),
+          child: Text(
+            msg,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: cs.onPrimaryContainer,
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
-      margin: .only(
+      margin: EdgeInsets.only(
+        left: 20,
+        right: 20,
         bottom: MediaQuery.viewPaddingOf(context).bottom + 30,
       ),
-      padding: const .symmetric(horizontal: 17, vertical: 10),
-      decoration: BoxDecoration(
-        color: colorScheme.primaryContainer.withValues(alpha: toastOpacity),
-        borderRadius: const .all(.circular(20)),
+      child: _SmartPopupEntrance(
+        slideY: 10.0,
+        child: toastBody,
       ),
-      child: Text(
-        msg,
-        style: TextStyle(
-          fontSize: 13,
-          color: colorScheme.onPrimaryContainer,
+    );
+  }
+}
+
+class _SmartPopupEntrance extends StatelessWidget {
+  const _SmartPopupEntrance({
+    required this.child,
+    this.slideY = 8.0,
+  });
+
+  final Widget child;
+  final double slideY;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!AppMotion.enabled || AppMotion.scale <= 0.01) {
+      return child;
+    }
+    if (AppMotion.isReduced) {
+      return TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0, end: 1),
+        duration: AppMotion.shortDuration,
+        curve: Curves.easeOut,
+        builder: (context, t, inner) => Opacity(
+          opacity: t.clamp(0.0, 1.0),
+          child: inner,
         ),
-      ),
+        child: child,
+      );
+    }
+    final tokens = AppDesign.of(context);
+    final Duration duration = tokens.isFluent
+        ? AppMotion.scaleDuration(
+            const Duration(milliseconds: 135),
+            minMs: 40,
+            maxMs: 220,
+          )
+        : AppMotion.shortDuration;
+    final Curve curve = tokens.isFluent
+        ? AppMotion.fluentDecelerate
+        : (tokens.isMiuix ? AppMotion.overshootCrisp : AppMotion.popCurve);
+    final double beginScale = tokens.isFluent
+        ? 0.96
+        : (tokens.isMiuix ? 0.89 : 0.94);
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: duration,
+      curve: curve,
+      builder: (context, t, inner) {
+        final double clamped = t.clamp(0.0, 1.0);
+        final double scale = beginScale + (1.0 - beginScale) * t;
+        final double dy = slideY * (1.0 - clamped);
+        return Opacity(
+          opacity: clamped,
+          child: Transform.translate(
+            offset: Offset(0, dy),
+            child: Transform.scale(
+              scale: scale,
+              child: inner,
+            ),
+          ),
+        );
+      },
+      child: child,
     );
   }
 }
@@ -40,28 +238,57 @@ class LoadingWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final onSurfaceVariant = theme.colorScheme.onSurfaceVariant;
-    return Container(
-      padding: const .symmetric(horizontal: 30, vertical: 20),
-      decoration: BoxDecoration(
-        color: theme.dialogTheme.backgroundColor,
-        borderRadius: const .all(.circular(15)),
+    final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
+    final onSurfaceVariant = cs.onSurfaceVariant;
+    final Color bg = tokens.isMaterial
+        ? (theme.dialogTheme.backgroundColor ?? cs.surface)
+        : tokens.cardColor;
+    final ShapeBorder shape = switch (tokens.style) {
+      UiDesignStyle.fluent => tokens.cardShape(radius: 8),
+      UiDesignStyle.miuix => const RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.all(Radius.circular(22)),
       ),
-      child: Column(
-        spacing: 20,
-        mainAxisSize: .min,
-        children: [
-          //loading animation
-          CircularProgressIndicator(
-            strokeWidth: 3,
-            valueColor: AlwaysStoppedAnimation(onSurfaceVariant),
+      UiDesignStyle.material => const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(16)),
+      ),
+    };
+
+    return _SmartPopupEntrance(
+      slideY: 6.0,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+      decoration: ShapeDecoration(
+        color: bg,
+        shape: shape,
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: tokens.isFluent ? 0.14 : 0.10),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
-          //msg
-          Text(msg, style: TextStyle(color: onSurfaceVariant)),
         ],
       ),
-    );
-  }
+      child: Column(
+        spacing: 16,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(
+            strokeWidth: tokens.isFluent ? 2.6 : 3.0,
+            valueColor: AlwaysStoppedAnimation(cs.primary),
+          ),
+          Text(
+            msg,
+            style: TextStyle(
+              color: onSurfaceVariant,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 }
 
 class NotifyWarning extends StatelessWidget {
@@ -72,25 +299,56 @@ class NotifyWarning extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final onSurfaceVariant = theme.colorScheme.onSurfaceVariant;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: const .all(.circular(8)),
-        color: theme.dialogTheme.backgroundColor,
+    final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
+    final onSurfaceVariant = cs.onSurfaceVariant;
+    final Color bg = tokens.isMaterial
+        ? (theme.dialogTheme.backgroundColor ?? cs.surface)
+        : tokens.cardColor;
+    final ShapeBorder shape = switch (tokens.style) {
+      UiDesignStyle.fluent => tokens.cardShape(radius: 6),
+      UiDesignStyle.miuix => const RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.all(Radius.circular(18)),
       ),
-      padding: const .symmetric(horizontal: 20, vertical: 10),
-      child: Column(
-        spacing: 5,
-        mainAxisSize: .min,
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: 22,
-            color: onSurfaceVariant,
+      UiDesignStyle.material => const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(12)),
+      ),
+    };
+
+    return _SmartPopupEntrance(
+      slideY: 8.0,
+      child: Container(
+        decoration: ShapeDecoration(
+        shape: shape,
+        color: bg,
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
-          Text(msg, style: TextStyle(color: onSurfaceVariant)),
         ],
       ),
-    );
-  }
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      child: Column(
+        spacing: 6,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DesignThemeIcon(
+            role: AppIconRole.warning,
+            size: 22,
+            color: cs.error,
+          ),
+          Text(
+            msg,
+            style: TextStyle(
+              color: onSurfaceVariant,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 }

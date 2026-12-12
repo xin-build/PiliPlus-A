@@ -10,6 +10,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/upower_rank/rank_info.dart';
 import 'package:PiliPlus/pages/member_upower_rank/controller.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
@@ -117,32 +118,25 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                         builder: (context) {
                           return Column(
                             children: [
-                              TabBar(
+                              DesignTabBar(
                                 isScrollable: true,
-                                tabAlignment: TabAlignment.start,
-                                tabs: tabs
+                                labels: tabs
                                     .map(
-                                      (e) => Tab(
-                                        text:
-                                            '${e.name!}(${e.memberTotal ?? 0})',
-                                      ),
+                                      (e) =>
+                                          '${e.name!}(${e.memberTotal ?? 0})',
                                     )
                                     .toList(),
-                                onTap: (index) {
-                                  if (!DefaultTabController.of(
-                                    context,
-                                  ).indexIsChanging) {
-                                    try {
-                                      if (index == 0) {
-                                        _controller.animateToTop();
-                                      } else {
-                                        Get.find<UpowerRankController>(
-                                          tag:
-                                              '$_upMid${tabs[index].privilegeType}',
-                                        ).animateToTop();
-                                      }
-                                    } catch (_) {}
-                                  }
+                                onSameTabTap: (index) {
+                                  try {
+                                    if (index == 0) {
+                                      _controller.animateToTop();
+                                    } else {
+                                      Get.find<UpowerRankController>(
+                                        tag:
+                                            '$_upMid${tabs[index].privilegeType}',
+                                      ).animateToTop();
+                                    }
+                                  } catch (_) {}
                                 },
                               ),
                               Expanded(

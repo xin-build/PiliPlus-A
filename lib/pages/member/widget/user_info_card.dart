@@ -28,6 +28,7 @@ import 'package:PiliPlus/pages/member_guard/view.dart';
 import 'package:PiliPlus/pages/member_upower_rank/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_colors.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/color_utils.dart';
@@ -284,17 +285,14 @@ class UserInfoCard extends StatelessWidget {
                     shape: .circle,
                     color: colorScheme.surface,
                   ),
-                  child: card.officialVerify?.type == 0
-                      ? const Icon(
-                          Icons.offline_bolt,
-                          color: BiliColors.yellow,
-                          size: 18,
-                        )
-                      : const Icon(
-                          Icons.offline_bolt,
-                          color: Colors.lightBlueAccent,
-                          size: 18,
-                        ),
+                  child: DesignThemeIcon(
+                    role: AppIconRole.bolt,
+                    selected: true,
+                    color: card.officialVerify?.type == 0
+                        ? BiliColors.yellow
+                        : Colors.lightBlueAccent,
+                    size: 18,
+                  ),
                 ),
               ),
               const TextSpan(text: ' '),
@@ -412,8 +410,8 @@ class UserInfoCard extends StatelessWidget {
           children: [
             WidgetSpan(
               alignment: .middle,
-              child: Icon(
-                Icons.info,
+              child: DesignThemeIcon(
+                role: AppIconRole.about,
                 size: 17,
                 color: isLight
                     ? colorScheme.onErrorContainer
@@ -480,7 +478,7 @@ class UserInfoCard extends StatelessWidget {
                   );
                 }
               },
-              icon: const Icon(Icons.mail_outline, size: 21),
+              icon: const DesignThemeIcon(role: AppIconRole.message, size: 21),
               style: ButtonStyle(
                 side: WidgetStatePropertyAll(
                   BorderSide(
@@ -513,8 +511,8 @@ class UserInfoCard extends StatelessWidget {
                     if (relation == -1) ...[
                       WidgetSpan(
                         alignment: .middle,
-                        child: Icon(
-                          Icons.block,
+                        child: DesignThemeIcon(
+                          role: AppIconRole.block,
                           size: 16,
                           color: colorScheme.outline,
                         ),
@@ -523,8 +521,8 @@ class UserInfoCard extends StatelessWidget {
                     ] else if (relation != 0 && relation != 128) ...[
                       WidgetSpan(
                         alignment: .middle,
-                        child: Icon(
-                          Icons.sort,
+                        child: DesignThemeIcon(
+                          role: AppIconRole.sort,
                           size: 16,
                           color: colorScheme.outline,
                         ),
@@ -805,8 +803,8 @@ class UserInfoCard extends StatelessWidget {
           ),
           if (prInfo.url?.isNotEmpty ?? false) ...[
             const SizedBox(width: 10),
-            Icon(
-              Icons.keyboard_arrow_right,
+            DesignThemeIcon(
+              role: AppIconRole.chevronRight,
               color: textColor,
             ),
           ],
@@ -899,8 +897,8 @@ class UserInfoCard extends StatelessWidget {
               ],
             ),
           ),
-          Icon(
-            Icons.keyboard_arrow_right,
+          DesignThemeIcon(
+            role: AppIconRole.chevronRight,
             size: 20,
             color: colorScheme.outline,
           ),
@@ -986,8 +984,8 @@ class UserInfoCard extends StatelessWidget {
             '${flag ? '等${item.items!.length}人' : ''}也关注了TA',
             style: TextStyle(fontSize: 13, color: colorScheme.outline),
           ),
-          Icon(
-            Icons.keyboard_arrow_right,
+          DesignThemeIcon(
+            role: AppIconRole.chevronRight,
             size: 20,
             color: colorScheme.outline,
           ),

@@ -8,6 +8,8 @@ import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
 import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -79,9 +81,10 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
         dense: true,
         onTap: () {
           _textController.text = _blockLimit.toString();
-          showDialog(
+          showDesignDialog(
             context: context,
-            builder: (_) => AlertDialog(
+            builder: (_) => DesignAlertDialog(
+              titleIconRole: AppIconRole.timer,
               title: Text('最短片段时长', style: titleStyle),
               content: TextFormField(
                 keyboardType: const .numberWithOptions(decimal: true),
@@ -149,10 +152,11 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
         onTap: () {
           final key = GlobalKey<FormFieldState<String>>();
           _textController.text = _userId;
-          showDialog(
+          showDesignDialog(
             context: context,
             builder: (_) {
-              return AlertDialog(
+              return DesignAlertDialog(
+                titleIconRole: AppIconRole.badge,
                 title: Text('用户ID', style: titleStyle),
                 content: TextFormField(
                   key: key,
@@ -227,13 +231,10 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           '显示跳过Toast',
           style: titleStyle,
         ),
-        trailing: Transform.scale(
-          alignment: Alignment.centerRight,
-          scale: 0.8,
-          child: Switch(
-            value: _blockToast,
-            onChanged: (val) => update(),
-          ),
+        trailing: DesignSwitch(
+          compact: true,
+          value: _blockToast,
+          onChanged: (val) => update(),
         ),
       );
     },
@@ -262,13 +263,10 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           '此功能追踪您跳过了哪些片段，让用户知道他们提交的片段帮助了多少人。同时点赞会作为依据，确保垃圾信息不会污染数据库。在您每次跳过片段时，我们都会向服务器发送一条消息。希望大家开启此项设置，以便得到更准确的统计数据。:)',
           style: subTitleStyle,
         ),
-        trailing: Transform.scale(
-          alignment: Alignment.centerRight,
-          scale: 0.8,
-          child: Switch(
-            value: _blockTrack,
-            onChanged: (val) => update(),
-          ),
+        trailing: DesignSwitch(
+          compact: true,
+          value: _blockTrack,
+          onChanged: (val) => update(),
         ),
       );
     },
@@ -315,9 +313,10 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
         dense: true,
         onTap: () {
           _textController.text = _blockServer;
-          showDialog(
+          showDesignDialog(
             context: context,
-            builder: (_) => AlertDialog(
+            builder: (_) => DesignAlertDialog(
+              titleIconRole: AppIconRole.link,
               title: Text('服务器地址', style: titleStyle),
               content: TextFormField(
                 keyboardType: TextInputType.url,
@@ -416,11 +415,11 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     Color color,
     Pair<SegmentType, SkipType> item,
   ) {
-    showDialog(
+    showDesignDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        clipBehavior: Clip.hardEdge,
-        contentPadding: const EdgeInsets.symmetric(vertical: 16),
+      builder: (_) => DesignAlertDialog(
+        titleIconRole: AppIconRole.palette,
+        contentPadding: const EdgeInsets.symmetric(vertical: 12),
         title: Text.rich(
           TextSpan(
             children: [

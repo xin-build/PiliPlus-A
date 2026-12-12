@@ -19,6 +19,7 @@ import 'package:PiliPlus/models/model_owner.dart';
 import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models_new/video/video_detail/stat.dart';
+import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/story/widgets/story_reply_sheet.dart';
 import 'package:PiliPlus/pages/video/pay_coins/view.dart';
 import 'package:PiliPlus/pages/video/widgets/video_detailed_stats_sheet.dart';
@@ -1423,7 +1424,24 @@ class StoryController extends GetxController {
             '播放 ${item.view} · 点赞 ${item.like} · 投币 ${item.coin} · 收藏 ${item.favorite}',
         aid: item.aid,
         bvid: bvid,
+        shareOrigin: 'vinfo_player',
         onWatchLater: () => addWatchLater(index),
+        onRepostDynamic: Accounts.main.isLogin
+            ? () {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  builder: (_) => RepostPanel(
+                    rid: item.aid,
+                    dynType: 8,
+                    pic: item.cover,
+                    title: item.title,
+                    uname: item.ownerName,
+                  ),
+                );
+              }
+            : null,
         pmContent: Accounts.main.isLogin && item.aid > 0
             ? <String, dynamic>{
                 'id': item.aid.toString(),

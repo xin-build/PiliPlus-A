@@ -6,6 +6,7 @@ import 'package:PiliPlus/common/widgets/extra_hittest_stack.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
 import 'package:PiliPlus/pages/live_room/superchat/superchat_card.dart';
+import 'package:PiliPlus/pages/setting/widgets/setting_ui_kit.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -144,10 +145,17 @@ class _FullScreenScState extends State<FullScreenSc> {
                 left: 0,
                 child: Align(
                   alignment: .topRight,
-                  child: Container(
-                    padding: const .symmetric(horizontal: 16),
-                    constraints: const BoxConstraints(maxWidth: 400),
-                    child: Column(
+                  child: Card(
+                    elevation: 0,
+                    margin: const .all(12),
+                    color: _colorScheme.surfaceContainerLow.withValues(
+                      alpha: 0.92,
+                    ),
+                    shape: SettingUiStyle.cardShape(_colorScheme),
+                    child: Container(
+                      padding: const .symmetric(horizontal: 16, vertical: 10),
+                      constraints: const BoxConstraints(maxWidth: 400),
+                      child: Column(
                       mainAxisSize: .min,
                       children: [
                         Row(
@@ -191,6 +199,7 @@ class _FullScreenScState extends State<FullScreenSc> {
                           ],
                         ),
                       ],
+                      ),
                     ),
                   ),
                 ),

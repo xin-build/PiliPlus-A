@@ -167,11 +167,22 @@ zip -r9 PiliPlus-A_ios.ipa Payload
 
 ## 四、GitHub Actions 自动化编译与发布 Releases
 
-本仓库配置了全自动化的持续集成与持续发布（CI/CD）工作流，支持一键将全平台产物打包并发布至 GitHub Releases。
+本仓库配置了全自动化的持续集成与持续发布（CI/CD）工作流，区分 **测试构建（仅产物，不发 Release）** 与 **正式标签发布（关联 Release）**。
 
-### 1. 自动打标签发布
+### 1. 推送 `main` 分支触发测试编译（仅 Artifacts，不发 Releases）
 
-只需推送符合规范的版本标签（如 `v2.2.1.1`、`release-2.2.1.1`），CI 会自动触发并在编译成功后把全平台 12 个安装包一并关联至该 Release：
+在测试阶段如需云端全平台编译验证，只需提交代码并推送到 `main` 分支：
+
+```bash
+git push origin main
+```
+
+- `.github/workflows/` 中的 `build.yml`、`win_x64.yml`、`linux_x64.yml`、`mac.yml`、`ios.yml` 均配置了标签门槛（仅当 `refs/tags/...` 或手动填写 `tag` 时才执行 `softprops/action-gh-release@v2`）。
+- 推送到 `main` 会触发全平台编译，并将安装包上传至对应运行记录的 **GitHub Actions Artifacts**，**绝不会创建或污染正式 Releases 页面**。
+
+### 2. 自动打标签发布正式版本
+
+仅当确认可以正式对外发布时，推送符合规范的版本标签（如 `v2.2.1.1`、`release-2.2.1.1`），CI 会自动触发并在编译成功后把全平台安装包一并关联至该 Release：
 
 ```bash
 # 创建版本标签
@@ -187,14 +198,14 @@ GitHub Actions 将自动执行：
 - 编译 macOS (DMG / ZIP)
 - 编译 iOS (IPA)
 - 编译 Linux (Deb / Rpm / AppImage / Tar.gz)
-- 将所有二进制文件自动发布到 Release 页面，无需任何人工搬运！
+- 仅在标签触发时自动发布至 GitHub Release 页面。
 
-### 2. 手动在 GitHub 触发构建
+### 3. 手动在 GitHub 触发构建
 
 1. 进入仓库页面：**Actions** -> **Build**
 2. 点击 **Run workflow**
 3. 选择分支（`main` 或 `master`）
-4. （可选）在 `tag` 栏填入发布标签名，勾选需要构建的目标平台，点击绿色按钮开始。
+4. 仅需测试编译时将 `tag` 留空即可（只产 Artifacts 不发 Release）；若要发布才填入标签名，勾选目标平台点击运行。
 
 ---
 
@@ -223,9 +234,10 @@ GitHub Actions 将自动执行：
 
 1. **`flutter-action` 版本检查**：
    - `.github/workflows/` 中统一固定使用 `flutter-version: 3.47.7`，需与 `pubspec.yaml` 中 `environment` SDK/Flutter 下限保持兼容。
-2. **`pubspec.yaml` 版本规范与发布标签**：
-   - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（例如 `2.2.1+40`），切勿使用非标准四段式（如 `2.2.1.1+40`）。
-   - CI 构建脚本 `build.ps1` 会自动从 Git 标签（例如 `v2.2.1.1`）提取发布版本号，并通过 `--build-name` / `--build-number` 与 `pili_release.json` 注入 Android Manifest 与各平台安装包中。
+2. **`pubspec.yaml` 版本规范、构建注入与防误报更新检测**：
+   - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（如当前 `2.2.1+41`），切勿使用非标准四段式（如 `2.2.1.1+41`）。
+   - `lib/scripts/build.ps1` 在显式标签触发时提取 `$env:tag` / `$env:GITHUB_REF_NAME` / 精确 Git 标签；在 `main` 分支测试构建时还会自动回查前缀相匹配的四段式祖先标签（`git describe --tags --abbrev=0 HEAD`），将其版本名与单调递增构建号注入 `pili_release.json`、`BuildConfig` 与多端打包参数。
+   - 应用内更新器 `Update.isSameOrNewer`（`lib/utils/update.dart`）结合 SemVer 比较与单调递增 `buildCode`（`versionCode`），确保三段式 `pubspec.yaml` 构建（如 `2.2.1+40` / `2.2.1+41`）与四段式热修复标签（如 `v2.2.1.1+40`）对比时不产生错误更新提示。
 3. **`patch.ps1` 提示找不到 cupertino_ui**：
    - 执行 patch 之前必须先执行 `flutter pub get`，确保缓存中有相关组件包。
 4. **Android 统一发布签名规范（永久一致保障）**：

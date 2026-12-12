@@ -15,6 +15,8 @@ import 'package:PiliPlus/models_new/mall/mall_models.dart';
 import 'package:PiliPlus/models_new/workshop/workshop_square.dart';
 import 'package:PiliPlus/pages/mall/widgets/mall_detail_checkout_sheet.dart';
 import 'package:PiliPlus/pages/workshop/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:collection/collection.dart';
@@ -82,7 +84,9 @@ class _WorkshopPageState extends State<WorkshopPage> {
           IconButton(
             tooltip: '会员购与商家小店',
             onPressed: () => RouteScope.pushNamed(context, '/mall'),
-            icon: const Icon(Icons.shopping_bag_outlined),
+            icon: DesignThemeIcon.adapt(
+              const Icon(Icons.shopping_bag_outlined),
+            ),
           ),
           IconButton(
             tooltip: '我的工坊收藏',
@@ -91,7 +95,9 @@ class _WorkshopPageState extends State<WorkshopPage> {
               '/fav',
               arguments: FavTabType.workshop.index,
             ),
-            icon: const Icon(Icons.collections_bookmark_outlined),
+            icon: DesignThemeIcon.adapt(
+              const Icon(Icons.collections_bookmark_outlined),
+            ),
           ),
           const MultitaskAppBarAction(
             title: '工坊集市',
@@ -107,7 +113,9 @@ class _WorkshopPageState extends State<WorkshopPage> {
                     'https://mall.bilibili.com/neul-next/index.html?noTitleBar=1&page=mall-up_market&marketType=PAINT',
               },
             ),
-            icon: const Icon(Icons.open_in_browser_outlined),
+            icon: DesignThemeIcon.adapt(
+              const Icon(Icons.open_in_browser_outlined),
+            ),
           ),
           const SizedBox(width: 4),
         ],
@@ -186,12 +194,20 @@ class _WorkshopPageState extends State<WorkshopPage> {
                         hintStyle: theme.textTheme.bodySmall?.copyWith(
                           color: cs.outline,
                         ),
-                        prefixIcon: const Icon(Icons.search, size: 18),
+                        prefixIcon: const DesignThemeIcon(
+                          role: AppIconRole.search,
+                          icon: Icons.search,
+                          size: 18,
+                        ),
                         suffixIcon: hasQuery
                             ? IconButton(
                                 tooltip: '清空搜索',
                                 onPressed: _controller.clearSearch,
-                                icon: const Icon(Icons.close, size: 16),
+                                icon: const DesignThemeIcon(
+                                  role: AppIconRole.close,
+                                  icon: Icons.close,
+                                  size: 16,
+                                ),
                               )
                             : null,
                         isDense: true,
@@ -228,7 +244,7 @@ class _WorkshopPageState extends State<WorkshopPage> {
           ),
           const SizedBox(height: 6),
           SizedBox(
-            height: 28,
+            height: 38,
             child: Obx(() {
               final q = _controller.searchQuery.value;
               final sort = _controller.searchSort.value;
@@ -243,7 +259,7 @@ class _WorkshopPageState extends State<WorkshopPage> {
                     ])
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
+                        child: DesignChoiceChip(
                           label: Text(
                             entry.$2,
                             style: const TextStyle(fontSize: 11),
@@ -253,8 +269,6 @@ class _WorkshopPageState extends State<WorkshopPage> {
                             q,
                             sortType: entry.$1,
                           ),
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
                         ),
                       ),
                     const VerticalDivider(width: 10, indent: 4, endIndent: 4),
@@ -262,7 +276,7 @@ class _WorkshopPageState extends State<WorkshopPage> {
                   for (final kw in presets)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: ActionChip(
+                      child: DesignActionChip(
                         label: Text(
                           kw,
                           style: TextStyle(
@@ -274,8 +288,6 @@ class _WorkshopPageState extends State<WorkshopPage> {
                           _controller.searchTextController.text = kw;
                           _controller.applySearch(kw);
                         },
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
                       ),
                     ),
                 ],
@@ -291,22 +303,24 @@ class _WorkshopPageState extends State<WorkshopPage> {
     return Obx(() {
       final tabs = _controller.tabs;
       final selected = _controller.selectedTabIndex.value;
-      return SizedBox(
-        height: 46,
-        child: ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          scrollDirection: Axis.horizontal,
-          itemCount: tabs.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (context, index) {
-            final tab = tabs[index];
-            final active = selected == index;
-            return ChoiceChip(
-              label: Text(tab.title ?? tab.tabId ?? '精选'),
-              selected: active,
-              onSelected: (_) => _controller.onSelectTab(index),
-            );
-          },
+      if (tabs.isEmpty) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: DesignChoiceStrip<int>(
+            value: selected,
+            onChanged: _controller.onSelectTab,
+            options: [
+              for (int i = 0; i < tabs.length; i++)
+                DesignSegmentedOption<int>(
+                  value: i,
+                  label: tabs[i].title ?? tabs[i].tabId ?? '精选',
+                ),
+            ],
+          ),
         ),
       );
     });
@@ -328,20 +342,18 @@ class _WorkshopPageState extends State<WorkshopPage> {
           separatorBuilder: (_, _) => const SizedBox(width: 6),
           itemBuilder: (context, index) {
             if (index == 0) {
-              return FilterChip(
+              return DesignChoiceChip(
                 label: const Text('全部'),
                 selected: current.isEmpty,
                 onSelected: (_) => _controller.onSelectSubNavigate(''),
-                visualDensity: VisualDensity.compact,
               );
             }
             final sub = subs[index - 1];
             final key = sub.subSource ?? sub.effectiveSource;
-            return FilterChip(
+            return DesignChoiceChip(
               label: Text(sub.title ?? key),
               selected: current == key,
               onSelected: (_) => _controller.onSelectSubNavigate(key),
-              visualDensity: VisualDensity.compact,
             );
           },
         ),
@@ -549,10 +561,12 @@ class _WorkshopPageState extends State<WorkshopPage> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.build_circle_outlined,
-                        size: 18,
-                        color: cs.primary,
+                      DesignThemeIcon.adapt(
+                        Icon(
+                          Icons.build_circle_outlined,
+                          size: 18,
+                          color: cs.primary,
+                        ),
                       ),
                       const SizedBox(width: 6),
                       Text(
@@ -598,10 +612,12 @@ class _WorkshopPageState extends State<WorkshopPage> {
                 Card(
                   margin: const EdgeInsets.only(bottom: 10),
                   clipBehavior: Clip.antiAlias,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: Style.mdRadius,
-                  ),
+                  color: AppDesign.of(context).cardColor,
+                  shape: AppDesign.of(context).cardShape(),
                   child: InkWell(
+                    borderRadius: BorderRadius.circular(
+                      AppDesign.of(context).cardRadius,
+                    ),
                     onTap: () => _openOperation(context, op),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
@@ -621,9 +637,11 @@ class _WorkshopPageState extends State<WorkshopPage> {
                           ] else ...[
                             CircleAvatar(
                               backgroundColor: cs.primaryContainer,
-                              child: Icon(
-                                Icons.auto_awesome_mosaic_outlined,
-                                color: cs.onPrimaryContainer,
+                              child: DesignThemeIcon.adapt(
+                                Icon(
+                                  Icons.auto_awesome_mosaic_outlined,
+                                  color: cs.onPrimaryContainer,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -650,8 +668,9 @@ class _WorkshopPageState extends State<WorkshopPage> {
                               ],
                             ),
                           ),
-                          Icon(
-                            Icons.arrow_forward_ios,
+                          DesignThemeIcon(
+                            role: AppIconRole.chevronRight,
+                            icon: Icons.arrow_forward_ios,
                             size: 15,
                             color: cs.outline,
                           ),
@@ -672,20 +691,29 @@ class _WorkshopPageState extends State<WorkshopPage> {
                       width: 280,
                       child: Card(
                         margin: EdgeInsets.zero,
+                        color: AppDesign.of(context).cardColor,
+                        shape: AppDesign.of(context).cardShape(),
                         child: ListTile(
-                          leading: Icon(s.$3, color: cs.primary),
+                          leading: DesignThemeIcon.adapt(
+                            Icon(s.$3, color: cs.primary),
+                          ),
                           title: Text(s.$1),
                           subtitle: Text(
                             s.$2,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          trailing: Icon(
-                            s.$4.isNotEmpty
-                                ? Icons.search_rounded
-                                : Icons.arrow_forward_ios,
-                            size: 16,
-                          ),
+                          trailing: s.$4.isNotEmpty
+                              ? const DesignThemeIcon(
+                                  role: AppIconRole.search,
+                                  icon: Icons.search_rounded,
+                                  size: 16,
+                                )
+                              : const DesignThemeIcon(
+                                  role: AppIconRole.chevronRight,
+                                  icon: Icons.arrow_forward_ios,
+                                  size: 16,
+                                ),
                           onTap: () {
                             if (s.$4.isNotEmpty) {
                               _controller.searchTextController.text = s.$4;
@@ -823,85 +851,102 @@ class _WorkshopPageState extends State<WorkshopPage> {
       90202 => '键鼠',
       _ => op.displayTitle,
     };
-    return showModalBottomSheet<void>(
+    return showDesignBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (op.displayImage != null) ...[
-              ClipRRect(
-                borderRadius: Style.mdRadius,
-                child: AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => NetworkImgLayer(
-                      src: op.displayImage!,
-                      width: constraints.maxWidth,
-                      height: constraints.maxHeight,
-                      fit: BoxFit.cover,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            4,
+            16,
+            24 + MediaQuery.viewInsetsOf(ctx).bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (op.displayImage != null) ...[
+                ClipRRect(
+                  borderRadius: Style.mdRadius,
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => NetworkImgLayer(
+                        src: op.displayImage!,
+                        width: constraints.maxWidth,
+                        height: constraints.maxHeight,
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            Text(
-              op.displayTitle,
-              style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              op.displaySubtitle,
-              style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                FilledButton.icon(
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    _controller.searchTextController.text = kw;
-                    _controller.applySearch(kw);
-                  },
-                  icon: const Icon(Icons.search_rounded),
-                  label: Text('原生检索“$kw”'),
+                const SizedBox(height: 12),
+              ],
+              Text(
+                op.displayTitle,
+                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    RouteScope.pushNamed(context, '/mall', parameters: {'keyword': kw});
-                  },
-                  icon: const Icon(Icons.shopping_bag_outlined),
-                  label: const Text('去小店/商城看看'),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                op.displaySubtitle,
+                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                 ),
-                if (op.linkUrl != null && op.linkUrl!.isNotEmpty)
-                  TextButton.icon(
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _controller.searchTextController.text = kw;
+                      _controller.applySearch(kw);
+                    },
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.search,
+                      icon: Icons.search_rounded,
+                    ),
+                    label: Text('原生检索“$kw”'),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: () {
                       Navigator.of(ctx).pop();
                       RouteScope.pushNamed(
                         context,
-                        '/webview',
-                        parameters: {'url': op.linkUrl!},
+                        '/mall',
+                        parameters: {'keyword': kw},
                       );
                     },
-                    icon: const Icon(Icons.open_in_browser_outlined),
-                    label: const Text('原网页查看'),
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(Icons.shopping_bag_outlined),
+                    ),
+                    label: const Text('去小店/商城看看'),
                   ),
-              ],
-            ),
-          ],
+                  if (op.linkUrl != null && op.linkUrl!.isNotEmpty)
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        RouteScope.pushNamed(
+                          context,
+                          '/webview',
+                          parameters: {'url': op.linkUrl!},
+                        );
+                      },
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.open_in_browser_outlined),
+                      ),
+                      label: const Text('原网页查看'),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -911,11 +956,10 @@ class _WorkshopPageState extends State<WorkshopPage> {
     BuildContext context,
     WorkshopOperationItem op,
   ) {
-    return showModalBottomSheet<void>(
+    return showDesignBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
       builder: (ctx) => FractionallySizedBox(
         heightFactor: 0.85,
         child: Padding(
@@ -943,7 +987,9 @@ class _WorkshopPageState extends State<WorkshopPage> {
                           parameters: {'url': op.linkUrl!},
                         );
                       },
-                      icon: const Icon(Icons.open_in_browser, size: 16),
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.open_in_browser, size: 16),
+                      ),
                       label: const Text('原网页'),
                     ),
                 ],
@@ -980,106 +1026,138 @@ class _WorkshopPageState extends State<WorkshopPage> {
         .map((e) => e.text ?? '')
         .firstWhereOrNull((t) => t.trim().isNotEmpty) ??
         '定制';
-    return showModalBottomSheet<void>(
+    return showDesignBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                if (demand.face != null && demand.face!.isNotEmpty)
-                  NetworkImgLayer(
-                    src: demand.face,
-                    width: 40,
-                    height: 40,
-                    type: ImageType.avatar,
-                  ),
-                if (demand.face != null && demand.face!.isNotEmpty)
-                  const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${demand.nick ?? '用户'}${demand.suffix ?? '的需求'}',
-                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      if (demand.applyCountText != null)
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            4,
+            16,
+            24 + MediaQuery.viewInsetsOf(ctx).bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (demand.face != null && demand.face!.isNotEmpty)
+                    NetworkImgLayer(
+                      src: demand.face,
+                      width: 40,
+                      height: 40,
+                      type: ImageType.avatar,
+                    ),
+                  if (demand.face != null && demand.face!.isNotEmpty)
+                    const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          demand.applyCountText!,
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(ctx).colorScheme.primary,
+                          '${demand.nick ?? '用户'}${demand.suffix ?? '的需求'}',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                    ],
+                        if (demand.applyCountText != null)
+                          Text(
+                            demand.applyCountText!,
+                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(ctx).colorScheme.primary,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
+                ],
+              ),
+              if (demand.detailInfos.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: demand.detailInfos
+                      .map(
+                        (d) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppDesign.of(ctx).elevatedFillColor,
+                            borderRadius: BorderRadius.circular(
+                              AppDesign.of(ctx).isMaterial
+                                  ? 8
+                                  : AppDesign.of(ctx).cardRadius,
+                            ),
+                            border: Border.all(
+                              color: AppDesign.of(ctx).hairlineColor,
+                            ),
+                          ),
+                          child: Text(
+                            d.text ?? '',
+                            style: Theme.of(ctx).textTheme.labelMedium,
+                          ),
+                        ),
+                      )
+                      .toList(),
                 ),
               ],
-            ),
-            if (demand.detailInfos.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: demand.detailInfos
-                    .map(
-                      (d) => Chip(
-                        label: Text(d.text ?? ''),
-                        visualDensity: VisualDensity.compact,
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  if (demand.mid != null && demand.mid! > 0)
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        WorkshopController.openMemberSpace(
+                          demand.mid!,
+                          context: context,
+                        );
+                      },
+                      icon: const DesignThemeIcon(
+                        role: null,
+                        icon: Icons.person_outline,
                       ),
-                    )
-                    .toList(),
+                      label: const Text('发起人主页'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _controller.searchTextController.text = kw;
+                      _controller.applySearch(kw);
+                    },
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.search,
+                      icon: Icons.search_rounded,
+                    ),
+                    label: const Text('搜同类服务与接单'),
+                  ),
+                  if (demand.jumpUrl != null && demand.jumpUrl!.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        WorkshopController.openWorkshopUrl(
+                          demand.jumpUrl,
+                          context: context,
+                        );
+                      },
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.openExternal,
+                        icon: Icons.open_in_new_outlined,
+                      ),
+                      label: const Text('查看原需求贴'),
+                    ),
+                ],
               ),
             ],
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                if (demand.mid != null && demand.mid! > 0)
-                  FilledButton.tonalIcon(
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      WorkshopController.openMemberSpace(
-                        demand.mid!,
-                        context: context,
-                      );
-                    },
-                    icon: const Icon(Icons.person_outline),
-                    label: const Text('发起人主页'),
-                  ),
-                FilledButton.icon(
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    _controller.searchTextController.text = kw;
-                    _controller.applySearch(kw);
-                  },
-                  icon: const Icon(Icons.search_rounded),
-                  label: const Text('搜同类服务与接单'),
-                ),
-                if (demand.jumpUrl != null && demand.jumpUrl!.isNotEmpty)
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      WorkshopController.openWorkshopUrl(
-                        demand.jumpUrl,
-                        context: context,
-                      );
-                    },
-                    icon: const Icon(Icons.open_in_new_outlined),
-                    label: const Text('查看原需求贴'),
-                  ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1097,11 +1175,10 @@ class _WorkshopPageState extends State<WorkshopPage> {
         ? '${card.netPrice!.pricePrefix?.isNotEmpty == true ? '${card.netPrice!.pricePrefix} ' : ''}${card.netPrice!.priceSymbol ?? '¥'}${card.netPrice!.netPrice}'
         : '';
 
-    return showModalBottomSheet<void>(
+    return showDesignBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
       builder: (ctx) => FractionallySizedBox(
         heightFactor: 0.86,
         child: _WorkshopCardDetailSheet(
@@ -1248,15 +1325,49 @@ class _WorkshopCardDetailSheetState extends State<_WorkshopCardDetailSheet> {
                     runSpacing: 6,
                     children: [
                       ...card.topLeftLabels.map(
-                        (l) => Chip(
-                          label: Text(l.title ?? ''),
-                          visualDensity: VisualDensity.compact,
+                        (l) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppDesign.of(context).elevatedFillColor,
+                            borderRadius: BorderRadius.circular(
+                              AppDesign.of(context).isMaterial
+                                  ? 8
+                                  : AppDesign.of(context).cardRadius,
+                            ),
+                            border: Border.all(
+                              color: AppDesign.of(context).hairlineColor,
+                            ),
+                          ),
+                          child: Text(
+                            l.title ?? '',
+                            style: theme.textTheme.labelSmall,
+                          ),
                         ),
                       ),
                       ...card.belowLabels.map(
-                        (l) => Chip(
-                          label: Text(l.title ?? ''),
-                          visualDensity: VisualDensity.compact,
+                        (l) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppDesign.of(context).elevatedFillColor,
+                            borderRadius: BorderRadius.circular(
+                              AppDesign.of(context).isMaterial
+                                  ? 8
+                                  : AppDesign.of(context).cardRadius,
+                            ),
+                            border: Border.all(
+                              color: AppDesign.of(context).hairlineColor,
+                            ),
+                          ),
+                          child: Text(
+                            l.title ?? '',
+                            style: theme.textTheme.labelSmall,
+                          ),
                         ),
                       ),
                     ],
@@ -1280,6 +1391,8 @@ class _WorkshopCardDetailSheetState extends State<_WorkshopCardDetailSheet> {
                   const SizedBox(height: 12),
                   Card(
                     margin: EdgeInsets.zero,
+                    color: AppDesign.of(context).cardColor,
+                    shape: AppDesign.of(context).cardShape(),
                     child: ListTile(
                       leading: NetworkImgLayer(
                         src: card.userInfo!.avatar,
@@ -1313,8 +1426,10 @@ class _WorkshopCardDetailSheetState extends State<_WorkshopCardDetailSheet> {
         Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
           decoration: BoxDecoration(
-            color: cs.surface,
-            border: Border(top: BorderSide(color: cs.outlineVariant)),
+            color: AppDesign.of(context).cardColor,
+            border: Border(
+              top: BorderSide(color: AppDesign.of(context).hairlineColor),
+            ),
           ),
           child: Wrap(
             spacing: 8,
@@ -1329,13 +1444,21 @@ class _WorkshopCardDetailSheetState extends State<_WorkshopCardDetailSheet> {
                           height: 14,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.download_rounded, size: 18),
+                      : const DesignThemeIcon(
+                          role: AppIconRole.download,
+                          icon: Icons.download_rounded,
+                          size: 18,
+                        ),
                   label: Text(_savingImage ? '保存中...' : '保存原图'),
                 ),
               if (card.cardUrl != null && card.cardUrl!.isNotEmpty)
                 OutlinedButton.icon(
                   onPressed: () => Utils.copyText(card.cardUrl!),
-                  icon: const Icon(Icons.link_rounded, size: 18),
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.link,
+                    icon: Icons.link_rounded,
+                    size: 18,
+                  ),
                   label: const Text('复制链接'),
                 ),
               if (widget.itemsId != null)
@@ -1345,8 +1468,11 @@ class _WorkshopCardDetailSheetState extends State<_WorkshopCardDetailSheet> {
                   return OutlinedButton.icon(
                     onPressed: () =>
                         widget.controller.toggleItemsFav(widget.itemsId!),
-                    icon: Icon(
-                      faved ? Icons.favorite_rounded : Icons.favorite_border,
+                    icon: DesignThemeIcon(
+                      role: AppIconRole.heart,
+                      selected: faved,
+                      icon:
+                          faved ? Icons.favorite_rounded : Icons.favorite_border,
                       size: 18,
                       color: faved ? cs.error : null,
                     ),
@@ -1363,7 +1489,9 @@ class _WorkshopCardDetailSheetState extends State<_WorkshopCardDetailSheet> {
                       context: widget.parentContext,
                     );
                   },
-                  icon: const Icon(Icons.storefront_outlined, size: 18),
+                  icon: DesignThemeIcon.adapt(
+                    const Icon(Icons.storefront_outlined, size: 18),
+                  ),
                   label: const Text('逛TA的小店'),
                 ),
               if (card.cardUrl != null && card.cardUrl!.isNotEmpty)
@@ -1376,7 +1504,11 @@ class _WorkshopCardDetailSheetState extends State<_WorkshopCardDetailSheet> {
                       context: widget.parentContext,
                     );
                   },
-                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.openExternal,
+                    icon: Icons.open_in_new_rounded,
+                    size: 18,
+                  ),
                   label: const Text('打开原详情'),
                 ),
             ],
@@ -1400,11 +1532,13 @@ class _WorkshopDemandCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
     return Card(
       margin: EdgeInsets.zero,
-      shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
+      color: tokens.cardColor,
+      shape: tokens.cardShape(),
       child: InkWell(
-        borderRadius: Style.mdRadius,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -1424,8 +1558,9 @@ class _WorkshopDemandCard extends StatelessWidget {
                     CircleAvatar(
                       radius: 14,
                       backgroundColor: cs.secondaryContainer,
-                      child: Icon(
-                        Icons.person_outline,
+                      child: DesignThemeIcon(
+                        role: null,
+                        icon: Icons.person_outline,
                         size: 16,
                         color: cs.onSecondaryContainer,
                       ),
@@ -1510,11 +1645,14 @@ class _WorkshopSearchGoodsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
+      color: tokens.cardColor,
+      shape: tokens.cardShape(),
       child: InkWell(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1535,10 +1673,12 @@ class _WorkshopSearchGoodsCard extends StatelessWidget {
                   else
                     ColoredBox(
                       color: cs.surfaceContainerHighest,
-                      child: Icon(
-                        Icons.shopping_bag_outlined,
-                        size: 36,
-                        color: cs.outline,
+                      child: DesignThemeIcon.adapt(
+                        Icon(
+                          Icons.shopping_bag_outlined,
+                          size: 36,
+                          color: cs.outline,
+                        ),
                       ),
                     ),
                   if (item.itemsId > 0)
@@ -1560,8 +1700,10 @@ class _WorkshopSearchGoodsCard extends StatelessWidget {
                                 : () => controller.toggleItemsFav(item.itemsId),
                             child: Padding(
                               padding: const EdgeInsets.all(6),
-                              child: Icon(
-                                faved
+                              child: DesignThemeIcon(
+                                role: AppIconRole.heart,
+                                selected: faved,
+                                icon: faved
                                     ? Icons.favorite_rounded
                                     : Icons.favorite_border_rounded,
                                 size: 16,
@@ -1621,28 +1763,33 @@ class _WorkshopSearchGoodsCard extends StatelessWidget {
                   Row(
                     children: [
                       if (item.priceDesc.isNotEmpty || item.priceYuan > 0)
-                        Text(
-                          item.priceDesc.isNotEmpty
-                              ? '${item.pricePrefix}${item.priceDesc}'
-                              : '${item.pricePrefix}${item.priceYuan.toStringAsFixed(item.priceYuan % 1 == 0 ? 0 : 2)}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: cs.error,
-                            fontWeight: FontWeight.bold,
+                        Flexible(
+                          child: Text(
+                            item.priceDesc.isNotEmpty
+                                ? '${item.pricePrefix}${item.priceDesc}'
+                                : '${item.pricePrefix}${item.priceYuan.toStringAsFixed(item.priceYuan % 1 == 0 ? 0 : 2)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: cs.error,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
-                      const Spacer(),
-                      if (item.shopName.isNotEmpty)
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 96),
+                      if (item.shopName.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Expanded(
                           child: Text(
                             item.shopName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: cs.outline,
                             ),
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ],
@@ -1673,11 +1820,14 @@ class _WorkshopFeedCardView extends StatelessWidget {
     final cover = item.cover;
     final itemsId = WorkshopController.resolveItemsId(item);
     final mid = item.resolvedMid;
+    final tokens = AppDesign.of(context);
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
+      color: tokens.cardColor,
+      shape: tokens.cardShape(),
       child: InkWell(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1698,10 +1848,12 @@ class _WorkshopFeedCardView extends StatelessWidget {
                   else
                     ColoredBox(
                       color: colorScheme.surfaceContainerHighest,
-                      child: Icon(
-                        Icons.palette_outlined,
-                        size: 36,
-                        color: colorScheme.outline,
+                      child: DesignThemeIcon.adapt(
+                        Icon(
+                          Icons.palette_outlined,
+                          size: 36,
+                          color: colorScheme.outline,
+                        ),
                       ),
                     ),
                   if (item.topLeftLabels.isNotEmpty &&
@@ -1730,12 +1882,16 @@ class _WorkshopFeedCardView extends StatelessWidget {
                                 : () => controller.toggleItemsFav(itemsId),
                             child: Padding(
                               padding: const EdgeInsets.all(6),
-                              child: Icon(
-                                faved
+                              child: DesignThemeIcon(
+                                role: AppIconRole.heart,
+                                selected: faved,
+                                icon: faved
                                     ? Icons.favorite_rounded
                                     : Icons.favorite_border_rounded,
                                 size: 16,
-                                color: faved ? colorScheme.error : Colors.white,
+                                color: faved
+                                    ? colorScheme.error
+                                    : Colors.white,
                               ),
                             ),
                           ),
@@ -1831,53 +1987,60 @@ class _WorkshopFeedCardView extends StatelessWidget {
                     children: [
                       if (item.netPrice?.netPrice != null &&
                           item.netPrice!.netPrice!.isNotEmpty)
-                        Text(
-                          '${item.netPrice!.pricePrefix?.isNotEmpty == true ? '${item.netPrice!.pricePrefix} ' : ''}${item.netPrice!.priceSymbol ?? '¥'}${item.netPrice!.netPrice}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: colorScheme.error,
-                            fontWeight: FontWeight.bold,
+                        Flexible(
+                          child: Text(
+                            '${item.netPrice!.pricePrefix?.isNotEmpty == true ? '${item.netPrice!.pricePrefix} ' : ''}${item.netPrice!.priceSymbol ?? '¥'}${item.netPrice!.netPrice}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: colorScheme.error,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
-                      const Spacer(),
-                      if (item.userInfo != null)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: mid != null
-                              ? () => WorkshopController.openMemberSpace(
+                      if (item.userInfo != null) ...[
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: mid != null
+                                ? () => WorkshopController.openMemberSpace(
                                     mid,
                                     context: context,
                                   )
-                              : null,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 2,
-                              vertical: 1,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                NetworkImgLayer(
-                                  src: item.userInfo!.avatar,
-                                  width: 18,
-                                  height: 18,
-                                  type: ImageType.avatar,
-                                ),
-                                const SizedBox(width: 4),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 96),
-                                  child: Text(
-                                    item.userInfo!.uname ?? '',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colorScheme.outline,
+                                : null,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                                vertical: 1,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  NetworkImgLayer(
+                                    src: item.userInfo!.avatar,
+                                    width: 18,
+                                    height: 18,
+                                    type: ImageType.avatar,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      item.userInfo!.uname ?? '',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: colorScheme.outline,
+                                          ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ],

@@ -1,19 +1,24 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/select_mask.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
+import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/models_new/history/list.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HistoryItem extends StatelessWidget {
@@ -100,11 +105,11 @@ class HistoryItem extends StatelessWidget {
               bottom: 0,
               width: 29,
               height: 29,
-              child: PopupMenuButton(
+              child: DesignPopupMenuButton(
                 padding: EdgeInsets.zero,
                 tooltip: '功能菜单',
-                icon: Icon(
-                  Icons.more_vert_outlined,
+                icon: DesignThemeIcon(
+                  role: AppIconRole.more,
                   color: theme.colorScheme.outline,
                   size: 18,
                 ),
@@ -117,8 +122,8 @@ class HistoryItem extends StatelessWidget {
                       height: 38,
                       child: Row(
                         children: [
-                          const Icon(
-                            MdiIcons.accountCircleOutline,
+                          const DesignThemeIcon(
+                            role: AppIconRole.mine,
                             size: 16,
                           ),
                           const SizedBox(width: 6),
@@ -140,9 +145,64 @@ class HistoryItem extends StatelessWidget {
                       height: 38,
                       child: const Row(
                         children: [
-                          Icon(Icons.watch_later_outlined, size: 16),
+                          DesignThemeIcon(role: AppIconRole.later, size: 16),
                           SizedBox(width: 6),
                           Text('稍后再看', style: TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                  if (item.history.bvid?.isNotEmpty == true)
+                    PopupMenuItem(
+                      onTap: () => Utils.copyText(
+                        '${HttpString.baseUrl}/video/${item.history.bvid}',
+                      ),
+                      height: 38,
+                      child: const Row(
+                        children: [
+                          DesignThemeIcon(role: AppIconRole.link, size: 16),
+                          SizedBox(width: 6),
+                          Text('复制链接', style: TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                  if (item.cover?.isNotEmpty == true ||
+                      item.covers?.isNotEmpty == true)
+                    PopupMenuItem(
+                      onTap: () => ImageUtils.downloadImg([
+                        item.cover ?? item.covers!.first,
+                      ]),
+                      height: 38,
+                      child: const Row(
+                        children: [
+                          DesignThemeIcon(role: AppIconRole.image, size: 16),
+                          SizedBox(width: 6),
+                          Text('保存封面图', style: TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                  if (item.history.bvid?.isNotEmpty == true)
+                    PopupMenuItem(
+                      onTap: () => BiliShareSheet.show(
+                        context,
+                        payload: BiliSharePayload(
+                          type: BiliShareType.video,
+                          title: item.title ?? '历史记录视频',
+                          subtitle: item.authorName != null
+                              ? '@${item.authorName!}'
+                              : '',
+                          coverUrl: item.cover ?? item.covers?.firstOrNull ?? '',
+                          url:
+                              '${HttpString.baseUrl}/video/${item.history.bvid}',
+                          badgeLabel: 'Bilibili 视频',
+                          bvid: item.history.bvid,
+                        ),
+                      ),
+                      height: 38,
+                      child: const Row(
+                        children: [
+                          DesignThemeIcon(role: AppIconRole.share, size: 16),
+                          SizedBox(width: 6),
+                          Text('分享海报 / 好友', style: TextStyle(fontSize: 13)),
                         ],
                       ),
                     ),
@@ -151,7 +211,7 @@ class HistoryItem extends StatelessWidget {
                     height: 38,
                     child: const Row(
                       children: [
-                        Icon(Icons.close_outlined, size: 16),
+                        DesignThemeIcon(role: AppIconRole.close, size: 16),
                         SizedBox(width: 6),
                         Text('删除记录', style: TextStyle(fontSize: 13)),
                       ],

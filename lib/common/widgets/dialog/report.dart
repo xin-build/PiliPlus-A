@@ -1,6 +1,8 @@
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/radio_widget.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
@@ -57,19 +59,17 @@ Future<void> autoWrapReportDialog(
           tooltip: '网页举报',
           onPressed: () =>
               Get.toNamed('/webview', parameters: {'url': reportUrl}),
-          icon: const Icon(MdiIcons.web, size: 22),
+          icon: DesignThemeIcon.adapt(const Icon(MdiIcons.web, size: 22)),
         ),
       ],
     );
   }
 
-  return showDialog(
+  return showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
       title: title,
-      titlePadding: const .only(left: 22, top: 16, right: 22),
       contentPadding: const .symmetric(vertical: 5),
-      actionsPadding: const .only(left: 16, right: 16, bottom: 10),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -231,9 +231,13 @@ class _CheckBoxTextState extends State<CheckBoxText> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
+            DesignThemeIcon(
+              role: _selected
+                  ? AppIconRole.checkboxChecked
+                  : AppIconRole.checkboxUnchecked,
+              selected: _selected,
               size: 22,
-              _selected
+              icon: _selected
                   ? Icons.check_box_outlined
                   : Icons.check_box_outline_blank,
               color: _selected

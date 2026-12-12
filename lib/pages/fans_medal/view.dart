@@ -7,7 +7,9 @@ import 'package:PiliPlus/models_new/live/live_fans_medal/item.dart';
 import 'package:PiliPlus/pages/fans_medal/controller.dart';
 import 'package:PiliPlus/pages/fans_medal/medal_setting_mixin.dart';
 import 'package:PiliPlus/pages/member/widget/medal_widget.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_colors.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
@@ -272,7 +274,7 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
 
   void _onDel(FansMedalItem item, MedalWidget medalWidget) {
     bool checked = false;
-    showDialog(
+    showDesignDialog(
       context: context,
       builder: (context) {
         final colorScheme = ColorScheme.of(context);
@@ -281,7 +283,7 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
           color: colorScheme.onSurfaceVariant,
         );
         final color = checked ? colorScheme.primary : colorScheme.outline;
-        return AlertDialog(
+        return DesignAlertDialog(
           title: const Text('删除粉丝勋章须知'),
           content: Column(
             spacing: 10,
@@ -316,10 +318,16 @@ class _FansMedalPageState extends State<FansMedalPage> with MedalSettingMixin {
                   spacing: 4,
                   mainAxisSize: .min,
                   children: [
-                    Icon(
+                    DesignThemeIcon(
+                      role: checked
+                          ? AppIconRole.checkboxChecked
+                          : AppIconRole.checkboxUnchecked,
+                      selected: checked,
                       size: 20,
                       color: color,
-                      checked ? Icons.check_box : Icons.check_box_outline_blank,
+                      icon: checked
+                          ? Icons.check_box
+                          : Icons.check_box_outline_blank,
                     ),
                     Text('已知晓', style: TextStyle(color: color)),
                   ],

@@ -74,6 +74,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   late int _partIndex = 0;
   int get partIndex => _partIndex;
   final indexNotifier = ValueNotifier(null);
+  int _introRequestToken = 0;
 
   @override
   void onInit() {
@@ -95,8 +96,13 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   // 获取视频简介&分p
   @override
   Future<void> queryVideoIntro() async {
+    final requestBvid = bvid;
+    final token = ++_introRequestToken;
     queryVideoTags();
-    final res = await VideoHttp.videoIntro(bvid: bvid);
+    final res = await VideoHttp.videoIntro(bvid: requestBvid);
+    if (isClosed || token != _introRequestToken || bvid != requestBvid) {
+      return;
+    }
     if (res case Success(:final response)) {
       if (response.redirectUrl != null &&
           videoDetailCtr.epId == null &&
@@ -124,10 +130,11 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       }
       videoDetail.value = response;
       try {
+        final pic = response.pic?.trim() ?? '';
         if (videoDetailCtr.cover.value.isEmpty ||
-            (videoDetailCtr.videoUrl.isNullOrEmpty &&
-                !videoDetailCtr.isQuerying)) {
-          videoDetailCtr.cover.value = response.pic ?? '';
+            videoDetailCtr.coverOwnerBvid != requestBvid ||
+            (pic.isNotEmpty && videoDetailCtr.cover.value != pic && reload)) {
+          videoDetailCtr.setCoverForVideo(pic, bvid: requestBvid);
         }
         if (videoDetailCtr.showReply) {
           try {
@@ -519,18 +526,19 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         ..plPlayerController.pause()
         ..makeHeartBeat()
         ..updateMediaListHistory(aid)
-        ..onReset(isStein: isStein)
+        ..onReset(isStein: isStein, resetCover: lastBvid != bvid)
         ..bvid = bvid
         ..aid = aid
-        ..cid.value = cid
-        ..queryVideoUrl();
+        ..cid.value = cid;
 
       if (lastBvid != bvid) {
         reload = true;
         aiConclusionResult = null;
 
         if (cover != null && cover.isNotEmpty) {
-          videoDetailCtr.cover.value = cover;
+          videoDetailCtr.setCoverForVideo(cover, bvid: bvid);
+        } else {
+          videoDetailCtr.clearCoverForVideo(bvid);
         }
 
         // 重新请求相关视频
@@ -555,6 +563,9 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         hasLater.value = videoDetailCtr.sourceType == SourceType.watchLater;
         queryVideoIntro();
       } else {
+        if (cover != null && cover.isNotEmpty) {
+          videoDetailCtr.setCoverForVideo(cover, bvid: bvid);
+        }
         updateIndex();
         if (episode is Part) {
           final videoDetail = this.videoDetail.value;
@@ -567,6 +578,8 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
           );
         }
       }
+
+      videoDetailCtr.queryVideoUrl();
 
       queryOnlineTotal();
       return true;

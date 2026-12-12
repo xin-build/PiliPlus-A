@@ -1,5 +1,7 @@
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
+import 'package:PiliPlus/common/widgets/motion_widgets.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
@@ -101,16 +103,19 @@ class ActionPanel extends StatelessWidget {
                 color = outline;
                 label = '点赞';
               }
-              final likeIcon = Icon(
-                icon,
-                size: 16,
-                color: color,
-                semanticLabel: label,
+              final likeIcon = MotionIconPop(
+                child: Icon(
+                  icon,
+                  key: ValueKey<bool>(like.status ?? false),
+                  size: 16,
+                  color: color,
+                  semanticLabel: label,
+                ),
               );
               return TextButton.icon(
                 onPressed: () => RequestUtils.onLikeDynamic(
                   item,
-                  likeIcon.color == primary,
+                  color == primary,
                   () {
                     if (context.mounted) {
                       (context as Element?)?.markNeedsBuild();
@@ -120,9 +125,14 @@ class ActionPanel extends StatelessWidget {
                 icon: likeIcon,
                 style: btnStyle,
                 label: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 400),
-                  transitionBuilder: (child, animation) =>
-                      ScaleTransition(scale: animation, child: child),
+                  duration: AppMotion.scaleDuration(
+                    const Duration(milliseconds: 200),
+                    minMs: 70,
+                  ),
+                  transitionBuilder: (child, animation) => ScaleTransition(
+                    scale: animation,
+                    child: FadeTransition(opacity: animation, child: child),
+                  ),
                   child: Text(
                     like.count != null ? NumUtils.numFormat(like.count) : '点赞',
                     key: ValueKey<int?>(like.count),

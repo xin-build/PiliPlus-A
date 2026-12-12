@@ -7,6 +7,7 @@ import 'package:PiliPlus/models/common/video/in_app_pip_position.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/router/media_route_args.dart';
+import 'package:PiliPlus/services/background_task_service.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
@@ -155,11 +156,15 @@ class ParkedTaskEntry {
     '/history',
     '/later',
     '/podcast',
+    '/audio',
     '/gpuSetting',
     '/download',
     '/story',
     '/creator',
     '/manuscripts',
+    '/publishVideo',
+    '/editVideo',
+    '/webdav',
     '/logs',
   };
 
@@ -358,10 +363,17 @@ class MultitaskWindowManager extends GetxService {
   final RxDouble dockTriggerYRatio = 0.56.obs;
   final RxBool dockTriggerOnRight = true.obs;
   Size _lastViewportSize = const Size(1280, 800);
+  EdgeInsets _lastSafePadding = EdgeInsets.zero;
 
-  void updateViewportSize(Size size) {
+  void updateViewportSize(
+    Size size, {
+    EdgeInsets? safePadding,
+  }) {
     if (size.width > 0 && size.height > 0) {
       _lastViewportSize = size;
+    }
+    if (safePadding != null) {
+      _lastSafePadding = safePadding;
     }
   }
 
@@ -759,6 +771,42 @@ class MultitaskWindowManager extends GetxService {
         icon: Icons.analytics_rounded,
         color: 0xFFEF5350,
       ),
+      '/publishVideo' => (
+        title: '视频投稿',
+        subtitle: 'UPOS 分片上传与提交',
+        icon: Icons.cloud_upload_rounded,
+        color: 0xFFFB7299,
+      ),
+      '/editVideo' => (
+        title: '编辑稿件',
+        subtitle: '修改分 P 与稿件信息',
+        icon: Icons.edit_note_rounded,
+        color: 0xFFFB7299,
+      ),
+      '/download' => (
+        title: '离线缓存',
+        subtitle: '视频下载与任务队列',
+        icon: Icons.downloading_rounded,
+        color: 0xFF26A69A,
+      ),
+      '/podcast' => (
+        title: '播客听视频广场',
+        subtitle: '有声播客 · 后台听播',
+        icon: Icons.podcasts_rounded,
+        color: 0xFF8E6CFF,
+      ),
+      '/audio' => (
+        title: '音乐与播客播放',
+        subtitle: '歌单队列 · 倍速与定时器',
+        icon: Icons.music_note_rounded,
+        color: 0xFFFF7043,
+      ),
+      '/webdav' => (
+        title: 'WebDAV 云同步',
+        subtitle: '配置备份与数据恢复',
+        icon: Icons.cloud_sync_rounded,
+        color: 0xFF7E57C2,
+      ),
       '/webview' => (
         title: '内嵌浏览器',
         subtitle: url ?? '网页视图',
@@ -931,6 +979,31 @@ class MultitaskWindowManager extends GetxService {
     _persistTasks();
   }
 
+  /// 将后台任务挂起至悬浮球持续运行。
+  bool suspendTaskToBackground(
+    String id, {
+    String? returnRoute,
+    Object? returnArguments,
+    Map<String, String>? returnParameters,
+    VoidCallback? onReturn,
+    bool showToast = true,
+  }) =>
+      BackgroundTaskService.to.suspendTask(
+        id,
+        returnRoute: returnRoute,
+        returnArguments: returnArguments,
+        returnParameters: returnParameters,
+        onReturn: onReturn,
+        showToast: showToast,
+      );
+
+  /// 从悬浮面板返回后台任务的来源页面。
+  Future<void> openBackgroundTaskReturnPage(
+    BackgroundTaskEntry entry, {
+    BuildContext? context,
+  }) =>
+      BackgroundTaskService.to.openTaskOrigin(entry, context: context);
+
   /// 一键全屏切换回已暂存的任务页面
   Future<void> restoreParkedTask(ParkedTaskEntry entry) async {
     isDockExpanded.value = false;
@@ -965,36 +1038,71 @@ class MultitaskWindowManager extends GetxService {
     );
   }
 
+  static double _safeClamp(double value, double lower, double upper) {
+    final lo = min(lower, upper);
+    final hi = max(lower, upper);
+    if (!value.isFinite) return lo;
+    return value.clamp(lo, hi).toDouble();
+  }
+
+  static Size _sanitizeViewport(Size viewport) {
+    final w = viewport.width.isFinite && viewport.width > 0
+        ? viewport.width
+        : 390.0;
+    final h = viewport.height.isFinite && viewport.height > 0
+        ? viewport.height
+        : 844.0;
+    return Size(w, h);
+  }
+
   Rect _defaultMiniBounds(Size viewport, int stackIndex) {
-    final isDesktop = viewport.width >= 820;
+    final vp = _sanitizeViewport(viewport);
+    final isDesktop = vp.width >= 820;
     final double targetW = isDesktop
-        ? min(400.0, viewport.width * 0.42)
-        : min(312.0, viewport.width * 0.84);
+        ? min(400.0, vp.width * 0.42)
+        : min(312.0, vp.width * 0.84);
     final double targetH = isDesktop
-        ? min(580.0, viewport.height * 0.74)
-        : min(460.0, viewport.height * 0.62);
-    final double maxLeft = max(12.0, viewport.width - targetW - 12.0);
-    final double maxTop = max(36.0, viewport.height - targetH - 20.0);
+        ? min(580.0, vp.height * 0.74)
+        : min(460.0, vp.height * 0.62);
+    final double maxLeft = max(12.0, vp.width - targetW - 12.0);
+    final double maxTop = max(36.0, vp.height - targetH - 20.0);
     final double offsetStep = (stackIndex % 4) * 26.0;
-    final double left = (viewport.width - targetW - 24.0 - offsetStep).clamp(
+    final double left = _safeClamp(
+      vp.width - targetW - 24.0 - offsetStep,
       12.0,
       maxLeft,
     );
-    final double top = (88.0 + offsetStep).clamp(36.0, maxTop);
-    return Rect.fromLTWH(left, top, targetW, targetH);
+    final double top = _safeClamp(88.0 + offsetStep, 36.0, maxTop);
+    return clampBoundsToViewport(Rect.fromLTWH(left, top, targetW, targetH), vp);
   }
 
   Rect clampBoundsToViewport(Rect bounds, Size viewport) {
-    final double minW = min(240.0, max(180.0, viewport.width - 24.0));
-    final double minH = min(220.0, max(160.0, viewport.height - 40.0));
-    final double maxW = max(minW, viewport.width - 16.0);
-    final double maxH = max(minH, viewport.height - 32.0);
-    final double w = bounds.width.clamp(minW, maxW);
-    final double h = bounds.height.clamp(minH, maxH);
-    final double l = bounds.left.clamp(8.0, max(8.0, viewport.width - w - 8.0));
-    final double t = bounds.top.clamp(
-      24.0,
-      max(24.0, viewport.height - h - 12.0),
+    final vp = _sanitizeViewport(viewport);
+    final rawTopSafe = max(24.0, _lastSafePadding.top + 8.0);
+    final rawBottomSafe = max(12.0, _lastSafePadding.bottom + 8.0);
+    final double topSafe = min(rawTopSafe, max(8.0, vp.height * 0.25));
+    final double bottomSafe = min(rawBottomSafe, max(8.0, vp.height * 0.25));
+    final double availW = max(64.0, vp.width - 16.0);
+    final double availH = max(64.0, vp.height - topSafe - bottomSafe);
+    final double minW = min(240.0, max(min(180.0, availW), vp.width - 24.0));
+    final double minH = min(220.0, max(min(160.0, availH), availH));
+    final double maxW = max(minW, availW);
+    final double maxH = max(minH, availH);
+    final double w = _safeClamp(
+      bounds.width.isFinite ? bounds.width : minW,
+      minW,
+      maxW,
+    );
+    final double h = _safeClamp(
+      bounds.height.isFinite ? bounds.height : minH,
+      minH,
+      maxH,
+    );
+    final double l = _safeClamp(bounds.left, 8.0, max(8.0, vp.width - w - 8.0));
+    final double t = _safeClamp(
+      bounds.top,
+      topSafe,
+      max(topSafe, vp.height - h - bottomSafe),
     );
     return Rect.fromLTWH(l, t, w, h);
   }
@@ -1213,10 +1321,10 @@ class MultitaskWindowManager extends GetxService {
     if (idx == -1) return;
     final w = miniWindows[idx];
     final side = onRight ?? w.bubbleOnRight;
-    final vp = _lastViewportSize;
-    final minY = 96.0;
-    final maxY = max(minY, vp.height - 96.0);
-    double targetY = (y ?? w.bounds.top).clamp(minY, maxY).toDouble();
+    final vp = _sanitizeViewport(_lastViewportSize);
+    final minY = min(96.0, max(24.0, vp.height * 0.25));
+    final maxY = max(minY, vp.height - minY);
+    double targetY = _safeClamp(y ?? w.bounds.top, minY, maxY);
 
     final occupiedYs = miniWindows
         .where(
@@ -1235,7 +1343,7 @@ class MultitaskWindowManager extends GetxService {
       if (targetY > maxY) {
         targetY = minY + ((attempt % 4) * 28.0);
       }
-      targetY = targetY.clamp(minY, maxY).toDouble();
+      targetY = _safeClamp(targetY, minY, maxY);
     }
 
     miniWindows[idx] = w.copyWith(
@@ -1257,17 +1365,19 @@ class MultitaskWindowManager extends GetxService {
   void updateBubblePosition2D(String id, Offset delta, Size viewport) {
     final idx = miniWindows.indexWhere((w) => w.id == id);
     if (idx == -1) return;
+    if (!delta.dx.isFinite || !delta.dy.isFinite) return;
+    final vp = _sanitizeViewport(viewport);
     final w = miniWindows[idx];
-    final minY = 96.0;
-    final maxY = max(minY, viewport.height - 96.0);
-    final double nextY = (w.bubbleY + delta.dy).clamp(minY, maxY).toDouble();
+    final minY = min(96.0, max(24.0, vp.height * 0.25));
+    final maxY = max(minY, vp.height - minY);
+    final double nextY = _safeClamp(w.bubbleY + delta.dy, minY, maxY);
 
-    final safeW = max(240.0, viewport.width);
+    final safeW = max(240.0, vp.width);
     final curCenterX = w.bubbleXRatio != null
         ? (w.bubbleXRatio! * safeW)
-        : (w.bubbleOnRight ? (safeW - 37.0) : 37.0);
-    final nextCenterX = (curCenterX + delta.dx).clamp(28.0, safeW - 28.0);
-    final nextXRatio = (nextCenterX / safeW).clamp(0.03, 0.97).toDouble();
+        : (w.bubbleOnRight ? (safeW - 41.0) : 37.0);
+    final nextCenterX = _safeClamp(curCenterX + delta.dx, 28.0, safeW - 28.0);
+    final nextXRatio = _safeClamp(nextCenterX / safeW, 0.03, 0.97);
 
     miniWindows[idx] = w.copyWith(
       bubbleY: nextY,
@@ -1407,17 +1517,40 @@ class MultitaskWindowManager extends GetxService {
     miniWindows.add(win);
   }
 
+  static const double _kPipMarginH = 14.0;
+
+  double get _effectivePipTopSafe => max(36.0, _lastSafePadding.top + 8.0);
+  double get _effectivePipBottomSafe =>
+      max(18.0, _lastSafePadding.bottom + 8.0);
+
   Rect clampPipBoundsToViewport(Rect bounds, Size viewport) {
-    const double minW = 132.0;
-    const double minH = 112.0;
-    final double maxW = max(minW, viewport.width - 16.0);
-    final double maxH = max(minH, viewport.height - 32.0);
-    final double w = bounds.width.clamp(minW, maxW);
-    final double h = bounds.height.clamp(minH, maxH);
-    final double l = bounds.left.clamp(8.0, max(8.0, viewport.width - w - 8.0));
-    final double t = bounds.top.clamp(
-      24.0,
-      max(24.0, viewport.height - h - 12.0),
+    final vp = _sanitizeViewport(viewport);
+    final double topSafe = min(_effectivePipTopSafe, max(8.0, vp.height * 0.2));
+    final double bottomSafe = min(
+      _effectivePipBottomSafe,
+      max(8.0, vp.height * 0.2),
+    );
+    final double availW = max(64.0, vp.width - 16.0);
+    final double availH = max(64.0, vp.height - topSafe - bottomSafe);
+    final double minW = min(132.0, availW);
+    final double minH = min(112.0, availH);
+    final double maxW = max(minW, availW);
+    final double maxH = max(minH, availH);
+    final double w = _safeClamp(
+      bounds.width.isFinite ? bounds.width : minW,
+      minW,
+      maxW,
+    );
+    final double h = _safeClamp(
+      bounds.height.isFinite ? bounds.height : minH,
+      minH,
+      maxH,
+    );
+    final double l = _safeClamp(bounds.left, 8.0, max(8.0, vp.width - w - 8.0));
+    final double t = _safeClamp(
+      bounds.top,
+      topSafe,
+      max(topSafe, vp.height - h - bottomSafe),
     );
     return Rect.fromLTWH(l, t, w, h);
   }
@@ -1428,41 +1561,46 @@ class MultitaskWindowManager extends GetxService {
     InAppPipPosition? positionOverride,
     double? scaleOverride,
   }) {
+    final vp = _sanitizeViewport(viewport);
     final safeAspect =
         (aspectRatio != null && aspectRatio.isFinite && aspectRatio > 0)
         ? aspectRatio.clamp(0.45, 2.2)
         : 16 / 9;
-    final scale = (scaleOverride ?? inAppPipScale.value).clamp(0.55, 2.2);
+    final scale = _safeClamp(scaleOverride ?? inAppPipScale.value, 0.55, 2.2);
     final isPortraitVideo = safeAspect < 0.85;
-    final baseShort = viewport.width >= 900 ? 196.0 : 152.0;
+    final baseShort = vp.width >= 900 ? 196.0 : 152.0;
     double w;
     double h;
     if (isPortraitVideo) {
-      w = (baseShort * scale).clamp(132.0, max(132.0, viewport.width * 0.55));
-      h = (w / safeAspect).clamp(160.0, max(160.0, viewport.height * 0.72));
+      w = _safeClamp(baseShort * scale, 132.0, max(132.0, vp.width * 0.55));
+      h = _safeClamp(w / safeAspect, 160.0, max(160.0, vp.height * 0.72));
     } else {
-      final maxRatioW = viewport.width >= 900 ? 0.78 : 0.68;
-      final maxRatioH = viewport.width >= 900 ? 0.72 : 0.62;
-      w = (baseShort * (16 / 9) * scale).clamp(
+      final maxRatioW = vp.width >= 900 ? 0.78 : 0.72;
+      final maxRatioH = vp.width >= 900 ? 0.72 : 0.62;
+      w = _safeClamp(
+        baseShort * (16 / 9) * scale,
         180.0,
-        max(180.0, viewport.width * maxRatioW),
+        max(180.0, vp.width * maxRatioW),
       );
-      h = (w / safeAspect).clamp(112.0, max(112.0, viewport.height * maxRatioH));
+      h = _safeClamp(
+        w / safeAspect,
+        112.0,
+        max(112.0, vp.height * maxRatioH),
+      );
       w = h * safeAspect;
     }
-    final maxW = max(132.0, viewport.width - 24.0);
-    final maxH = max(112.0, viewport.height - 64.0);
+    final topSafe = min(_effectivePipTopSafe, max(8.0, vp.height * 0.2));
+    final bottomSafe = min(_effectivePipBottomSafe, max(8.0, vp.height * 0.2));
+    final maxW = max(132.0, vp.width - _kPipMarginH * 2);
+    final maxH = max(112.0, vp.height - topSafe - bottomSafe);
     w = min(w, maxW);
     h = min(h, maxH);
 
     final pos = positionOverride ?? inAppPipPosition.value;
-    const double marginH = 14.0;
-    const double topSafe = 44.0;
-    const double bottomSafe = 24.0;
-    const double minX = marginH;
-    final double maxX = max(minX, viewport.width - w - marginH);
-    const double minY = topSafe;
-    final double maxY = max(minY, viewport.height - h - bottomSafe);
+    const double minX = _kPipMarginH;
+    final double maxX = max(minX, vp.width - w - _kPipMarginH);
+    final double minY = topSafe;
+    final double maxY = max(minY, vp.height - h - bottomSafe);
 
     final (rx, ry) = switch (pos) {
       InAppPipPosition.topLeft => (0.0, 0.0),
@@ -1470,13 +1608,13 @@ class MultitaskWindowManager extends GetxService {
       InAppPipPosition.bottomLeft => (0.0, 1.0),
       InAppPipPosition.bottomRight => (1.0, 1.0),
       InAppPipPosition.rememberLast => (
-        inAppPipCustomXRatio.value.clamp(0.0, 1.0),
-        inAppPipCustomYRatio.value.clamp(0.0, 1.0),
+        _safeClamp(inAppPipCustomXRatio.value, 0.0, 1.0),
+        _safeClamp(inAppPipCustomYRatio.value, 0.0, 1.0),
       ),
     };
     final double left = minX + (maxX - minX) * rx;
     final double top = minY + (maxY - minY) * ry;
-    return clampPipBoundsToViewport(Rect.fromLTWH(left, top, w, h), viewport);
+    return clampPipBoundsToViewport(Rect.fromLTWH(left, top, w, h), vp);
   }
 
   Future<void> setInAppPipPositionPreset(
@@ -1550,26 +1688,31 @@ class MultitaskWindowManager extends GetxService {
     Size viewport, {
     bool commit = false,
   }) {
+    final vp = _sanitizeViewport(viewport);
     final idx = miniWindows.indexWhere((w) => w.id == id);
     if (idx == -1) return;
-    final clamped = clampPipBoundsToViewport(nextBounds, viewport);
+    final clamped = clampPipBoundsToViewport(nextBounds, vp);
     miniWindows[idx] = miniWindows[idx].copyWith(bounds: clamped);
     if (!commit) return;
 
-    const double marginH = 12.0;
-    const double topSafe = 32.0;
-    const double bottomSafe = 16.0;
-    const double minX = marginH;
-    final double maxX = max(minX, viewport.width - clamped.width - marginH);
-    const double minY = topSafe;
+    const double minX = _kPipMarginH;
+    final double maxX = max(
+      minX,
+      vp.width - clamped.width - _kPipMarginH,
+    );
+    final double minY = min(_effectivePipTopSafe, max(8.0, vp.height * 0.2));
+    final double bottomSafe = min(
+      _effectivePipBottomSafe,
+      max(8.0, vp.height * 0.2),
+    );
     final double maxY = max(
       minY,
-      viewport.height - clamped.height - bottomSafe,
+      vp.height - clamped.height - bottomSafe,
     );
     final double spanX = max(1.0, maxX - minX);
     final double spanY = max(1.0, maxY - minY);
-    final double rx = ((clamped.left - minX) / spanX).clamp(0.0, 1.0);
-    final double ry = ((clamped.top - minY) / spanY).clamp(0.0, 1.0);
+    final double rx = _safeClamp((clamped.left - minX) / spanX, 0.0, 1.0);
+    final double ry = _safeClamp((clamped.top - minY) / spanY, 0.0, 1.0);
 
     inAppPipPosition.value = InAppPipPosition.rememberLast;
     inAppPipCustomXRatio.value = rx;
@@ -1590,22 +1733,23 @@ class MultitaskWindowManager extends GetxService {
     Size viewport, {
     bool commit = false,
   }) {
+    final vp = _sanitizeViewport(viewport);
     final idx = miniWindows.indexWhere((w) => w.id == id);
     if (idx == -1) return;
-    final clamped = clampPipBoundsToViewport(nextBounds, viewport);
+    final clamped = clampPipBoundsToViewport(nextBounds, vp);
     miniWindows[idx] = miniWindows[idx].copyWith(bounds: clamped);
     if (!commit) return;
 
     final baseW = max(
       1.0,
-      _pipBaseWidth(viewport, miniWindows[idx].aspectRatio),
+      _pipBaseWidth(vp, miniWindows[idx].aspectRatio),
     );
-    final nextScale = (clamped.width / baseW).clamp(0.55, 2.2);
+    final nextScale = _safeClamp(clamped.width / baseW, 0.55, 2.2);
     inAppPipScale.value = nextScale;
     try {
       GStorage.setting.put(SettingBoxKey.inAppPipScale, nextScale);
     } catch (_) {}
-    updateInAppPipDraggedBounds(id, clamped, viewport, commit: true);
+    updateInAppPipDraggedBounds(id, clamped, vp, commit: true);
   }
 
   double _resolveActivePlayerAspectRatio() {
@@ -1613,8 +1757,13 @@ class MultitaskWindowManager extends GetxService {
     final state = pl?.videoPlayerController?.state;
     final sw = state?.width ?? 0;
     final sh = state?.height ?? 0;
-    final w = sw > 0 ? sw : (pl?.width ?? 0);
-    final h = sh > 0 ? sh : (pl?.height ?? 0);
+    var w = sw > 0 ? sw : (pl?.width ?? 0);
+    var h = sh > 0 ? sh : (pl?.height ?? 0);
+    if ((pl?.videoRotation.value ?? 0) % 180 == 90) {
+      final tmp = w;
+      w = h;
+      h = tmp;
+    }
     if (w > 0 && h > 0) {
       return (w / h).clamp(0.45, 2.2);
     }
@@ -1717,10 +1866,12 @@ class MultitaskWindowManager extends GetxService {
     final vp = viewportSize ?? _lastViewportSize;
     final pipCount = miniWindows.where((w) => w.isVideoPip && !w.isMinimized).length;
     final baseBounds = inAppPipBoundsForViewport(vp, aspectRatio: resolvedAspect);
+    final stepX = baseBounds.left < vp.width * 0.5 ? 28.0 : -28.0;
+    final stepY = baseBounds.top < vp.height * 0.5 ? 28.0 : -28.0;
     final bounds = clampPipBoundsToViewport(
       pipCount == 0
           ? baseBounds
-          : baseBounds.translate(-pipCount * 28.0, -pipCount * 28.0),
+          : baseBounds.translate(pipCount * stepX, pipCount * stepY),
       vp,
     );
     final winId = 'pip_${entry.id}_${DateTime.now().microsecondsSinceEpoch}';
@@ -1860,16 +2011,20 @@ class MultitaskWindowManager extends GetxService {
     }
     final navigation = restoreParkedTask(task);
     if (isAdoptedVideo) {
-      // The navigation future completes when the destination pops, long after
-      // its player has taken ownership. Release only our handoff ref post-frame.
+      // Wait for destination video route to push and increment ref count before releasing handoff ref.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (detached != null) {
-          PlPlayerController.releaseFromMiniWindow();
+          final cur = PlPlayerController.instance;
+          if (identical(cur, detached) && !cur!.isWindowInstance) {
+            PlPlayerController.releaseFromMiniWindow();
+          }
         } else if (adoptedVideoTaskId.value == task.id &&
             !miniWindows.any((w) => w.task.id == task.id)) {
           releaseAdoptedVideoPlayer();
         }
-        _expandingAdoptedVideo = false;
+        Future<void>.delayed(const Duration(milliseconds: 120), () {
+          _expandingAdoptedVideo = false;
+        });
       });
     }
     await navigation;

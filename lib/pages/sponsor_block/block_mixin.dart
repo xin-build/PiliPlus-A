@@ -9,6 +9,8 @@ import 'package:PiliPlus/models/common/sponsor_block/segment_model.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:easy_debounce/easy_throttle.dart';
@@ -258,34 +260,39 @@ mixin BlockMixin on GetxController {
   }
 
   void _showVoteDialog(SegmentModel segment) {
-    showDialog(
+    showDesignDialog(
       context: Get.context!,
-      builder: (context) => SimpleDialog(
-        clipBehavior: .hardEdge,
+      builder: (context) => DesignAlertDialog(
+        titleIconRole: AppIconRole.tag,
+        title: const Text('片段操作'),
         contentPadding: const .symmetric(vertical: 10),
-        children: [
-          DialogOption(
-            child: const Text('赞成票', style: TextStyle(fontSize: 14)),
-            onPressed: () {
-              Get.back();
-              _doVote(segment.uuid, 1);
-            },
-          ),
-          DialogOption(
-            child: const Text('反对票', style: TextStyle(fontSize: 14)),
-            onPressed: () {
-              Get.back();
-              _doVote(segment.uuid, 0);
-            },
-          ),
-          DialogOption(
-            child: const Text('更改类别', style: TextStyle(fontSize: 14)),
-            onPressed: () {
-              Get.back();
-              _showCategoryDialog(segment);
-            },
-          ),
-        ],
+        content: Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .stretch,
+          children: [
+            DialogOption(
+              child: const Text('赞成票', style: TextStyle(fontSize: 14)),
+              onPressed: () {
+                Get.back();
+                _doVote(segment.uuid, 1);
+              },
+            ),
+            DialogOption(
+              child: const Text('反对票', style: TextStyle(fontSize: 14)),
+              onPressed: () {
+                Get.back();
+                _doVote(segment.uuid, 0);
+              },
+            ),
+            DialogOption(
+              child: const Text('更改类别', style: TextStyle(fontSize: 14)),
+              onPressed: () {
+                Get.back();
+                _showCategoryDialog(segment);
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -296,142 +303,156 @@ mixin BlockMixin on GetxController {
   ).then((i) => SmartDialog.showToast(i.isSuccess ? '投票成功' : '投票失败: $i'));
 
   void _showCategoryDialog(SegmentModel segment) {
-    showDialog(
+    showDesignDialog(
       context: Get.context!,
-      builder: (context) => SimpleDialog(
-        clipBehavior: .hardEdge,
+      builder: (context) => DesignAlertDialog(
+        titleIconRole: AppIconRole.tag,
+        title: const Text('选择片段类别'),
         contentPadding: const .symmetric(vertical: 10),
-        children: SegmentType.values
-            .map(
-              (item) => ListTile(
-                dense: true,
-                onTap: () {
-                  Get.back();
-                  SponsorBlock.voteOnSponsorTime(
-                    uuid: segment.uuid,
-                    category: item,
-                  ).then((i) {
-                    SmartDialog.showToast(
-                      '类别更改${i.isSuccess ? '成功' : '失败: $i'}',
-                    );
-                  });
-                },
-                title: Text.rich(
-                  TextSpan(
-                    children: [
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: Container(
-                          height: 10,
-                          width: 10,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: blockConfig._getColor(item),
-                          ),
-                        ),
-                        style: const TextStyle(fontSize: 14, height: 1),
-                      ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: .min,
+            children: SegmentType.values
+                .map(
+                  (item) => ListTile(
+                    dense: true,
+                    onTap: () {
+                      Get.back();
+                      SponsorBlock.voteOnSponsorTime(
+                        uuid: segment.uuid,
+                        category: item,
+                      ).then((i) {
+                        SmartDialog.showToast(
+                          '类别更改${i.isSuccess ? '成功' : '失败: $i'}',
+                        );
+                      });
+                    },
+                    title: Text.rich(
                       TextSpan(
-                        text: ' ${item.title}',
-                        style: const TextStyle(fontSize: 14, height: 1),
+                        children: [
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Container(
+                              height: 10,
+                              width: 10,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: blockConfig._getColor(item),
+                              ),
+                            ),
+                            style: const TextStyle(fontSize: 14, height: 1),
+                          ),
+                          TextSpan(
+                            text: ' ${item.title}',
+                            style: const TextStyle(fontSize: 14, height: 1),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-            )
-            .toList(),
+                )
+                .toList(),
+          ),
+        ),
       ),
     );
   }
 
   void showSBDetail() {
-    showDialog(
+    showDesignDialog(
       context: Get.context!,
-      builder: (context) => SimpleDialog(
-        clipBehavior: .hardEdge,
+      builder: (context) => DesignAlertDialog(
+        titleIconRole: AppIconRole.timer,
+        title: const Text('空降片段'),
         contentPadding: const .symmetric(vertical: 10),
-        children: _segmentList
-            .map(
-              (item) => ListTile(
-                onTap: () {
-                  Get.back();
-                  if (isBlock) {
-                    _showVoteDialog(item);
-                  }
-                },
-                dense: true,
-                title: Text.rich(
-                  TextSpan(
-                    children: [
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: Container(
-                          height: 10,
-                          width: 10,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: blockConfig._getColor(item.segmentType),
-                          ),
-                        ),
-                        style: const TextStyle(fontSize: 14, height: 1),
-                      ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: .min,
+            children: _segmentList
+                .map(
+                  (item) => ListTile(
+                    onTap: () {
+                      Get.back();
+                      if (isBlock) {
+                        _showVoteDialog(item);
+                      }
+                    },
+                    dense: true,
+                    title: Text.rich(
                       TextSpan(
-                        text: ' ${item.segmentType.title}',
-                        style: const TextStyle(fontSize: 14, height: 1),
+                        children: [
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Container(
+                              height: 10,
+                              width: 10,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: blockConfig._getColor(item.segmentType),
+                              ),
+                            ),
+                            style: const TextStyle(fontSize: 14, height: 1),
+                          ),
+                          TextSpan(
+                            text: ' ${item.segmentType.title}',
+                            style: const TextStyle(fontSize: 14, height: 1),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                contentPadding: const EdgeInsets.only(left: 16, right: 8),
-                subtitle: Text(
-                  '${DurationUtils.formatDuration(item.segment.$1 / 1000)} 至 ${DurationUtils.formatDuration(item.segment.$2 / 1000)}',
-                  style: const TextStyle(fontSize: 13),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      item.skipType.label,
+                    ),
+                    contentPadding: const EdgeInsets.only(left: 16, right: 8),
+                    subtitle: Text(
+                      '${DurationUtils.formatDuration(item.segment.$1 / 1000)} 至 ${DurationUtils.formatDuration(item.segment.$2 / 1000)}',
                       style: const TextStyle(fontSize: 13),
                     ),
-                    if (item.segment.$2 != 0)
-                      SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: IconButton(
-                          tooltip: item.skipType == SkipType.showOnly
-                              ? '跳至此片段'
-                              : '跳过此片段',
-                          onPressed: () {
-                            Get.back();
-                            onSkip(
-                              item,
-                              isSkip: item.skipType != SkipType.showOnly,
-                            );
-                          },
-                          style: IconButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          icon: Icon(
-                            item.skipType == SkipType.showOnly
-                                ? Icons.my_location
-                                : MdiIcons.debugStepOver,
-                            size: 18,
-                            color: ColorScheme.of(
-                              context,
-                            ).onSurface.withValues(alpha: 0.7),
-                          ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          item.skipType.label,
+                          style: const TextStyle(fontSize: 13),
                         ),
-                      )
-                    else
-                      const SizedBox(width: 10),
-                  ],
-                ),
-              ),
-            )
-            .toList(),
+                        if (item.segment.$2 != 0)
+                          SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: IconButton(
+                              tooltip: item.skipType == SkipType.showOnly
+                                  ? '跳至此片段'
+                                  : '跳过此片段',
+                              onPressed: () {
+                                Get.back();
+                                onSkip(
+                                  item,
+                                  isSkip: item.skipType != SkipType.showOnly,
+                                );
+                              },
+                              style: IconButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: DesignThemeIcon.adapt(
+                                Icon(
+                                  item.skipType == SkipType.showOnly
+                                      ? Icons.my_location
+                                      : MdiIcons.debugStepOver,
+                                  size: 18,
+                                  color: ColorScheme.of(
+                                    context,
+                                  ).onSurface.withValues(alpha: 0.7),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 10),
+                      ],
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
       ),
     );
   }

@@ -504,20 +504,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
 
       // Verify Slash command overlay appears immediately when typing `/`
-      await tester.enterText(find.byType(TextField).first, '/');
+      await tester.enterText(find.byType(TextField).last, '/');
       await tester.pump();
       expect(find.byType(ComposerAutocompleteOverlay), findsOneWidget);
       expect(find.text('/undo 撤回上一轮'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField).first, '/sch');
+      await tester.enterText(find.byType(TextField).last, '/sch');
       await tester.pump();
       expect(find.text('/schedule 查看或创建定时任务'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField).first, '/fil');
+      await tester.enterText(find.byType(TextField).last, '/fil');
       await tester.pump();
       expect(find.text('/files 打开文件管家与外部桥'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField).first, '/sub');
+      await tester.enterText(find.byType(TextField).last, '/sub');
       await tester.pump();
       expect(find.text('/subtitles 提取当前或指定视频字幕全文'), findsOneWidget);
 
@@ -536,7 +536,7 @@ void main() {
       await tester.pump();
 
       // Verify Mention autocomplete appears when typing `@`
-      await tester.enterText(find.byType(TextField).first, '@');
+      await tester.enterText(find.byType(TextField).last, '@');
       await tester.pump();
       expect(find.text('@当前视频'), findsOneWidget);
 

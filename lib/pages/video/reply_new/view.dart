@@ -23,6 +23,7 @@ import 'package:PiliPlus/pages/emote/controller.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/reply_search_item/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/latex_to_unicode.dart';
@@ -233,7 +234,7 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
 
     Widget item({
       required VoidCallback onTap,
-      required Icon icon,
+      required Widget icon,
       required String title,
     }) {
       return GestureDetector(
@@ -296,7 +297,7 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
                 );
               }
             },
-            icon: Icon(Icons.post_add, size: 28, color: color),
+            icon: DesignThemeIcon(role: AppIconRole.add, size: 28, color: color),
             title: '插入内容',
           ),
           if (heroTag != null) ...[
@@ -328,7 +329,11 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
                   debugPrint(e.toString());
                 }
               },
-              icon: Icon(Icons.my_location, size: 28, color: color),
+              icon: DesignThemeIcon(
+                role: AppIconRole.location,
+                size: 28,
+                color: color,
+              ),
               title: '视频进度',
             ),
             if (isRoot && widget.canUploadPic)
@@ -362,8 +367,8 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
                     debugPrint(e.toString());
                   }
                 },
-                icon: Icon(
-                  Icons.enhance_photo_translate_outlined,
+                icon: DesignThemeIcon(
+                  role: AppIconRole.camera,
                   size: 28,
                   color: color,
                 ),

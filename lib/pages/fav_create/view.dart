@@ -1,7 +1,7 @@
 import 'dart:io' show File;
 
-import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -188,34 +188,36 @@ class _CreateFavPageState extends State<CreateFavPage> {
 
   void _onEditCover(BuildContext context) {
     if (_cover?.isNotEmpty == true) {
-      showDialog(
+      showDesignDialog(
         context: context,
-        builder: (_) => SimpleDialog(
-          clipBehavior: Clip.hardEdge,
+        builder: (_) => DesignAlertDialog(
           contentPadding: const .symmetric(vertical: 12),
-          children: [
-            DialogOption(
-              onPressed: () {
-                Get.back();
-                _pickImg(context);
-              },
-              child: const Text(
-                '替换封面',
-                style: TextStyle(fontSize: 14),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                onTap: () {
+                  Get.back();
+                  _pickImg(context);
+                },
+                title: const Text(
+                  '替换封面',
+                  style: TextStyle(fontSize: 14),
+                ),
               ),
-            ),
-            DialogOption(
-              onPressed: () {
-                Get.back();
-                _cover = null;
-                (context as Element).markNeedsBuild();
-              },
-              child: const Text(
-                '移除封面',
-                style: TextStyle(fontSize: 14),
+              ListTile(
+                onTap: () {
+                  Get.back();
+                  _cover = null;
+                  (context as Element).markNeedsBuild();
+                },
+                title: const Text(
+                  '移除封面',
+                  style: TextStyle(fontSize: 14),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     } else {
@@ -381,13 +383,10 @@ class _CreateFavPageState extends State<CreateFavPage> {
                   '公开',
                   style: leadingStyle,
                 ),
-                trailing: Transform.scale(
-                  alignment: Alignment.centerRight,
-                  scale: 0.8,
-                  child: Switch(
-                    value: _isPublic,
-                    onChanged: (value) => onTap(),
-                  ),
+                trailing: DesignSwitch(
+                  compact: true,
+                  value: _isPublic,
+                  onChanged: (value) => onTap(),
                 ),
               );
             },

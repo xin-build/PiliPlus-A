@@ -6,10 +6,14 @@ const unitArr = ['B', 'K', 'M', 'G', 'T', 'P'];
 
 extension ImageExtension on num {
   int? cacheSize(BuildContext context) {
-    if (this == 0) {
+    if (!isFinite || this <= 0) {
       return null;
     }
-    return (this * MediaQuery.devicePixelRatioOf(context)).round();
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    if (!dpr.isFinite || dpr <= 0) {
+      return null;
+    }
+    return (this * dpr).round();
   }
 
   String get formatSize {

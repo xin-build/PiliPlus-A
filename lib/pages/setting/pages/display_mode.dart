@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/pages/setting/widgets/setting_ui_kit.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:collection/collection.dart';
@@ -30,7 +31,6 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
     init();
   }
 
-  // 获取所有的mode
   Future<void> fetchAll() async {
     preferred = await FlutterDisplayMode.preferred;
     active = await FlutterDisplayMode.active;
@@ -40,7 +40,6 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
     }
   }
 
-  // 初始化mode/手动设置
   Future<void> init() async {
     try {
       modes = await FlutterDisplayMode.supported;
@@ -64,44 +63,47 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
   Widget build(BuildContext context) {
     return SimpleScaffold(
       appBar: AppBar(title: const Text('屏幕帧率设置')),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding:
-                MediaQuery.viewPaddingOf(context).copyWith(top: 0, bottom: 0) +
-                const EdgeInsets.only(left: 25, top: 10, bottom: 5),
-            child: Text(
-              '没有生效？重启app试试',
-              style: TextStyle(color: Theme.of(context).colorScheme.outline),
+      body: RadioGroup(
+        onChanged: (newMode) {
+          FlutterDisplayMode.setPreferredMode(newMode!).whenComplete(
+            () => Timer(const Duration(milliseconds: 100), fetchAll),
+          );
+        },
+        groupValue: preferred,
+        child: SettingResponsiveBody(
+          children: [
+            const SettingBannerCard(
+              icon: Icons.display_settings_outlined,
+              title: '屏幕刷新率与显示模式',
+              subtitle: '选择设备支持的高刷新率以获得更跟手的滑动体验；若未生效，重启应用或检查系统省电策略。',
             ),
-          ),
-          Expanded(
-            child: RadioGroup(
-              onChanged: (newMode) {
-                FlutterDisplayMode.setPreferredMode(newMode!).whenComplete(
-                  () => Timer(const Duration(milliseconds: 100), fetchAll),
-                );
-              },
-              groupValue: preferred,
-              child: ListView.builder(
-                itemCount: modes.length,
-                padding: .only(
-                  bottom: MediaQuery.viewPaddingOf(context).bottom,
-                ),
-                itemBuilder: (context, index) {
-                  final DisplayMode mode = modes[index];
-                  return RadioListTile<DisplayMode>(
-                    value: mode,
-                    title: mode == DisplayMode.auto
-                        ? const Text('自动')
-                        : Text('$mode${mode == active ? '  [系统]' : ''}'),
-                  );
-                },
+            SettingSectionHeader(
+              title: '可用显示模式 (${modes.length})',
+              icon: Icons.tune_rounded,
+            ),
+            if (modes.isEmpty)
+              const SettingGroupCard(
+                children: [
+                  ListTile(
+                    leading: SettingIconBadge(icon: Icons.info_outline),
+                    title: Text('正在获取屏幕刷新率列表...'),
+                  ),
+                ],
+              )
+            else
+              SettingGroupCard(
+                children: [
+                  for (final mode in modes)
+                    RadioListTile<DisplayMode>(
+                      value: mode,
+                      title: mode == DisplayMode.auto
+                          ? const Text('自动跟随系统')
+                          : Text('$mode${mode == active ? '  [当前运行]' : ''}'),
+                    ),
+                ],
               ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

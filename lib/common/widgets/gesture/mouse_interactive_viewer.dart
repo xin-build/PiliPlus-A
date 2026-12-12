@@ -589,7 +589,7 @@ class _MouseInteractiveViewerState extends State<MouseInteractiveViewer>
     Offset global,
     bool flip,
   ) {
-    if (_transformer.value[0] == 1.0) return;
+    if (_transformer.value.getMaxScaleOnAxis() <= 1.0001) return;
     final Offset translation = flip
         ? event.scrollDelta.flip
         : event.scrollDelta;

@@ -1,5 +1,7 @@
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/http/member.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -19,14 +21,12 @@ Future<void> showMemberReportDialog(
   final Set<int> reason = {};
   int? reasonV2;
 
-  return showDialog(
+  return showDesignDialog(
     context: context,
     builder: (context) {
       final theme = Theme.of(context);
-      return AlertDialog(
-        clipBehavior: Clip.hardEdge,
+      return DesignAlertDialog(
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
-        titleTextStyle: theme.textTheme.bodyMedium,
         title: Row(
           crossAxisAlignment: .start,
           children: [
@@ -39,7 +39,7 @@ Future<void> showMemberReportDialog(
                     '举报: $name',
                     style: const TextStyle(fontSize: 18),
                   ),
-                  Text('uid: $mid'),
+                  Text('uid: $mid', style: theme.textTheme.bodyMedium),
                 ],
               ),
             ),
@@ -53,7 +53,7 @@ Future<void> showMemberReportDialog(
                       'https://account.bilibili.com/h5/account-h5/gr/report?navhide=1&targetmid=$mid&${ThemeUtils.themeUrl(theme.isDark)}',
                 },
               ),
-              icon: const Icon(MdiIcons.web),
+              icon: DesignThemeIcon.adapt(const Icon(MdiIcons.web)),
             ),
           ],
         ),
@@ -85,17 +85,19 @@ Future<void> showMemberReportDialog(
                       title: Row(
                         spacing: 8,
                         children: [
-                          checked
-                              ? Icon(
-                                  size: 22,
-                                  Icons.check_box,
-                                  color: theme.colorScheme.primary,
-                                )
-                              : Icon(
-                                  size: 22,
-                                  Icons.check_box_outline_blank,
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
+                          DesignThemeIcon(
+                            role: checked
+                                ? AppIconRole.checkboxChecked
+                                : AppIconRole.checkboxUnchecked,
+                            selected: checked,
+                            size: 22,
+                            icon: checked
+                                ? Icons.check_box
+                                : Icons.check_box_outline_blank,
+                            color: checked
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
                           Expanded(
                             child: Text(
                               _reason[index],
@@ -133,17 +135,17 @@ Future<void> showMemberReportDialog(
                         title: Row(
                           spacing: 8,
                           children: [
-                            checked
-                                ? Icon(
-                                    size: 22,
-                                    Icons.radio_button_checked,
-                                    color: theme.colorScheme.primary,
-                                  )
-                                : Icon(
-                                    size: 22,
-                                    Icons.radio_button_off,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
+                            DesignThemeIcon(
+                              role: checked ? AppIconRole.radioChecked : null,
+                              selected: checked,
+                              size: 22,
+                              icon: checked
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              color: checked
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.onSurfaceVariant,
+                            ),
                             Expanded(
                               child: Text(
                                 _reasonV2[index],

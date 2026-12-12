@@ -45,3 +45,20 @@
 5. **动态高级过滤 (`filterDynBlocked`, `filterDynReservation`)** — 来自 BiliRoamingX `P3.java`：在动态设置新增「屏蔽充电专属/无权查看动态」与「屏蔽直播预约/充电抽奖推广动态」，在 `DynamicsDataModel.fromJson` 洁净过滤，全被过滤时自动触发下一页加载。
 6. **直播间双击暂停/播放 (`liveDoubleTapPause`)** — 来自 BiliRoamingX `LiveRoomPatch`：在播放设置新增开关，开启后移动端/触屏在未锁定控件状态下双击直播画面可快捷暂停或恢复播放。
 7. **繁体字幕自动繁转简 (`autoConvertSubtitleT2S`)** — 来自 BiliRoamingX `SubtitlePatch` / `C0469t3`：当视频或港澳台番剧仅有 `zh-Hant`/`zh-TW`/`zh-HK` 等繁体中文字幕而无 `zh-CN`/`zh-Hans` 字幕时，自动注入虚拟「简中（繁转简）」字幕轨道并在加载/导出 VTT·SRT·JSON 时自动转换为简体中文。
+
+---
+
+## 3. 二次深度逆向补充对照（分享链路 / 直播间 / 大会员福利）
+
+进一步对照参考 APK (`com.bilibili.lib.sharewrapper`、`com.bilibili.app.comm.supermenu.share`、`kofua/S9.java`、`ec1/c.java`、`kofua/W.java`、`LiveRoomPatch` 及 `biliroaming_setting_*.xml`) 后，查重结果如下：
+
+| 特性项 | APK 对应实现 | PiliPlus-A 原状 | 处理策略 |
+| :--- | :--- | :--- | :--- |
+| 通用短链与分享卡片 | `/x/share/click` + `/x/share/finish` + `QQ/WeChat/QZone` | 原短链仅调用 Mall `/mall-c-search/short/link/get` 且非 UGC 不请求官方卡片；弹窗 `Navigator.pop()` 早于异步 `pmShare`/`onRepostDynamic` 导致私信好友失效 | **全面修复**（`ShareHttp`、`BiliShareSheet`、`ShareCardService`） |
+| 净化分享 (`purify_share`) | `kofua/S9.java` 剥离追踪参数并解析 `b23.tv`，仅保留业务参数与 `#reply` 锚点 | 原有分享直接输出带追踪参数链接 | **新增**（`SharePurifier`、`Pref.purifyShare`，设置页与分享面板均可切换） |
+| 网页卡片分享 (`mini_program`) | `kofua/S9.java:120` 将 `share_mode=7` 小程序转为 `share_mode=3` 网页卡片 | 仅固定传 `share_mode=7` | **新增**（`Pref.preferWebShareCard`） |
+| 大会员卡券与经验自动/一键领取 (`auto_receive_coupon`) | `kofua/W.java:154-261` `/x/vip/privilege/my` + `receive` + `experience/add` | 仅手动调用 `vipExpAdd`，未领每月卡券亦无每日分享完成上报 | **升级**（`UserHttp.claimVipBenefits` + `Pref.autoClaimVipBenefits` + `/x/share/finish`） |
+| 直播间防误触横滑 (`disable_slide_left`) | `LiveRoomPatch` 禁用侧滑抽屉防止与系统手势返回冲突 | `LiveRoom` 内聊天/SC `PageView` 始终允许横向滑动 | **新增**（`Pref.disableLiveRoomSwipe`） |
+| 发评自动勾选同步动态 (`disable_auto_select`) | `Q9.p1` | `ReplyPage` `_syncToDynamic` 默认已为 `false` | **已有，跳过** |
+| UID 复制去前缀 (`uid_copy_no_prefix`) | `CopyEnhance` | `UserInfoCard` 已直接复制纯数字 `card.mid` | **已有，跳过** |
+| 相关视频推荐过滤 (`video_detail_filter`) | `RecommendFilter` | `VideoHttp.relatedVideoList` 已联动 `RecommendFilter.applyFilterToRelatedVideos` | **已有，跳过** |

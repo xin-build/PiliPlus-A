@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/mall.dart';
@@ -5,6 +7,8 @@ import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/mall/mall_models.dart';
 import 'package:PiliPlus/pages/mall/widgets/mall_native_dialogs.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -39,32 +43,39 @@ class MallItemDetailPanel extends StatefulWidget {
     final size = MediaQuery.sizeOf(context);
     final isDesktop = size.width >= 900;
     if (isDesktop) {
-      return showDialog<void>(
+      return showDesignDialog<void>(
         context: context,
-        builder: (ctx) => Dialog(
-          clipBehavior: Clip.antiAlias,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 28),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960, maxHeight: 740),
-            child: MallItemDetailPanel(
-              previewItem: item,
-              onOpenShop: (sid, sname) {
-                Navigator.of(ctx).pop();
-                onOpenShop?.call(sid, sname);
-              },
-              onShare: onShare,
-              onCartChanged: onCartChanged,
-              onClosePane: () => Navigator.of(ctx).pop(),
+        builder: (ctx) {
+          final tokens = AppDesign.of(ctx);
+          return Dialog(
+            backgroundColor: tokens.isMaterial ? null : tokens.cardColor,
+            surfaceTintColor: Colors.transparent,
+            shape: tokens.cardShape(
+              radius: tokens.isMaterial ? 24.0 : tokens.cardRadius,
             ),
-          ),
-        ),
+            clipBehavior: Clip.antiAlias,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960, maxHeight: 740),
+              child: MallItemDetailPanel(
+                previewItem: item,
+                onOpenShop: (sid, sname) {
+                  Navigator.of(ctx).pop();
+                  onOpenShop?.call(sid, sname);
+                },
+                onShare: onShare,
+                onCartChanged: onCartChanged,
+                onClosePane: () => Navigator.of(ctx).pop(),
+              ),
+            ),
+          );
+        },
       );
     }
-    return showModalBottomSheet<void>(
+    return showDesignBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
       builder: (ctx) => FractionallySizedBox(
         heightFactor: 0.9,
         child: MallItemDetailPanel(
@@ -123,9 +134,18 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
     setState(() {
       _detailState = res;
       if (res case Success(:final response)) {
+        final firstAvailIdx = response.skus.indexWhere((s) => s.isAvailable);
+        final preferredSku = firstAvailIdx >= 0
+            ? response.skus[firstAvailIdx]
+            : response.skus.firstOrNull;
         for (int i = 0; i < response.specGroups.length; i++) {
-          if (response.specGroups[i].values.isNotEmpty) {
-            _selectedSpecs[i] = response.specGroups[i].values.first.name;
+          final groupVals = response.specGroups[i].values;
+          if (preferredSku != null &&
+              i < preferredSku.specValues.length &&
+              preferredSku.specValues[i].isNotEmpty) {
+            _selectedSpecs[i] = preferredSku.specValues[i];
+          } else if (groupVals.isNotEmpty) {
+            _selectedSpecs[i] = groupVals.first.name;
           }
         }
         _syncSelectedSku(response);
@@ -134,9 +154,14 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
   }
 
   void _syncSelectedSku(MallItemDetail detail) {
-    if (detail.skus.isEmpty) return;
+    if (detail.skus.isEmpty) {
+      _selectedSkuIdx = -1;
+      return;
+    }
     if (_selectedSpecs.isEmpty) {
-      _selectedSkuIdx = 0;
+      final firstAvail = detail.skus.indexWhere((s) => s.isAvailable);
+      _selectedSkuIdx = firstAvail >= 0 ? firstAvail : 0;
+      _clampQuantityToSku(_activeSku(detail));
       return;
     }
     final wanted = List.generate(
@@ -150,8 +175,22 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
       }
       return true;
     });
-    if (idx >= 0) _selectedSkuIdx = idx;
+    _selectedSkuIdx = idx;
     _clampQuantityToSku(_activeSku(detail));
+  }
+
+  bool _hasAvailableSkuForSpec(
+    MallItemDetail detail,
+    int groupIndex,
+    String valueName,
+  ) {
+    if (detail.skus.isEmpty) return true;
+    return detail.skus.any(
+      (s) =>
+          s.isAvailable &&
+          groupIndex < s.specValues.length &&
+          s.specValues[groupIndex] == valueName,
+    );
   }
 
   int _maxQuantityFor(MallSkuItem? sku) {
@@ -175,7 +214,10 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
 
   MallSkuItem? _activeSku(MallItemDetail? detail) {
     if (detail == null || detail.skus.isEmpty) return null;
-    return detail.skus[_selectedSkuIdx.clamp(0, detail.skus.length - 1)];
+    if (_selectedSkuIdx < 0 || _selectedSkuIdx >= detail.skus.length) {
+      return null;
+    }
+    return detail.skus[_selectedSkuIdx];
   }
 
   Future<void> _addToCart(MallItemDetail? detail) async {
@@ -184,6 +226,10 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
       return;
     }
     final sku = _activeSku(detail);
+    if (detail != null && detail.skus.isNotEmpty && sku == null) {
+      SmartDialog.showToast('当前规格组合暂无现货，请切换规格');
+      return;
+    }
     if (sku != null && !sku.isAvailable) {
       SmartDialog.showToast('当前所选规格已售罄或暂不可购');
       return;
@@ -211,8 +257,54 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
     }
   }
 
+  static List<({int id, String title})> _extractPreviewCoupons(
+    Map<String, dynamic> preview,
+    Map<String, dynamic> presale,
+  ) {
+    final out = <({int id, String title})>[];
+    final seenIds = <int>{};
+    void addCouponMap(dynamic raw) {
+      if (raw is! Map) return;
+      final id = MallGoodsItem.parseInt(
+        raw['couponId'] ?? raw['couponUserId'] ?? raw['id'],
+      );
+      if (id <= 0 || !seenIds.add(id)) return;
+      final name = (raw['couponName'] ?? raw['title'] ?? raw['name'] ?? '可用优惠券')
+          .toString()
+          .trim();
+      final discountCent = MallGoodsItem.parseInt(
+        raw['discountAmount'] ?? raw['discount'] ?? raw['couponMoney'],
+      );
+      final desc = discountCent > 0
+          ? '$name (减¥${(discountCent / 100.0).toStringAsFixed(2)})'
+          : name;
+      out.add((id: id, title: desc));
+    }
+
+    for (final listObj in [
+      presale['couponList'],
+      presale['couponVOList'],
+      presale['availableCoupons'],
+      preview['couponList'],
+      preview['couponVOList'],
+    ]) {
+      if (listObj is List) {
+        for (final e in listObj) {
+          addCouponMap(e);
+        }
+      }
+    }
+    addCouponMap(presale['couponInfo']);
+    addCouponMap(preview['couponInfo']);
+    return out;
+  }
+
   Future<void> _buyNow(MallItemDetail? detail) async {
     final sku = _activeSku(detail);
+    if (detail != null && detail.skus.isNotEmpty && sku == null) {
+      SmartDialog.showToast('当前规格组合暂无现货，请切换规格');
+      return;
+    }
     if (sku != null && !sku.isAvailable) {
       SmartDialog.showToast('当前所选规格已售罄，请切换其他规格');
       return;
@@ -251,9 +343,10 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
     if (previewRes case Success(:final response)) {
       previewData = response;
     } else if (previewRes case Error(:final errMsg)) {
-      final action = await showDialog<String>(
+      final action = await showDesignDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => DesignAlertDialog(
+          titleIconRole: AppIconRole.about,
           title: const Text('结算引导'),
           content: Text(
             '${errMsg ?? '当前商品需在官方确认页核对收货/定金协议'}\n\n可先加入购物车统一结算，或打开会员购内嵌页完成购买。',
@@ -330,227 +423,330 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
     }
 
     bool refreshingPreview = false;
+    bool submittingOrder = false;
+    int selectedCouponId = 0;
+    final remarkCtr = TextEditingController();
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) {
-          final priceUnit = sku?.priceYuan ?? widget.previewItem.priceYuan;
-          final payMoneyCent = presaleInfo['payMoney'];
-          final expressFeeCent = presaleInfo['expressFee'];
-          final subtotal = (payMoneyCent is num && payMoneyCent > 0)
-              ? (payMoneyCent / 100.0).toStringAsFixed(2)
-              : (priceUnit * _quantity).toStringAsFixed(2);
+    try {
+      await showDesignDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setD) {
+            final priceUnit = sku?.priceYuan ?? widget.previewItem.priceYuan;
+            final payMoneyCent = presaleInfo['payMoney'];
+            final expressFeeCent = presaleInfo['expressFee'];
+            final subtotal = (payMoneyCent is num && payMoneyCent > 0)
+                ? (payMoneyCent / 100.0).toStringAsFixed(2)
+                : (priceUnit * _quantity).toStringAsFixed(2);
+            final coupons = _extractPreviewCoupons(previewData, presaleInfo);
+            final buyerRequired =
+                presaleInfo['needBuyer'] == true ||
+                presaleInfo['buyerRequired'] == true;
 
-          Future<void> refreshPreviewForSelection() async {
-            setD(() => refreshingPreview = true);
-            final updated = await MallHttp.getOrderPreview(
-              itemsId: widget.previewItem.itemsId,
-              skuId: skuId,
-              count: _quantity,
-              shopId: shopId,
-              addressId: selectedAddr?.id ?? 0,
-              buyerId: selectedBuyer?.id ?? 0,
-              isPresale: isPresale,
-            );
-            if (!ctx.mounted) return;
-            setD(() {
-              refreshingPreview = false;
-              if (updated case Success(:final response)) {
-                previewData = response;
-                resolvedPresale =
-                    isPresale || previewData['_presaleMode'] == true;
-                presaleInfo = extractPresaleInfo(previewData);
-                orderCreateSeed = extractSeed(presaleInfo);
-              }
-            });
-          }
+            Future<void> refreshPreviewForSelection() async {
+              setD(() => refreshingPreview = true);
+              final updated = await MallHttp.getOrderPreview(
+                itemsId: widget.previewItem.itemsId,
+                skuId: skuId,
+                count: _quantity,
+                shopId: shopId,
+                addressId: selectedAddr?.id ?? 0,
+                buyerId: selectedBuyer?.id ?? 0,
+                couponId: selectedCouponId,
+                remark: remarkCtr.text,
+                isPresale: isPresale,
+              );
+              if (!ctx.mounted) return;
+              setD(() {
+                refreshingPreview = false;
+                if (updated case Success(:final response)) {
+                  previewData = response;
+                  resolvedPresale =
+                      isPresale || previewData['_presaleMode'] == true;
+                  presaleInfo = extractPresaleInfo(previewData);
+                  orderCreateSeed = extractSeed(presaleInfo);
+                }
+              });
+            }
 
-          return AlertDialog(
-            title: Text(resolvedPresale ? '确认应用内预售定金下单' : '确认应用内下单'),
-            content: SizedBox(
-              width: 460,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    detail?.name ?? widget.previewItem.name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+            return DesignAlertDialog(
+              titleIconRole: AppIconRole.cart,
+              title: Text(resolvedPresale ? '确认应用内预售定金下单' : '确认应用内下单'),
+              content: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.min(
+                    460.0,
+                    MediaQuery.sizeOf(ctx).width - 48,
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '规格: ${sku?.specLabel ?? '默认'}  ·  数量: $_quantity',
-                    style: Theme.of(ctx).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '预计应付: ¥$subtotal',
-                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                          color: const Color(0xFFFF6699),
-                          fontWeight: FontWeight.w800,
+                        detail?.name ?? widget.previewItem.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '规格: ${sku?.specLabel ?? '默认'}  ·  数量: $_quantity',
+                        style: Theme.of(ctx).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '预计应付: ¥$subtotal',
+                            style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                              color: const Color(0xFFFF6699),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (expressFeeCent is num && expressFeeCent > 0)
+                            Text(
+                              '(含运费 ¥${(expressFeeCent / 100.0).toStringAsFixed(2)})',
+                              style: Theme.of(ctx).textTheme.labelSmall,
+                            ),
+                          if (refreshingPreview)
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                        ],
+                      ),
+                      const Divider(height: 18),
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const DesignThemeIcon(
+                          role: AppIconRole.location,
+                          size: 20,
+                        ),
+                        title: Text(
+                          selectedAddr != null
+                              ? '${selectedAddr!.name} ${selectedAddr!.phone}'
+                              : '请先添加/选择收货地址 *',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          selectedAddr?.fullAddress ?? '尚未配置默认地址，可立即点此原生新增',
+                        ),
+                        trailing: const Text('切换 ›'),
+                        onTap: submittingOrder
+                            ? null
+                            : () async {
+                                final picked = await showMallAddressManagerDialog(
+                                  ctx,
+                                  selectMode: true,
+                                );
+                                if (picked != null && ctx.mounted) {
+                                  setD(() => selectedAddr = picked);
+                                  await refreshPreviewForSelection();
+                                }
+                              },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: DesignThemeIcon.adapt(
+                          const Icon(Icons.badge_outlined, size: 20),
+                        ),
+                        title: Text(
+                          selectedBuyer != null
+                              ? '购买人: ${selectedBuyer!.name}'
+                              : (buyerRequired
+                                    ? '请选择实名购买人（必填 *）'
+                                    : '实名购买人（可选/预售按需选择）'),
+                        ),
+                        subtitle: selectedBuyer != null
+                            ? Text(selectedBuyer!.idCard)
+                            : null,
+                        trailing: const Text('选择 ›'),
+                        onTap: submittingOrder
+                            ? null
+                            : () async {
+                                final picked = await showMallBuyerManagerDialog(
+                                  ctx,
+                                  selectMode: true,
+                                );
+                                if (picked != null && ctx.mounted) {
+                                  setD(() => selectedBuyer = picked);
+                                  await refreshPreviewForSelection();
+                                }
+                              },
+                      ),
+                      if (coupons.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<int>(
+                          initialValue: coupons.any((c) => c.id == selectedCouponId)
+                              ? selectedCouponId
+                              : 0,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: '优惠券抵扣',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem(value: 0, child: Text('不使用优惠券')),
+                            for (final c in coupons)
+                              DropdownMenuItem(value: c.id, child: Text(c.title)),
+                          ],
+                          onChanged: submittingOrder
+                              ? null
+                              : (v) async {
+                                  setD(() => selectedCouponId = v ?? 0);
+                                  await refreshPreviewForSelection();
+                                },
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: remarkCtr,
+                        enabled: !submittingOrder,
+                        maxLength: 100,
+                        decoration: const InputDecoration(
+                          labelText: '订单留言（选填）',
+                          hintText: '如有特殊配送需求可填于此',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                          counterText: '',
                         ),
                       ),
-                      if (expressFeeCent is num && expressFeeCent > 0) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          '(含运费 ¥${(expressFeeCent / 100.0).toStringAsFixed(2)})',
-                          style: Theme.of(ctx).textTheme.labelSmall,
-                        ),
-                      ],
-                      if (refreshingPreview) ...[
-                        const SizedBox(width: 8),
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      ],
                     ],
                   ),
-                  const Divider(height: 18),
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.location_on_outlined, size: 20),
-                    title: Text(
-                      selectedAddr != null
-                          ? '${selectedAddr!.name} ${selectedAddr!.phone}'
-                          : '点击添加/选择收货地址',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      selectedAddr?.fullAddress ?? '尚未配置默认地址，可立即点此原生新增',
-                    ),
-                    trailing: const Text('切换 ›'),
-                    onTap: () async {
-                      final picked = await showMallAddressManagerDialog(
-                        ctx,
-                        selectMode: true,
-                      );
-                      if (picked != null && ctx.mounted) {
-                        setD(() => selectedAddr = picked);
-                        await refreshPreviewForSelection();
-                      }
-                    },
-                  ),
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.badge_outlined, size: 20),
-                    title: Text(
-                      selectedBuyer != null
-                          ? '购买人: ${selectedBuyer!.name}'
-                          : '实名购买人（可选/预售按需选择）',
-                    ),
-                    subtitle: selectedBuyer != null
-                        ? Text(selectedBuyer!.idCard)
-                        : null,
-                    trailing: const Text('选择 ›'),
-                    onTap: () async {
-                      final picked = await showMallBuyerManagerDialog(
-                        ctx,
-                        selectMode: true,
-                      );
-                      if (picked != null && ctx.mounted) {
-                        setD(() => selectedBuyer = picked);
-                        await refreshPreviewForSelection();
-                      }
-                    },
-                  ),
-                ],
+                ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('取消'),
-              ),
-              OutlinedButton(
-                onPressed: () {
-                  Navigator.of(ctx).pop();
-                  Get.toNamed(
-                    '/webview',
-                    parameters: {
-                      'url': widget.previewItem.effectiveUrl,
-                      'uaType': 'biliApp',
-                    },
-                  );
-                },
-                child: const Text('H5 商品页'),
-              ),
-              FilledButton(
-                onPressed: refreshingPreview
-                    ? null
-                    : () async {
-                        Navigator.of(ctx).pop();
-                        final vtoken =
-                            orderCreateSeed['vtoken'] ??
-                            presaleInfo['vtoken'] ??
-                            previewData['vtoken'];
-                        final payload = <String, dynamic>{
-                          ...orderCreateSeed,
-                          'from': 'detail',
-                          'source': 'detail',
-                          'msource': 'mall',
-                          'sourceType': orderCreateSeed['sourceType'] ?? 1,
-                          'shopId': shopId,
-                          if (vtoken != null && vtoken.toString().isNotEmpty)
-                            'vtoken': vtoken,
-                          if (selectedAddr != null && selectedAddr!.id > 0) ...{
-                            'addressId': selectedAddr!.id,
-                            'distId': selectedAddr!.id,
-                          },
-                          if (selectedBuyer != null && selectedBuyer!.id > 0)
-                            'buyerId': selectedBuyer!.id,
-                          if (payMoneyCent != null) 'payMoney': payMoneyCent,
-                          'items': orderCreateSeed['items'] ??
-                              [
-                                {
-                                  'itemsId': widget.previewItem.itemsId,
-                                  'skuId': skuId,
-                                  'skuNum': _quantity,
-                                  'itemNum': _quantity,
-                                  'shopId': shopId,
-                                },
-                              ],
-                        };
-                        final orderRes = await MallHttp.createOrder(
-                          payload: payload,
-                          isPresale: resolvedPresale,
-                        );
-                        if (orderRes case Success(:final response)) {
-                          if (response.orderId > 0) {
-                            await MallHttp.pollOrderResult(response.orderId);
-                          }
-                          SmartDialog.showToast(
-                            response.orderId > 0
-                                ? '订单已创建 (#${response.orderId})，正在前往收银台'
-                                : '正在打开收银台完成支付',
-                          );
-                          widget.onCartChanged?.call();
+              actions: [
+                TextButton(
+                  onPressed: submittingOrder ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('取消'),
+                ),
+                OutlinedButton(
+                  onPressed: submittingOrder
+                      ? null
+                      : () {
+                          Navigator.of(ctx).pop();
                           Get.toNamed(
                             '/webview',
                             parameters: {
-                              'url': response.payUrl.isNotEmpty
-                                  ? response.payUrl
-                                  : widget.previewItem.effectiveUrl,
+                              'url': widget.previewItem.effectiveUrl,
                               'uaType': 'biliApp',
                             },
                           );
-                        } else if (orderRes case Error(:final errMsg)) {
-                          SmartDialog.showToast(errMsg ?? '提交订单失败，请检查地址与库存');
-                        }
-                      },
-                child: Text(resolvedPresale ? '提交定金订单' : '提交订单并支付'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+                        },
+                  child: const Text('H5 商品页'),
+                ),
+                FilledButton(
+                  onPressed: (refreshingPreview || submittingOrder)
+                      ? null
+                      : () async {
+                          if (selectedAddr == null || selectedAddr!.id <= 0) {
+                            SmartDialog.showToast('请先添加或选择收货地址');
+                            return;
+                          }
+                          if (buyerRequired &&
+                              (selectedBuyer == null || selectedBuyer!.id <= 0)) {
+                            SmartDialog.showToast('该商品需实名购买人信息，请先选择或添加');
+                            return;
+                          }
+                          setD(() => submittingOrder = true);
+                          final vtoken =
+                              orderCreateSeed['vtoken'] ??
+                              presaleInfo['vtoken'] ??
+                              previewData['vtoken'];
+                          final trimmedRemark = remarkCtr.text.trim();
+                          final payload = <String, dynamic>{
+                            ...orderCreateSeed,
+                            'from': 'detail',
+                            'source': 'detail',
+                            'msource': 'mall',
+                            'sourceType': orderCreateSeed['sourceType'] ?? 1,
+                            'shopId': shopId,
+                            if (vtoken != null && vtoken.toString().isNotEmpty)
+                              'vtoken': vtoken,
+                            'addressId': selectedAddr!.id,
+                            'distId': selectedAddr!.id,
+                            if (selectedBuyer != null && selectedBuyer!.id > 0)
+                              'buyerId': selectedBuyer!.id,
+                            if (selectedCouponId > 0) ...{
+                              'couponId': selectedCouponId,
+                              'couponUserId': selectedCouponId,
+                            },
+                            if (trimmedRemark.isNotEmpty) ...{
+                              'remark': trimmedRemark,
+                              'userRemark': trimmedRemark,
+                            },
+                            if (payMoneyCent != null) 'payMoney': payMoneyCent,
+                            'items': orderCreateSeed['items'] ??
+                                [
+                                  {
+                                    'itemsId': widget.previewItem.itemsId,
+                                    'skuId': skuId,
+                                    'skuNum': _quantity,
+                                    'itemNum': _quantity,
+                                    'shopId': shopId,
+                                  },
+                                ],
+                          };
+                          final orderRes = await MallHttp.createOrder(
+                            payload: payload,
+                            isPresale: resolvedPresale,
+                          );
+                          if (orderRes case Success(:final response)) {
+                            if (response.orderId > 0) {
+                              await MallHttp.pollOrderResultUntilReady(
+                                response.orderId,
+                              );
+                            }
+                            if (ctx.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                            SmartDialog.showToast(
+                              response.orderId > 0
+                                  ? '订单已创建 (#${response.orderId})，正在前往收银台'
+                                  : '正在打开收银台完成支付',
+                            );
+                            widget.onCartChanged?.call();
+                            await Get.toNamed(
+                              '/webview',
+                              parameters: {
+                                'url': response.payUrl.isNotEmpty
+                                    ? response.payUrl
+                                    : widget.previewItem.effectiveUrl,
+                                'uaType': 'biliApp',
+                              },
+                            );
+                            widget.onCartChanged?.call();
+                          } else if (orderRes case Error(:final errMsg)) {
+                            if (ctx.mounted) {
+                              setD(() => submittingOrder = false);
+                            }
+                            SmartDialog.showToast(errMsg ?? '提交订单失败，请检查地址与库存');
+                          }
+                        },
+                  child: submittingOrder
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(resolvedPresale ? '提交定金订单' : '提交订单并支付'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      remarkCtr.dispose();
+    }
   }
 
   Future<void> _downloadAttachment(MallFileAttachment att) async {
@@ -606,7 +802,7 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
             IconButton(
               tooltip: '分享（含 QQ/微信卡片）',
               onPressed: () => widget.onShare!(widget.previewItem),
-              icon: const Icon(Icons.share_outlined, size: 20),
+              icon: const DesignThemeIcon(role: AppIconRole.share, size: 20),
             ),
           IconButton(
             tooltip: '在网页查看原商品',
@@ -614,13 +810,15 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
               '/webview',
               parameters: {'url': widget.previewItem.effectiveUrl},
             ),
-            icon: const Icon(Icons.open_in_browser_outlined, size: 20),
+            icon: DesignThemeIcon.adapt(
+              const Icon(Icons.open_in_browser_outlined, size: 20),
+            ),
           ),
           if (widget.onClosePane != null)
             IconButton(
               tooltip: '关闭详情',
               onPressed: widget.onClosePane,
-              icon: const Icon(Icons.close_rounded),
+              icon: const DesignThemeIcon(role: AppIconRole.close),
             ),
         ],
       ),
@@ -643,10 +841,12 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                         )
                       : ColoredBox(
                           color: cs.surfaceContainerHighest,
-                          child: Icon(
-                            Icons.shopping_bag_outlined,
-                            size: 56,
-                            color: cs.outline,
+                          child: DesignThemeIcon.adapt(
+                            Icon(
+                              Icons.shopping_bag_outlined,
+                              size: 56,
+                              color: cs.outline,
+                            ),
                           ),
                         ),
                 ),
@@ -747,7 +947,13 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    Icon(Icons.local_shipping_outlined, size: 15, color: cs.primary),
+                    DesignThemeIcon.adapt(
+                      Icon(
+                        Icons.local_shipping_outlined,
+                        size: 15,
+                        color: cs.primary,
+                      ),
+                    ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -773,7 +979,13 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.storefront_rounded, size: 16, color: cs.primary),
+                        DesignThemeIcon.adapt(
+                          Icon(
+                            Icons.storefront_rounded,
+                            size: 16,
+                            color: cs.primary,
+                          ),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -825,19 +1037,36 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                     runSpacing: 8,
                     children: detail.specGroups[gi].values.map((val) {
                       final selected = _selectedSpecs[gi] == val.name;
-                      return ChoiceChip(
-                        label: Text(val.name),
+                      final hasAvail = _hasAvailableSkuForSpec(
+                        detail,
+                        gi,
+                        val.name,
+                      );
+                      return DesignChoiceChip(
+                        label: Text(hasAvail ? val.name : '${val.name}(无货)'),
                         selected: selected,
-                        onSelected: (_) {
-                          setState(() {
-                            _selectedSpecs[gi] = val.name;
-                            _syncSelectedSku(detail);
-                            _imgIndex = 0;
-                          });
-                        },
+                        onSelected: hasAvail || selected
+                            ? (_) {
+                                setState(() {
+                                  _selectedSpecs[gi] = val.name;
+                                  _syncSelectedSku(detail);
+                                  _imgIndex = 0;
+                                });
+                              }
+                            : null,
                       );
                     }).toList(),
                   ),
+                  if (detail.skus.isNotEmpty && sku == null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '当前规格组合暂无库存，请调整其他选项',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.error,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 12),
                 ],
               ] else if (detail != null && detail.skus.isNotEmpty) ...[
@@ -853,18 +1082,20 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                   runSpacing: 8,
                   children: List.generate(detail.skus.length, (i) {
                     final s = detail.skus[i];
-                    return ChoiceChip(
+                    return DesignChoiceChip(
                       label: Text(
                         s.isAvailable
                             ? '${s.specLabel} · ¥${s.priceDesc}'
                             : '${s.specLabel} (售罄)',
                       ),
                       selected: i == _selectedSkuIdx,
-                      onSelected: (_) => setState(() {
-                        _selectedSkuIdx = i;
-                        _imgIndex = 0;
-                        _clampQuantityToSku(s);
-                      }),
+                      onSelected: s.isAvailable
+                          ? (_) => setState(() {
+                              _selectedSkuIdx = i;
+                              _imgIndex = 0;
+                              _clampQuantityToSku(s);
+                            })
+                          : null,
                     );
                   }),
                 ),
@@ -885,7 +1116,7 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                     onPressed: _quantity > 1
                         ? () => setState(() => _quantity--)
                         : null,
-                    icon: const Icon(Icons.remove),
+                    icon: const DesignThemeIcon(role: AppIconRole.minus),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -902,7 +1133,7 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                     onPressed: _quantity < _maxQuantityFor(sku)
                         ? () => setState(() => _quantity++)
                         : null,
-                    icon: const Icon(Icons.add),
+                    icon: const DesignThemeIcon(role: AppIconRole.add),
                   ),
                 ],
               ),
@@ -910,7 +1141,13 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                 const Divider(height: 22),
                 Row(
                   children: [
-                    Icon(Icons.folder_zip_outlined, size: 18, color: cs.primary),
+                    DesignThemeIcon.adapt(
+                      Icon(
+                        Icons.folder_zip_outlined,
+                        size: 18,
+                        color: cs.primary,
+                      ),
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       '小店/商品提供附件 (${detail.attachments.length})',
@@ -922,26 +1159,34 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                 ),
                 const SizedBox(height: 8),
                 ...detail.attachments.map(
-                  (att) => Card.outlined(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.attach_file_rounded),
-                      title: Text(att.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                        '${att.sourceLabel}${att.sizeDesc.isNotEmpty ? ' · ${att.sizeDesc}' : ''}',
+                  (att) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: DesignSurfaceCard(
+                      padding: EdgeInsets.zero,
+                      child: ListTile(
+                        dense: true,
+                        leading: DesignThemeIcon.adapt(
+                          const Icon(Icons.attach_file_rounded),
+                        ),
+                        title: Text(att.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(
+                          '${att.sourceLabel}${att.sizeDesc.isNotEmpty ? ' · ${att.sizeDesc}' : ''}',
+                        ),
+                        trailing: _downloadingUrl == att.url
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : FilledButton.tonalIcon(
+                                onPressed: () => _downloadAttachment(att),
+                                icon: const DesignThemeIcon(
+                                  role: AppIconRole.download,
+                                  size: 16,
+                                ),
+                                label: const Text('下载'),
+                              ),
                       ),
-                      trailing: _downloadingUrl == att.url
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : FilledButton.tonalIcon(
-                              onPressed: () => _downloadAttachment(att),
-                              icon: const Icon(Icons.download_rounded, size: 16),
-                              label: const Text('下载'),
-                            ),
                     ),
                   ),
                 ),
@@ -973,56 +1218,134 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                         ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                decoration: BoxDecoration(
-                  color: cs.surface,
-                  border: Border(top: BorderSide(color: cs.outlineVariant)),
-                ),
-                child: Row(
-                  children: [
-                    TextButton.icon(
-                      onPressed: () {
-                        Utils.copyText(widget.previewItem.effectiveUrl);
-                      },
-                      icon: const Icon(Icons.link_rounded, size: 18),
-                      label: const Text('复制链接'),
-                    ),
-                    const Spacer(),
-                    OutlinedButton.icon(
-                      onPressed:
-                          _submittingCart || (sku != null && !sku.isAvailable)
-                          ? null
-                          : () => _addToCart(detail),
-                      icon: _submittingCart
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.add_shopping_cart_rounded, size: 18),
-                      label: Text(
-                        sku != null && !sku.isAvailable ? '已售罄' : '加入购物车',
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    FilledButton.icon(
-                      onPressed:
-                          _submittingBuy || (sku != null && !sku.isAvailable)
-                          ? null
-                          : () => _buyNow(detail),
-                      icon: _submittingBuy
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.shopping_bag_rounded, size: 18),
-                      label: Text(
-                        sku != null && !sku.isAvailable ? '已售罄' : '立即购买',
-                      ),
-                    ),
-                  ],
+              SafeArea(
+                top: false,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  decoration: BoxDecoration(
+                    color: cs.surface,
+                    border: Border(top: BorderSide(color: cs.outlineVariant)),
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isCompact = constraints.maxWidth < 400;
+                      final unavailable =
+                          (detail != null &&
+                              detail.skus.isNotEmpty &&
+                              sku == null) ||
+                          (sku != null && !sku.isAvailable);
+                      final cartBtn = OutlinedButton.icon(
+                        onPressed:
+                            _submittingCart || unavailable
+                            ? null
+                            : () => _addToCart(detail),
+                        style: isCompact
+                            ? OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                              )
+                            : null,
+                        icon: _submittingCart
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : DesignThemeIcon.adapt(
+                                const Icon(
+                                  Icons.add_shopping_cart_rounded,
+                                  size: 18,
+                                ),
+                              ),
+                        label: Flexible(
+                          child: Text(
+                            unavailable
+                                ? (sku == null ? '暂缺' : '已售罄')
+                                : '加入购物车',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      );
+                      final buyBtn = FilledButton.icon(
+                        onPressed:
+                            _submittingBuy || unavailable
+                            ? null
+                            : () => _buyNow(detail),
+                        style: isCompact
+                            ? FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                              )
+                            : null,
+                        icon: _submittingBuy
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : DesignThemeIcon.adapt(
+                                const Icon(
+                                  Icons.shopping_bag_rounded,
+                                  size: 18,
+                                ),
+                              ),
+                        label: Flexible(
+                          child: Text(
+                            unavailable
+                                ? (sku == null ? '暂缺' : '已售罄')
+                                : '立即购买',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      );
+                      if (isCompact) {
+                        return Row(
+                          children: [
+                            IconButton(
+                              tooltip: '复制链接',
+                              onPressed: () {
+                                Utils.copyText(widget.previewItem.effectiveUrl);
+                              },
+                              icon: const DesignThemeIcon(
+                                role: AppIconRole.link,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(child: cartBtn),
+                            const SizedBox(width: 8),
+                            Expanded(child: buyBtn),
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          TextButton.icon(
+                            onPressed: () {
+                              Utils.copyText(widget.previewItem.effectiveUrl);
+                            },
+                            icon: const DesignThemeIcon(
+                              role: AppIconRole.link,
+                              size: 18,
+                            ),
+                            label: const Text('复制链接'),
+                          ),
+                          const Spacer(),
+                          cartBtn,
+                          const SizedBox(width: 10),
+                          buyBtn,
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
             ],

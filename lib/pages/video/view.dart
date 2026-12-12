@@ -17,6 +17,7 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
 import 'package:PiliPlus/common/widgets/simple_app_bar.dart';
 import 'package:PiliPlus/common/widgets/sliver/video_header.dart';
 import 'package:PiliPlus/common/widgets/svg/play_icon.dart';
+import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/models/common/episode_panel_type.dart';
 import 'package:PiliPlus/models/common/pgc_episode_type.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/result.dart';
@@ -60,17 +61,21 @@ import 'package:PiliPlus/services/shutdown_timer_service.dart'
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/max_screen_size.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, clampDouble;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -369,8 +374,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   @override
   void dispose() {
-    plPlayerController
-      ?..removeStatusLister(playerListener)
+    final activePl = plPlayerController ?? videoDetailController.plPlayerController;
+    activePl
+      ..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);
 
     Get.delete<HorizontalMemberPageController>(
@@ -690,7 +696,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       spacing: 2,
       mainAxisSize: .min,
       children: [
-        Icon(icon, color: colorScheme.primary),
+        DesignThemeIcon.adapt(Icon(icon, color: colorScheme.primary)),
         Text(
           '$playStat播放',
           style: TextStyle(color: colorScheme.primary),
@@ -717,10 +723,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                       height: 34,
                       child: IconButton(
                         tooltip: '返回',
-                        icon: Icon(
-                          FontAwesomeIcons.arrowLeft,
-                          size: 15,
-                          color: colorScheme.onSurface,
+                        icon: DesignThemeIcon.adapt(
+                          Icon(
+                            FontAwesomeIcons.arrowLeft,
+                            size: 15,
+                            color: colorScheme.onSurface,
+                          ),
                         ),
                         onPressed: Get.back,
                       ),
@@ -730,10 +738,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                       height: 34,
                       child: IconButton(
                         tooltip: '返回主页',
-                        icon: Icon(
-                          FontAwesomeIcons.house,
-                          size: 15,
-                          color: colorScheme.onSurface,
+                        icon: DesignThemeIcon.adapt(
+                          Icon(
+                            FontAwesomeIcons.house,
+                            size: 15,
+                            color: colorScheme.onSurface,
+                          ),
                         ),
                         onPressed:
                             videoDetailController.plPlayerController.onCloseAll,
@@ -759,10 +769,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                               (videoDetailController.headerCtrKey.currentState
                                       as HeaderControlState?)
                                   ?.showSettingSheet(),
-                          icon: Icon(
-                            Icons.more_vert_outlined,
-                            size: 19,
-                            color: colorScheme.onSurface,
+                          icon: DesignThemeIcon.adapt(
+                            Icon(
+                              Icons.more_vert_outlined,
+                              size: 19,
+                              color: colorScheme.onSurface,
+                            ),
                           ),
                         ),
                       ),
@@ -962,10 +974,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final videoHeight = isFullScreen
         ? maxHeight - (isWindowMode && !isPortrait ? 0 : padding.top)
         : height;
-    if (height > maxHeight) {
+    if (height + padding.top >= maxHeight) {
       return childSplit(Style.aspectRatio16x9);
     }
-    final introHeight = maxHeight - height - padding.top;
+    final introHeight = max(0.0, maxHeight - height - padding.top);
     final showIntro =
         videoDetailController.isUgc && videoDetailController.showRelatedVideo;
     return Row(
@@ -1215,7 +1227,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           ),
           Positioned(
             right: 12,
-            top: height - 70,
+            top: max(8.0, height - 70),
             child: const PlayIcon(),
           ),
         ],
@@ -1224,13 +1236,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     return const SizedBox.shrink();
   });
 
-  Widget _moreBtn(Color color, {List<Shadow>? shadows}) => PopupMenuButton(
-    icon: Icon(
-      size: 22,
-      Icons.more_vert,
-      color: color,
-      shadows: shadows,
-    ),
+  Widget _moreBtn(Color color, {List<Shadow>? shadows}) =>
+      DesignPopupMenuButton(
+        icon: Icon(
+          size: 22,
+          Icons.more_vert,
+          color: color,
+          shadows: shadows,
+        ),
     itemBuilder: (BuildContext context) => <PopupMenuEntry>[
       PopupMenuItem(
         onTap: introController.viewLater,
@@ -1252,6 +1265,26 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               ImageUtils.downloadImg([videoDetailController.cover.value]),
           child: const Text('保存封面'),
         ),
+      if (videoDetailController.bvid.isNotEmpty) ...[
+        PopupMenuItem(
+          onTap: () => Utils.copyText(videoDetailController.bvid),
+          child: const Text('复制 BV 号'),
+        ),
+        PopupMenuItem(
+          onTap: () => Utils.copyText(
+            '${HttpString.baseUrl}/video/${videoDetailController.bvid}',
+          ),
+          child: const Text('复制视频链接'),
+        ),
+      ],
+      PopupMenuItem(
+        onTap: () => MultitaskWindowManager.to.popCurrentPageToMiniWindow(
+          title: videoDetailController.args['title']?.toString() ?? '视频播放',
+          icon: Icons.smart_display_rounded,
+          viewportSize: MediaQuery.sizeOf(this.context),
+        ),
+        child: const Text('应用内小窗播放'),
+      ),
       if (!videoDetailController.isFileSource && videoDetailController.isUgc) ...[
         PopupMenuItem(
           onTap: videoDetailController.toAudioPage,
@@ -1411,6 +1444,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       videoDetailController.tabCtr = TabController(
         vsync: videoDetailController,
         length: tabs.length,
+        animationDuration: AppMotion.tabDuration,
         initialIndex: tabs.isEmpty
             ? 0
             : videoDetailController.tabCtr.index.clamp(0, tabs.length - 1),
@@ -1419,17 +1453,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     Widget tabBar() {
       final flag = !needIndicator || tabs.length == 1;
-      return TabBar(
-        padding: .zero,
-        dividerHeight: 0,
-        labelPadding: .zero,
-        dividerColor: Colors.transparent,
+      return DesignTabBar(
         controller: videoDetailController.tabCtr,
-        indicator: flag ? const BoxDecoration() : null,
-        labelColor: flag ? colorScheme.onSurface : null,
-        labelStyle:
-            TabBarTheme.of(context).labelStyle?.copyWith(fontSize: 13) ??
-            const TextStyle(fontSize: 13),
+        isScrollable: false,
+        showIndicator: !flag,
+        padding: .zero,
+        labelPadding: .zero,
         onTap: (value) {
           void animToTop() {
             if (onTap != null) {
@@ -1460,13 +1489,19 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                 child: Text(
                   '评论${count == -1 ? '' : ' ${NumUtils.numFormat(count)}'}',
                   softWrap: false,
-                  overflow: .visible,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               );
             });
           } else {
             return Tab(
-              child: Text(text, softWrap: false, overflow: .visible),
+              child: Text(
+                text,
+                softWrap: false,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             );
           }
         }).toList(),
@@ -1530,14 +1565,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                         );
                       }
                     },
-                    icon: Icon(
-                      size: 22,
-                      enableShowDanmaku
-                          ? CustomIcons.dm_on
-                          : CustomIcons.dm_off,
-                      color: enableShowDanmaku
-                          ? colorScheme.secondary
-                          : colorScheme.outline,
+                    icon: DesignThemeIcon.adapt(
+                      Icon(
+                        size: 22,
+                        enableShowDanmaku
+                            ? CustomIcons.dm_on
+                            : CustomIcons.dm_off,
+                        color: enableShowDanmaku
+                            ? colorScheme.secondary
+                            : colorScheme.outline,
+                      ),
                     ),
                   );
                 },
@@ -1578,12 +1615,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           }
           final coverWidget = Obx(
             () => NetworkImgLayer(
+              key: ValueKey(
+                'video_cover_${videoDetailController.bvid}_${videoDetailController.cid.value}_${videoDetailController.cover.value}',
+              ),
               type: .emote,
               quality: 60,
               src: videoDetailController.cover.value,
               width: width,
               height: height,
               cacheWidth: true,
+              gaplessPlayback: false,
               getPlaceHolder: () => Center(
                 child: Image.asset(Assets.loading),
               ),
@@ -1828,7 +1869,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                 child: Row(
                   spacing: 10,
                   children: [
-                    const Icon(Icons.playlist_play, size: 24),
+                    DesignThemeIcon.adapt(
+                      const Icon(Icons.playlist_play, size: 24),
+                    ),
                     Expanded(
                       child: Text(
                         videoDetailController.watchLaterTitle,
@@ -1839,7 +1882,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                         ),
                       ),
                     ),
-                    const Icon(Icons.keyboard_arrow_up_rounded, size: 26),
+                    DesignThemeIcon.adapt(
+                      const Icon(Icons.keyboard_arrow_up_rounded, size: 26),
+                    ),
                   ],
                 ),
               ),

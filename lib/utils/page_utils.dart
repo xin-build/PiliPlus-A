@@ -27,6 +27,7 @@ import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -485,19 +486,36 @@ abstract final class PageUtils {
             ),
           );
         },
-        transitionDuration: const Duration(milliseconds: 350),
+        transitionDuration:
+            AppMotion.sheetAnimStyle.duration ?? const Duration(milliseconds: 210),
         transitionBuilder: (context, animation, secondaryAnimation, child) {
+          if (!AppMotion.enabled || AppMotion.scale <= 0.01) {
+            return child;
+          }
+          if (AppMotion.isReduced) {
+            return FadeTransition(opacity: animation, child: child);
+          }
           final begin = MediaQuery.isPortraitOf(context)
-              ? const Offset(0.0, 1.0)
-              : const Offset(1.0, 0.0);
+              ? const Offset(0.0, 0.22)
+              : const Offset(0.18, 0.0);
           return SlideTransition(
-            position: animation.drive(
+            position: CurvedAnimation(
+              parent: animation,
+              curve: AppMotion.decelerateCurve,
+              reverseCurve: AppMotion.accelerateCurve,
+            ).drive(
               Tween<Offset>(
                 begin: begin,
                 end: Offset.zero,
-              ).chain(CurveTween(curve: Curves.easeInOut)),
+              ),
             ),
-            child: child,
+            child: FadeTransition(
+              opacity: CurvedAnimation(
+                parent: animation,
+                curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
+              ),
+              child: child,
+            ),
           );
         },
         settings: RouteSettings(arguments: Get.arguments),

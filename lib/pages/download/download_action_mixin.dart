@@ -1,6 +1,7 @@
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
 import 'package:PiliPlus/models_new/download/download_info.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
+import 'package:PiliPlus/services/background_task_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -37,30 +38,11 @@ mixin CommonDownloadActionMixin<T extends StatefulWidget>
   @override
   Future<bool> onUpdate(
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
-  ) async {
-    if (checkUpdateCount(multiSelectCtr.checkedCount)) return false;
-
-    bool dismiss = false;
-    SmartDialog.showLoading(
-      onDismiss: () {
-        dismiss = true;
-        multiSelectCtr.handleSelect();
-      },
-    );
-
-    bool isSuccess = true;
-    for (final chunk in multiSelectCtr.allChecked.mapChunked(
-      kUpdateConcurrency,
-      toElement,
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
-    }
-
-    toastUpdateResult(dismiss, isSuccess);
-
-    return isSuccess;
+  ) {
+    final entries = multiSelectCtr.allChecked.toList(growable: false);
+    if (checkUpdateCount(entries.length)) return Future.value(false);
+    multiSelectCtr.handleSelect();
+    return runSuspendableEntryUpdate(entries, toElement);
   }
 }
 
@@ -98,29 +80,59 @@ mixin BaseDownloadActionMixin<
     downloadService.updateSeasonInfo,
   ).then(downloadService.refreshIfUpdated);
 
+  Future<bool> runSuspendableEntryUpdate(
+    List<BiliDownloadEntryInfo> entries,
+    Future<bool> Function(BiliDownloadEntryInfo e) toElement, {
+    String title = '批量更新缓存信息',
+    void Function(bool isSuccess)? onFinished,
+  }) async {
+    if (checkUpdateCount(entries.length)) return false;
+    final total = entries.length;
+    try {
+      final result = await BackgroundTaskService.to
+          .showSuspendableProgressDialog<bool>(
+        title: title,
+        subtitle: '共 $total 个缓存分 P',
+        kind: BackgroundTaskKind.batchUpdate,
+        initialProgress: 0.0,
+        initialDetail: '已完成 0 / $total 项',
+        returnRoute: '/download',
+        onCompleted: (ok) {
+          onFinished?.call(ok);
+          SmartDialog.showToast(ok ? '更新成功' : '部分更新失败');
+        },
+        task: (ctx) async {
+          var isSuccess = true;
+          var done = 0;
+          for (final chunk in entries.mapChunked(kUpdateConcurrency, toElement)) {
+            if (ctx.isCancelled) break;
+            final res = await Future.wait(chunk);
+            if (res.any((e) => !e)) isSuccess = false;
+            done += res.length;
+            ctx.update(
+              progress: total > 0 ? done / total : 1.0,
+              detailText: '已完成 $done / $total 项',
+            );
+          }
+          return isSuccess;
+        },
+      );
+      return result ?? false;
+    } catch (e) {
+      SmartDialog.showToast('更新失败: $e');
+      return false;
+    }
+  }
+
   Future<bool> updatePage(
     DownloadPageInfo pageInfo,
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
-  ) async {
-    if (checkUpdateCount(pageInfo.entries.length)) return false;
-
-    bool dismiss = false;
-    SmartDialog.showLoading(onDismiss: () => dismiss = true);
-
-    bool isSuccess = true;
-    for (final chunk in pageInfo.entries.mapChunked(
-      kUpdateConcurrency,
-      toElement,
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
-    }
-
-    toastUpdateResult(dismiss, isSuccess);
-
-    return isSuccess;
-  }
+  ) =>
+      runSuspendableEntryUpdate(
+        pageInfo.entries.toList(growable: false),
+        toElement,
+        title: '更新缓存 · ${pageInfo.title}',
+      );
 
   Future<bool> onUpdate(
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,

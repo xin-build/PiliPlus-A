@@ -66,6 +66,7 @@ abstract final class GrpcUrl {
   static const audioPickCardDetail = '$audio/PickCardDetail';
   static const audioRcmdPlaylist = '$audio/RcmdPlaylist';
   static const audioPlayHistory = '$audio/PlayHistory';
+  static const audioPlayHistoryAdd = '$audio/PlayHistoryAdd';
   static const audioPlayHistoryDel = '$audio/PlayHistoryDel';
   static const audioFavFolderList = '$audio/FavFolderList';
   static const audioFavFolderDetail = '$audio/FavFolderDetail';

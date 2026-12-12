@@ -4,6 +4,8 @@ import 'package:PiliPlus/models/common/pgc_review_type.dart';
 import 'package:PiliPlus/pages/pgc_review/child/controller.dart';
 import 'package:PiliPlus/pages/pgc_review/child/view.dart';
 import 'package:PiliPlus/pages/pgc_review/post/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:get/get.dart';
@@ -50,41 +52,17 @@ class _PgcReviewPageState extends State<PgcReviewPage>
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TabBar(
+          DesignTabBar(
             controller: _tabController,
             isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            dividerHeight: 0,
-            indicatorWeight: 0,
-            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-            splashFactory: NoSplash.splashFactory,
             padding: const EdgeInsets.only(left: 6),
-            indicatorPadding: const EdgeInsets.symmetric(
-              horizontal: 3,
-              vertical: 8,
-            ),
-            indicator: BoxDecoration(
-              color: theme.colorScheme.secondaryContainer,
-              borderRadius: const BorderRadius.all(Radius.circular(20)),
-            ),
-            indicatorSize: TabBarIndicatorSize.tab,
-            labelColor: theme.colorScheme.onSecondaryContainer,
-            unselectedLabelColor: theme.colorScheme.outline,
-            labelStyle:
-                TabBarTheme.of(
-                  context,
-                ).labelStyle?.copyWith(fontSize: 13) ??
-                const TextStyle(fontSize: 13),
-            dividerColor: Colors.transparent,
-            tabs: PgcReviewType.values.map((e) => Tab(text: e.label)).toList(),
-            onTap: (index) {
+            labels: PgcReviewType.values.map((e) => e.label).toList(),
+            onSameTabTap: (index) {
               try {
-                if (!_tabController.indexIsChanging) {
-                  final item = PgcReviewType.values[index];
-                  Get.find<PgcReviewController>(
-                    tag: '${widget.mediaId}${item.name}',
-                  ).scrollController.animToTop();
-                }
+                final item = PgcReviewType.values[index];
+                Get.find<PgcReviewController>(
+                  tag: '${widget.mediaId}${item.name}',
+                ).scrollController.animToTop();
               } catch (_) {}
             },
           ),
@@ -112,46 +90,51 @@ class _PgcReviewPageState extends State<PgcReviewPage>
               MediaQuery.viewPaddingOf(context).bottom +
               kFloatingActionButtonMargin,
         ),
-        child: FloatingActionButton(
-          onPressed: () => showDialog(
+        child: DesignFab(
+          onPressed: () => showDesignDialog(
             context: context,
-            builder: (context) => SimpleDialog(
-              clipBehavior: Clip.hardEdge,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              children: [
-                DialogOption(
-                  child: const Text('写短评', style: TextStyle(fontSize: 14)),
-                  onPressed: () {
-                    Get.back();
-                    showModalBottomSheet(
-                      context: context,
-                      useSafeArea: true,
-                      isScrollControlled: true,
-                      builder: (context) {
-                        return PgcReviewPostPanel(
-                          name: widget.name,
-                          mediaId: widget.mediaId,
-                        );
-                      },
-                    );
-                  },
-                ),
-                DialogOption(
-                  child: const Text('写长评', style: TextStyle(fontSize: 14)),
-                  onPressed: () => Get
-                    ..back()
-                    ..toNamed(
-                      '/webview',
-                      parameters: {
-                        'url':
-                            'https://member.bilibili.com/article-text/mobile?theme=${theme.isDark ? 1 : 0}&media_id=${widget.mediaId}',
-                      },
-                    ),
-                ),
-              ],
+            builder: (context) => DesignAlertDialog(
+              titleIconRole: AppIconRole.edit,
+              title: const Text('发表评价'),
+              contentPadding: const EdgeInsets.symmetric(vertical: 8),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DialogOption(
+                    child: const Text('写短评', style: TextStyle(fontSize: 14)),
+                    onPressed: () {
+                      Get.back();
+                      showDesignBottomSheet(
+                        context: context,
+                        wrapInDesignSheet: false,
+                        useSafeArea: true,
+                        isScrollControlled: true,
+                        builder: (context) {
+                          return PgcReviewPostPanel(
+                            name: widget.name,
+                            mediaId: widget.mediaId,
+                          );
+                        },
+                      );
+                    },
+                  ),
+                  DialogOption(
+                    child: const Text('写长评', style: TextStyle(fontSize: 14)),
+                    onPressed: () => Get
+                      ..back()
+                      ..toNamed(
+                        '/webview',
+                        parameters: {
+                          'url':
+                              'https://member.bilibili.com/article-text/mobile?theme=${theme.isDark ? 1 : 0}&media_id=${widget.mediaId}',
+                        },
+                      ),
+                  ),
+                ],
+              ),
             ),
           ),
-          child: const Icon(Icons.edit),
+          child: const DesignThemeIcon(role: AppIconRole.edit),
         ),
       ),
     );

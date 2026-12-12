@@ -4,6 +4,8 @@ import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/pages/setting/common_setting.dart';
 import 'package:PiliPlus/models/common/setting_type.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -75,9 +77,10 @@ List<SettingsModel> get dmSettings => [
 
 void _showDmHeightDialog(BuildContext context, VoidCallback setState) {
   String danmakuLineHeight = Pref.danmakuLineHeight.toString();
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.danmaku,
       title: const Text('弹幕行高'),
       content: TextFormField(
         autofocus: true,

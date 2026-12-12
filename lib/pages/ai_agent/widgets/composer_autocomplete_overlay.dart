@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 class ComposerSuggestionItem {
@@ -214,7 +216,12 @@ class ComposerAutocompleteOverlay extends StatelessWidget {
           side: BorderSide(color: cs.primary.withValues(alpha: 0.35)),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 210),
+          constraints: BoxConstraints(
+            maxHeight: math.min(
+              210.0,
+              math.max(96.0, MediaQuery.sizeOf(context).height * 0.34),
+            ),
+          ),
           child: ListView.separated(
             shrinkWrap: true,
             padding: const EdgeInsets.symmetric(vertical: 4),

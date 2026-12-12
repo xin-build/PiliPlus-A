@@ -9,6 +9,7 @@ import 'package:PiliPlus/pages/common/multi_select/multi_select_controller.dart'
 import 'package:PiliPlus/pages/history/base_controller.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -76,11 +77,22 @@ class HistoryController
       final tab = data.tab;
       if (tabs.isEmpty && tab != null && tab.isNotEmpty) {
         tabs.value = tab;
-        tabController = TabController(length: tab.length + 1, vsync: this);
+        tabController = TabController(
+          length: tab.length + 1,
+          vsync: this,
+          animationDuration: AppMotion.tabDuration,
+        )..addListener(_onTabChanged);
       }
     }
 
     return false;
+  }
+
+  void _onTabChanged() {
+    if (baseCtr.enableMultiSelect.value) {
+      baseCtr.enableMultiSelect.value = false;
+      baseCtr.checkedCount.value = 0;
+    }
   }
 
   // 观看历史暂停状态

@@ -1,13 +1,13 @@
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/report_member.dart';
 import 'package:PiliPlus/common/widgets/dynamic_sliver_app_bar/dynamic_sliver_app_bar.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart'
     show NoOverscrollIndicator;
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
@@ -38,6 +38,8 @@ import 'package:PiliPlus/pages/member_video_web/season_series/view.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -45,7 +47,6 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -159,17 +160,17 @@ class _MemberPageState extends State<MemberPage> {
                     padding: .only(left: padding.left, right: padding.right),
                     child: Column(
                       children: [
-                        if ((_userController.tab2?.length ?? 0) > 1)
+                        if (_userController.tabController case final tabCtr?
+                            when (_userController.tab2?.length ?? 0) > 1)
                           SizedBox(
                             height: 45,
-                            child: TabBar(
+                            child: DesignTabBar(
+                              isScrollable: false,
                               labelPadding: .zero,
-                              controller: _userController.tabController,
+                              padding: .zero,
+                              controller: tabCtr,
                               tabs: _userController.tabs,
                               onTap: _userController.onTapTab,
-                              dividerColor: theme.outline.withValues(
-                                alpha: 0.2,
-                              ),
                             ),
                           ),
                         Expanded(child: _buildBody),
@@ -194,19 +195,20 @@ class _MemberPageState extends State<MemberPage> {
       icon: ReserveButton(
         count: list.length,
         color: theme.onSurfaceVariant,
-        child: const Icon(Icons.notifications_none),
+        child: const DesignThemeIcon(role: AppIconRole.notifications),
       ),
     );
   }
 
   void _showReserveList(List<ReservationCardItem> list) {
-    showModalBottomSheet(
+    showDesignBottomSheet(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
       constraints: BoxConstraints(
         maxWidth: math.min(640, MediaQuery.shortestSideOf(context)),
       ),
+      title: const Text('TA 的预约'),
       builder: (context) {
         final scheme = ColorScheme.of(context);
         return Padding(
@@ -214,23 +216,6 @@ class _MemberPageState extends State<MemberPage> {
           child: Column(
             mainAxisSize: .min,
             children: [
-              InkWell(
-                onTap: Get.back,
-                borderRadius: Style.bottomSheetRadius,
-                child: SizedBox(
-                  height: 35,
-                  child: Center(
-                    child: Container(
-                      width: 32,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: scheme.outline,
-                        borderRadius: const .all(.circular(1.5)),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
               ...list.map((e) {
                 return Builder(
                   builder: (context) {
@@ -279,7 +264,9 @@ class _MemberPageState extends State<MemberPage> {
                             size: 32,
                             iconSize: 20,
                             iconColor: scheme.outline,
-                            icon: const Icon(Icons.open_in_browser),
+                            icon: const DesignThemeIcon(
+                              role: AppIconRole.openExternal,
+                            ),
                             onPressed: () => PageUtils.pushDynFromId(
                               id: e.dynamicId,
                             ),
@@ -309,9 +296,9 @@ class _MemberPageState extends State<MemberPage> {
                                 const TextSpan(text: '\n'),
                                 WidgetSpan(
                                   alignment: .middle,
-                                  child: Icon(
+                                  child: DesignThemeIcon(
                                     size: 15,
-                                    Icons.card_giftcard,
+                                    icon: Icons.card_giftcard,
                                     color: scheme.primary,
                                   ),
                                 ),
@@ -357,10 +344,15 @@ class _MemberPageState extends State<MemberPage> {
       onPressed: () => Get.toNamed(
         '/memberSearch?mid=$_mid&uname=${_userController.username}',
       ),
-      icon: const Icon(Icons.search_outlined),
+      icon: const DesignThemeIcon(role: AppIconRole.search),
     ),
-    PopupMenuButton(
-      icon: const Icon(Icons.more_vert),
+    MultitaskAppBarAction(
+      title: _userController.username ?? 'UP 主页',
+      subtitle: 'UID $_mid',
+      icon: Icons.person_outline_rounded,
+    ),
+    DesignPopupMenuButton(
+      icon: const DesignThemeIcon(role: AppIconRole.more),
       itemBuilder: (_) => <PopupMenuEntry>[
         if (_userController.account.mid != _mid) ...[
           PopupMenuItem(
@@ -368,7 +360,7 @@ class _MemberPageState extends State<MemberPage> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.block, size: 19),
+                const DesignThemeIcon(role: AppIconRole.block, size: 19),
                 const SizedBox(width: 10),
                 Text(
                   _userController.relation.value != 128 ? '加入黑名单' : '移除黑名单',
@@ -383,7 +375,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.remove_circle_outline_outlined, size: 19),
+                  DesignThemeIcon(role: AppIconRole.minus, size: 19),
                   SizedBox(width: 10),
                   Text('移除粉丝'),
                 ],
@@ -395,7 +387,7 @@ class _MemberPageState extends State<MemberPage> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.share_outlined, size: 19),
+              const DesignThemeIcon(role: AppIconRole.share, size: 19),
               const SizedBox(width: 10),
               Text(
                 _userController.account.mid != _mid ? '分享UP主' : '分享我的主页',
@@ -408,9 +400,31 @@ class _MemberPageState extends State<MemberPage> {
           child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.checkroom_outlined, size: 19),
+              DesignThemeIcon(role: AppIconRole.dressUp, size: 19),
               SizedBox(width: 10),
               Text('空间装扮'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          onTap: () => Utils.copyText(_mid.toString()),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DesignThemeIcon(role: AppIconRole.badge, size: 19),
+              SizedBox(width: 10),
+              Text('复制 UID'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          onTap: () => Utils.copyText('https://space.bilibili.com/$_mid'),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DesignThemeIcon(role: AppIconRole.link, size: 19),
+              SizedBox(width: 10),
+              Text('复制主页链接'),
             ],
           ),
         ),
@@ -420,7 +434,7 @@ class _MemberPageState extends State<MemberPage> {
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.add_box_outlined, size: 19),
+                DesignThemeIcon(icon: Icons.add_box_outlined, size: 19),
                 SizedBox(width: 10),
                 Text('添加至桌面'),
               ],
@@ -464,7 +478,7 @@ class _MemberPageState extends State<MemberPage> {
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.extension_outlined, size: 19),
+                DesignThemeIcon(role: AppIconRole.extension, size: 19),
                 SizedBox(width: 10),
                 Text('网页投稿'),
               ],
@@ -477,7 +491,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.video_call_outlined, size: 19),
+                  DesignThemeIcon(role: AppIconRole.publish, size: 19),
                   SizedBox(width: 10),
                   Text('投稿发布视频'),
                 ],
@@ -488,7 +502,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.analytics_outlined, size: 19),
+                  DesignThemeIcon(role: AppIconRole.analytics, size: 19),
                   SizedBox(width: 10),
                   Text('创作中心'),
                 ],
@@ -499,7 +513,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.folder_open_rounded, size: 19),
+                  DesignThemeIcon(role: AppIconRole.folder, size: 19),
                   SizedBox(width: 10),
                   Text('文件管家'),
                 ],
@@ -519,9 +533,9 @@ class _MemberPageState extends State<MemberPage> {
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.upcoming_outlined, size: 19),
+                    DesignThemeIcon(icon: Icons.upcoming_outlined, size: 19),
                     SizedBox(width: 10),
-                    Text('大会员经验'),
+                    Text('大会员权益/经验'),
                   ],
                 ),
               ),
@@ -530,7 +544,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.devices, size: 18),
+                  DesignThemeIcon(icon: Icons.devices, size: 18),
                   SizedBox(width: 10),
                   Text('登录设备'),
                 ],
@@ -544,7 +558,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.login, size: 18),
+                  DesignThemeIcon(role: AppIconRole.login, size: 18),
                   SizedBox(width: 10),
                   Text('登录记录'),
                 ],
@@ -558,7 +572,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(FontAwesomeIcons.b, size: 16),
+                  DesignThemeIcon(role: AppIconRole.coin, size: 16),
                   SizedBox(width: 10),
                   Text('硬币记录'),
                 ],
@@ -572,7 +586,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.linear_scale, size: 18),
+                  DesignThemeIcon(icon: Icons.linear_scale, size: 18),
                   SizedBox(width: 10),
                   Text('经验记录'),
                 ],
@@ -584,7 +598,7 @@ class _MemberPageState extends State<MemberPage> {
                 spacing: 10,
                 mainAxisSize: .min,
                 children: [
-                  Icon(MdiIcons.medalOutline, size: 18),
+                  DesignThemeIcon(icon: MdiIcons.medalOutline, size: 18),
                   Text('粉丝勋章'),
                 ],
               ),
@@ -594,7 +608,7 @@ class _MemberPageState extends State<MemberPage> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.settings_outlined, size: 19),
+                  DesignThemeIcon(role: AppIconRole.settings, size: 19),
                   SizedBox(width: 10),
                   Text('空间设置'),
                 ],
@@ -607,7 +621,7 @@ class _MemberPageState extends State<MemberPage> {
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.more_time_outlined, size: 19),
+                    DesignThemeIcon(role: AppIconRole.timer, size: 19),
                     SizedBox(width: 10),
                     Text('关注时间'),
                   ],
@@ -623,8 +637,8 @@ class _MemberPageState extends State<MemberPage> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.error_outline,
+                  DesignThemeIcon(
+                    role: AppIconRole.warning,
                     size: 19,
                     color: theme.error,
                   ),
@@ -681,9 +695,10 @@ class _MemberPageState extends State<MemberPage> {
   Future<void> _showFollowTime() async {
     void onShow() {
       if (!mounted) return;
-      showDialog(
+      showDesignDialog(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => DesignAlertDialog(
+          titleIconRole: AppIconRole.timer,
           title: Text(_userController.username ?? ''),
           content: Text(_cacheFollowTime!),
           actions: [
@@ -720,7 +735,7 @@ class _MemberPageState extends State<MemberPage> {
   Future<void> _showLiveMedalWall() async {
     void onShow() {
       if (!mounted) return;
-      showDialog(
+      showDesignDialog(
         context: context,
         builder: (context) => MedalWall(response: _cacheMedalData!),
       );

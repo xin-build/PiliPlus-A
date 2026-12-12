@@ -18,6 +18,7 @@ import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart' as ugc;
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
+import 'package:PiliPlus/services/background_task_service.dart';
 import 'package:PiliPlus/services/download/download_manager.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
@@ -42,6 +43,9 @@ import 'package:synchronized/synchronized.dart';
 const String biliDownloadEntryFileName = 'entry.json';
 
 class DownloadService extends GetxService {
+  static DownloadService? _activeInstance;
+  static DownloadService? get maybeInstance => _activeInstance;
+
   static const _entryFile = biliDownloadEntryFileName;
   static const _indexFile = 'index.json';
   static const _maxDanmakuConcurrency = 4;
@@ -77,7 +81,17 @@ class DownloadService extends GetxService {
   @override
   void onInit() {
     super.onInit();
+    _activeInstance = this;
     initDownloadList();
+    BackgroundTaskService.maybeInstance?.bindDownloadService(this);
+  }
+
+  @override
+  void onClose() {
+    if (identical(_activeInstance, this)) {
+      _activeInstance = null;
+    }
+    super.onClose();
   }
 
   void initDownloadList() {

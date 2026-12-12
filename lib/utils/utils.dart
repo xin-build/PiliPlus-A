@@ -41,8 +41,11 @@ abstract final class Utils {
     return copyText(jsonEncoder.convert(json), toastText: toastText);
   }
 
+  static int _heroTagSeq = 0;
+
   static String makeHeroTag(dynamic v) {
-    return v.toString() + random.nextInt(9999).toString();
+    _heroTagSeq = (_heroTagSeq + 1) & 0x7FFFFFFF;
+    return '${v}_${_heroTagSeq}_${random.nextInt(9999)}';
   }
 
   static List<int> generateRandomBytes(int minLength, int maxLength) {

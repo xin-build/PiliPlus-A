@@ -275,7 +275,11 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
               1e-6,
             );
           } else {
-            drag = _position.dy.equals(containerHeight - imageHeight, 1e-6);
+            drag = _position.dy.equals(
+              (2 * containerHeight - _scale * containerHeight - imageHeight) /
+                  2,
+              1e-6,
+            );
           }
           if (drag) {
             _gestureType = .drag;

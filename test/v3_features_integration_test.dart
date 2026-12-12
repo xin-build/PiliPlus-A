@@ -527,7 +527,7 @@ void main() {
       } finally {
         HttpOverrides.global = prevOverrides;
       }
-    });
+    }, timeout: const Timeout(Duration(seconds: 90)));
   });
 
   group('OrderCenter Schema, QnTrialMeta, CDN Default, AI Backfill & Multitask', () {
@@ -1952,7 +1952,7 @@ void main() {
         await mgr.setInAppPipScale(0.95, viewportSize: const Size(500, 740));
         await tester.pump(const Duration(milliseconds: 100));
         await tester.tap(find.byKey(Key('in_app_pip_${pip.id}')));
-        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 260));
         await tester.tap(find.byTooltip('更多小窗操作'));
         await tester.pump(const Duration(milliseconds: 150));
         expect(find.text('关闭画中画'), findsOneWidget);

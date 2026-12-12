@@ -1,6 +1,6 @@
 import 'package:PiliPlus/pages/setting/widgets/checkbox_num_list_tile.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:collection/collection.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class OrderedMultiSelectDialog<T> extends StatefulWidget {
@@ -37,10 +37,9 @@ class _OrderedMultiSelectDialogState<T>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      clipBehavior: Clip.hardEdge,
+    return DesignAlertDialog(
       title: widget.title,
-      contentPadding: const EdgeInsets.only(top: 12),
+      contentPadding: const EdgeInsets.only(top: 8, bottom: 8),
       content: Material(
         type: .transparency,
         child: SingleChildScrollView(
@@ -79,10 +78,9 @@ class _OrderedMultiSelectDialogState<T>
           ),
         ),
       ),
-      actionsPadding: const EdgeInsets.only(left: 16, right: 16, bottom: 12),
       actions: [
         TextButton(
-          onPressed: Get.back,
+          onPressed: Navigator.of(context).pop,
           child: Text(
             '取消',
             style: TextStyle(
@@ -90,12 +88,12 @@ class _OrderedMultiSelectDialogState<T>
             ),
           ),
         ),
-        TextButton(
+        FilledButton.tonal(
           onPressed: () {
             final sorted = _tempValues.entries.toList()
               ..sort((a, b) => a.value.compareTo(b.value));
             assert(sorted.map((e) => e.value).isSorted(Comparable.compare));
-            Get.back(result: sorted.map((e) => e.key).toList());
+            Navigator.of(context).pop(sorted.map((e) => e.key).toList());
           },
           child: const Text('确定'),
         ),

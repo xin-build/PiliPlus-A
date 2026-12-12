@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
 mixin BaseFabMixin<T extends StatefulWidget> on State<T>, TickerProvider {
@@ -8,7 +9,10 @@ mixin BaseFabMixin<T extends StatefulWidget> on State<T>, TickerProvider {
   AnimationController _initController() {
     return AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 100),
+      duration: AppMotion.scaleDuration(
+        const Duration(milliseconds: 140),
+        minMs: 40,
+      ),
     );
   }
 
@@ -17,7 +21,7 @@ mixin BaseFabMixin<T extends StatefulWidget> on State<T>, TickerProvider {
       Tween<Offset>(
         begin: Offset.zero,
         end: const Offset(0.0, 1.0),
-      ).chain(CurveTween(curve: Curves.easeInOut)),
+      ).chain(CurveTween(curve: AppMotion.decelerateCurve)),
     );
   }
 

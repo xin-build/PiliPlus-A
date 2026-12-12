@@ -4,6 +4,8 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/pages/member_search/child/view.dart';
 import 'package:PiliPlus/pages/member_search/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,7 +38,7 @@ class _MemberSearchPageState extends State<MemberSearchPage> {
           IconButton(
             tooltip: '搜索',
             onPressed: _controller.submit,
-            icon: const Icon(Icons.search, size: 22),
+            icon: const DesignThemeIcon(role: AppIconRole.search, size: 22),
           ),
           const SizedBox(width: 10),
         ],
@@ -52,7 +54,7 @@ class _MemberSearchPageState extends State<MemberSearchPage> {
             border: InputBorder.none,
             suffixIcon: IconButton(
               tooltip: '清空',
-              icon: const Icon(Icons.clear, size: 22),
+              icon: const DesignThemeIcon(role: AppIconRole.close, size: 22),
               onPressed: _controller.onClear,
             ),
           ),
@@ -73,29 +75,27 @@ class _MemberSearchPageState extends State<MemberSearchPage> {
                 opacity: _controller.hasData.value ? 1 : 0,
                 child: Column(
                   children: [
-                    TabBar(
+                    DesignTabBar(
                       controller: _controller.tabController,
+                      isScrollable: false,
+                      padding: EdgeInsets.zero,
                       tabs: [
                         Obx(
-                          () => Tab(
-                            text:
-                                '视频 ${_controller.counts[0] != -1 ? _controller.counts[0] : ''}',
+                          () => Text(
+                            '视频 ${_controller.counts[0] != -1 ? _controller.counts[0] : ''}',
                           ),
                         ),
                         Obx(
-                          () => Tab(
-                            text:
-                                '动态 ${_controller.counts[1] != -1 ? _controller.counts[1] : ''}',
+                          () => Text(
+                            '动态 ${_controller.counts[1] != -1 ? _controller.counts[1] : ''}',
                           ),
                         ),
                       ],
-                      onTap: (index) {
-                        if (!_controller.tabController.indexIsChanging) {
-                          if (index == 0) {
-                            _controller.arcCtr.animateToTop();
-                          } else {
-                            _controller.dynCtr.animateToTop();
-                          }
+                      onSameTabTap: (index) {
+                        if (index == 0) {
+                          _controller.arcCtr.animateToTop();
+                        } else {
+                          _controller.dynCtr.animateToTop();
                         }
                       },
                     ),

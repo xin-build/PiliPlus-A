@@ -1,5 +1,8 @@
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/models/common/enum_with_label.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
@@ -64,6 +67,7 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
     showMenu<T>(
       context: context,
       position: RelativeRect.fromLTRB(dx, thisOffset.dy + 5, dx, 0),
+      popUpAnimationStyle: AppMotion.popupAnimStyle,
       items: widget.itemBuilder(context),
       initialValue: value,
       requestFocus: false,
@@ -83,6 +87,7 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final (value, descStr) = widget.value();
     Widget title = KeyedSubtree(key: _key, child: widget.title);
     Widget? subtitle;
@@ -90,14 +95,19 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
     final desc = Text(
       descStr,
       style: (widget.descStyle ?? theme.textTheme.labelMedium!).copyWith(
-        color: widget.enabled
-            ? theme.colorScheme.secondary
-            : theme.disabledColor,
+        color: widget.enabled ? cs.secondary : theme.disabledColor,
       ),
+    );
+    final tokens = AppDesign.of(context);
+    final Widget trailingIcon = DesignThemeIcon(
+      role: AppIconRole.unfoldMore,
+      size: tokens.isFluent ? 15 : 17,
+      color: widget.enabled ? cs.onSurfaceVariant : cs.outline,
     );
     switch (widget.descPosType) {
       case DescPosType.subtitle:
         subtitle = desc;
+        trailing = trailingIcon;
       case DescPosType.title:
         title = Row(
           spacing: 12,
@@ -105,16 +115,52 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
           children: [title, desc],
         );
       case DescPosType.trailing:
-        trailing = desc;
+        trailing = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            desc,
+            const SizedBox(width: 4),
+            DesignThemeIcon(
+              role: AppIconRole.unfoldMore,
+              size: 16,
+              color: widget.enabled ? cs.secondary : theme.disabledColor,
+            ),
+          ],
+        );
     }
+    final IconData? leadingData = widget.leading == null
+        ? null
+        : DesignThemeIcon.extractIconData(widget.leading!);
+    final leadingIcon = widget.leading == null
+        ? null
+        : (leadingData != null
+              ? DesignSettingIconBadge(icon: leadingData)
+              : SizedBox(
+                  width: tokens.isMiuix ? 30 : 28,
+                  child: Center(
+                    child: IconTheme(
+                      data: IconThemeData(
+                        size: tokens.isFluent ? 18 : 21,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      child: DesignThemeIcon.adapt(widget.leading!),
+                    ),
+                  ),
+                ));
     return ListTile(
       dense: widget.dense,
       safeArea: widget.safeArea,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       enabled: widget.enabled,
       onTapUp: (details) => _showButtonMenu(details, value),
-      leading: widget.leading,
+      leading: leadingIcon,
       title: title,
-      titleTextStyle: widget.titleStyle ?? theme.textTheme.titleMedium,
+      titleTextStyle:
+          widget.titleStyle ??
+          theme.textTheme.titleMedium?.copyWith(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+          ),
       subtitle: subtitle,
       trailing: trailing,
     );

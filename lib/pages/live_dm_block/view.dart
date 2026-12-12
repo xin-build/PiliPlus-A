@@ -6,6 +6,8 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/models_new/live/live_info_by_user/shield_user_list.dart';
 import 'package:PiliPlus/pages/live_dm_block/controller.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
@@ -29,12 +31,11 @@ class _LiveDmBlockPageState extends State<LiveDmBlockPage> {
   @override
   Widget build(BuildContext context) {
     padding = MediaQuery.viewPaddingOf(context);
-    Widget tabBar = TabBar(
+    Widget tabBar = DesignTabBar(
       controller: _controller.tabController,
-      tabs: const [
-        Tab(text: '关键词'),
-        Tab(text: '用户'),
-      ],
+      isScrollable: false,
+      padding: EdgeInsets.zero,
+      labels: const ['关键词', '用户'],
     );
 
     Widget view = tabBarView(
@@ -66,10 +67,10 @@ class _LiveDmBlockPageState extends State<LiveDmBlockPage> {
           right: kFloatingActionButtonMargin + padding.right,
           bottom: kFloatingActionButtonMargin + padding.bottom,
         ),
-        child: FloatingActionButton(
+        child: DesignFab(
           tooltip: '添加',
           onPressed: _addShieldKeyword,
-          child: const Icon(Icons.add),
+          child: const DesignThemeIcon(role: AppIconRole.add),
         ),
       ),
     );

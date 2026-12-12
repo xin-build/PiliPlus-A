@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/appbar/appbar.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
@@ -11,8 +12,11 @@ import 'package:PiliPlus/models_new/later/list.dart';
 import 'package:PiliPlus/pages/later/base_controller.dart';
 import 'package:PiliPlus/pages/later/controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
@@ -42,6 +46,9 @@ class _LaterPageState extends State<LaterPage>
   final _sortKey = GlobalKey();
   void listener() {
     (_sortKey.currentContext as Element?)?.markNeedsBuild();
+    if (_baseCtr.enableMultiSelect.value && _tabController.indexIsChanging) {
+      currCtr(_tabController.previousIndex).handleSelect();
+    }
   }
 
   @override
@@ -51,6 +58,7 @@ class _LaterPageState extends State<LaterPage>
     _tabController = TabController(
       length: LaterViewType.values.length,
       vsync: this,
+      animationDuration: AppMotion.tabDuration,
     )..addListener(listener);
   }
 
@@ -92,7 +100,8 @@ class _LaterPageState extends State<LaterPage>
                         offset: _baseCtr.isPlayAll.value
                             ? Offset.zero
                             : const Offset(0.75, 0),
-                        duration: const Duration(milliseconds: 120),
+                        duration: AppMotion.shortDuration,
+                        curve: AppMotion.decelerateCurve,
                         child: GestureDetector(
                           onHorizontalDragDown: (details) =>
                               _baseCtr.dx = details.localPosition.dx,
@@ -100,7 +109,7 @@ class _LaterPageState extends State<LaterPage>
                               _baseCtr.setIsPlayAll(
                                 details.localPosition.dx < _baseCtr.dx,
                               ),
-                          child: FloatingActionButton.extended(
+                          child: DesignFab(
                             onPressed: () {
                               if (_baseCtr.isPlayAll.value) {
                                 currCtr().toViewPlayAll();
@@ -109,7 +118,9 @@ class _LaterPageState extends State<LaterPage>
                               }
                             },
                             label: const Text('播放全部'),
-                            icon: const Icon(Icons.playlist_play),
+                            child: const DesignThemeIcon(
+                              role: AppIconRole.publish,
+                            ),
                           ),
                         ),
                       )
@@ -119,24 +130,17 @@ class _LaterPageState extends State<LaterPage>
             body: ViewSafeArea(
               child: Column(
                 children: [
-                  TabBar(
-                    // isScrollable: true,
-                    // tabAlignment: TabAlignment.start,
-                    controller: _tabController,
-                    tabs: LaterViewType.values.map((item) {
-                      final count = _baseCtr.counts[item.index];
-                      return Tab(
-                        text: '${item.title}${count != -1 ? '($count)' : ''}',
-                      );
-                    }).toList(),
-                    onTap: (_) {
-                      if (!_tabController.indexIsChanging) {
-                        currCtr().scrollController.animToTop();
-                      } else if (enableMultiSelect) {
-                        currCtr(_tabController.previousIndex).handleSelect();
-                      }
-                    },
-                  ),
+                  Obx(() {
+                    return DesignTabBar(
+                      controller: _tabController,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      labels: LaterViewType.values.map((item) {
+                        final count = _baseCtr.counts[item.index];
+                        return '${item.title}${count != -1 ? '($count)' : ''}';
+                      }).toList(growable: false),
+                      onSameTabTap: (_) => currCtr().scrollController.animToTop(),
+                    );
+                  }),
                   Expanded(
                     child: TabBarView(
                       physics: enableMultiSelect
@@ -217,17 +221,20 @@ class _LaterPageState extends State<LaterPage>
             },
             icon: const Icon(Icons.search),
           ),
+          MultitaskAppBarAction(
+            title: '稍后再看',
+            icon: Icons.watch_later_outlined,
+          ),
           Builder(
             key: _sortKey,
             builder: (context) {
               final value = currCtr().asc.value;
-              return PopupMenuButton(
+              return DesignPopupMenuButton(
                 initialValue: value,
                 tooltip: '排序',
                 onSelected: (value) => currCtr()
                   ..asc.value = value
                   ..onReload(),
-                borderRadius: const .all(.circular(20)),
                 child: Padding(
                   padding: const .symmetric(horizontal: 12, vertical: 6),
                   child: Text.rich(
@@ -242,9 +249,10 @@ class _LaterPageState extends State<LaterPage>
                         TextSpan(text: value ? '最早添加' : '最近添加'),
                         WidgetSpan(
                           alignment: .middle,
-                          child: Icon(
+                          child: DesignThemeIcon(
+                            role: AppIconRole.unfoldMore,
                             size: 14,
-                            MdiIcons.unfoldMoreHorizontal,
+                            icon: MdiIcons.unfoldMoreHorizontal,
                             color: color,
                           ),
                         ),
@@ -266,9 +274,8 @@ class _LaterPageState extends State<LaterPage>
               );
             },
           ),
-          PopupMenuButton(
+          DesignPopupMenuButton(
             tooltip: '清空',
-            borderRadius: const .all(.circular(20)),
             child: Padding(
               padding: const .symmetric(horizontal: 12, vertical: 6),
               child: Text.rich(
@@ -283,9 +290,10 @@ class _LaterPageState extends State<LaterPage>
                     const TextSpan(text: '清空'),
                     WidgetSpan(
                       alignment: .middle,
-                      child: Icon(
+                      child: DesignThemeIcon(
+                        role: AppIconRole.unfoldMore,
                         size: 14,
-                        MdiIcons.unfoldMoreHorizontal,
+                        icon: MdiIcons.unfoldMoreHorizontal,
                         color: color,
                       ),
                     ),

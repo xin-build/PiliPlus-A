@@ -15,6 +15,7 @@ import 'package:PiliPlus/models_new/emote/emote.dart' as e;
 import 'package:PiliPlus/models_new/live/live_emote/emoticon.dart';
 import 'package:PiliPlus/pages/common/publish/common_publish_page.dart';
 import 'package:PiliPlus/pages/dynamics_mention/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -165,7 +166,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
             top: 34,
             right: 5,
             child: iconButton(
-              icon: const Icon(Icons.edit),
+              icon: const DesignThemeIcon(role: AppIconRole.edit),
               onPressed: () => onCropImage(index, image),
               size: 24,
               iconSize: 14,
@@ -176,7 +177,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
           top: 5,
           right: 5,
           child: iconButton(
-            icon: const Icon(Icons.clear),
+            icon: const DesignThemeIcon(role: AppIconRole.close),
             onPressed: onClear,
             size: 24,
             iconSize: 14,
@@ -380,7 +381,7 @@ abstract class CommonRichTextPubPageState<T extends CommonRichTextPubPage>
       TextEditingDelta delta;
 
       if (selection.isCollapsed) {
-        if (type == .at && fromClick == false) {
+        if (type == .at && fromClick == false && selection.start > 0) {
           delta = RichTextEditingDeltaReplacement(
             oldText: oldValue.text,
             replacementText: text,

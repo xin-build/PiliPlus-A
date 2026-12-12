@@ -6,10 +6,13 @@ import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/marquee.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/selection_text.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_to_box_adapter.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/music.dart';
@@ -29,7 +32,6 @@ import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
-import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -196,8 +198,17 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
           body: child,
           fab: _buildBottom(response),
         );
-      default:
-        return const SizedBox.shrink();
+      case Loading():
+        return m3eLoading;
+      case Error(:final errMsg):
+        return CustomScrollView(
+          slivers: [
+            HttpError(
+              errMsg: errMsg,
+              onReload: controller.getMusicDetail,
+            ),
+          ],
+        );
     }
   });
 
@@ -300,7 +311,19 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
                   child: textIconButton(
                     icon: CustomIcons.share_node,
                     text: '分享',
-                    onPressed: () => ShareUtils.shareText(controller.shareUrl),
+                    onPressed: () {
+                      BiliShareSheet.show(
+                        context,
+                        payload: BiliSharePayload(
+                          type: BiliShareType.music,
+                          title: item.musicTitle ?? 'Bilibili 音乐',
+                          coverUrl: item.mvCover ?? '',
+                          url: controller.shareUrl,
+                          badgeLabel: 'Bilibili 音乐',
+                          oid: controller.musicId,
+                        ),
+                      );
+                    },
                   ),
                 ),
                 Expanded(
@@ -588,88 +611,169 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
       if (h > maxHeat) maxHeat = h;
       if (h < minHeat) minHeat = h;
     }
+    final span = maxHeat - minHeat;
+    final yPad = span > 0 ? span * 0.14 : max(10.0, maxHeat * 0.14);
+    final minYVal = max(0.0, minHeat - yPad);
+    final maxYVal = maxHeat + yPad;
+    final xInterval = max(1.0, (heat.length / 4).ceilToDouble());
+    final chartH = min(220.0, max(148.0, maxWidth * 0.5));
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(
         spacing: 8,
         children: [
           Text('近${heat.length}日热度趋势', style: theme.textTheme.titleMedium),
-          SizedBox(
-            width: maxWidth,
-            height: maxWidth * 0.5,
-            child: Padding(
-              padding: const EdgeInsetsGeometry.only(top: 4, right: 22),
-              child: LineChart(
-                LineChartData(
-                  lineTouchData: const LineTouchData(enabled: false),
-                  titlesData: FlTitlesData(
-                    show: true,
-                    rightTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    topTitles: const AxisTitles(
-                      sideTitles: SideTitles(showTitles: false),
-                    ),
-                    leftTitles: const AxisTitles(
-                      sideTitles: SideTitles(
-                        reservedSize: 55,
-                        showTitles: true,
-                      ),
-                    ),
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 30 * sqrt2,
-                        getTitlesWidget: (index, meta) {
-                          return SideTitleWidget(
-                            angle: -pi / 4,
-                            space: 8 * sqrt2,
-                            meta: meta,
-                            child: Text(
-                              DateFormatUtils.shortFormat.format(
-                                DateTime.fromMillisecondsSinceEpoch(
-                                  heat[index.toInt()].date * 1000,
-                                ),
-                              ),
+          RepaintBoundary(
+            child: SizedBox(
+              width: maxWidth,
+              height: chartH,
+              child: Padding(
+                padding: const EdgeInsetsGeometry.only(top: 8, right: 20),
+                child: LineChart(
+                  LineChartData(
+                    lineTouchData: LineTouchData(
+                      enabled: true,
+                      touchTooltipData: LineTouchTooltipData(
+                        getTooltipColor: (_) => colorScheme.inverseSurface,
+                        tooltipBorderRadius: BorderRadius.circular(8),
+                        getTooltipItems: (spots) => spots.map((s) {
+                          final idx = s.x.round().clamp(0, heat.length - 1);
+                          final itemPoint = heat[idx];
+                          final dateStr = DateFormatUtils.shortFormat.format(
+                            DateTime.fromMillisecondsSinceEpoch(
+                              itemPoint.date * 1000,
                             ),
                           );
-                        },
+                          return LineTooltipItem(
+                            '$dateStr\n热度 ${NumUtils.numFormat(itemPoint.heat)}',
+                            TextStyle(
+                              color: colorScheme.onInverseSurface,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          );
+                        }).toList(growable: false),
                       ),
                     ),
-                  ),
-                  borderData: FlBorderData(
-                    show: true,
-                    border: Border.all(color: colorScheme.onSurface),
-                  ),
-                  minX: 0,
-                  maxX: (heat.length - 1).toDouble(),
-                  minY: minHeat.toDouble(),
-                  maxY: maxHeat.toDouble(),
-                  lineBarsData: [
-                    LineChartBarData(
-                      spots: List.generate(
-                        heat.length,
-                        (index) => FlSpot(
-                          index.toDouble(),
-                          heat[index].heat.toDouble(),
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: max(1.0, (maxYVal - minYVal) / 3),
+                      getDrawingHorizontalLine: (_) => FlLine(
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.35,
+                        ),
+                        strokeWidth: 0.8,
+                        dashArray: const [3, 4],
+                      ),
+                    ),
+                    titlesData: FlTitlesData(
+                      show: true,
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          reservedSize: 48,
+                          showTitles: true,
+                          interval: max(1.0, (maxYVal - minYVal) / 3),
+                          getTitlesWidget: (v, meta) {
+                            return SideTitleWidget(
+                              meta: meta,
+                              child: Text(
+                                NumUtils.numFormat(v.round()),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.outline,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
-                      color: colorScheme.primary,
-                      barWidth: 1,
-                      dotData: const FlDotData(show: false),
-                      belowBarData: BarAreaData(
-                        show: true,
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            colorScheme.primary.withValues(alpha: 0.5),
-                            colorScheme.onPrimary.withValues(alpha: 0.5),
-                          ],
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          interval: xInterval,
+                          reservedSize: 30 * sqrt2,
+                          getTitlesWidget: (index, meta) {
+                            if ((index - index.roundToDouble()).abs() > 0.01) {
+                              return const SizedBox.shrink();
+                            }
+                            final idx = index.round();
+                            if (idx < 0 || idx >= heat.length) {
+                              return const SizedBox.shrink();
+                            }
+                            return SideTitleWidget(
+                              angle: -pi / 4,
+                              space: 8 * sqrt2,
+                              meta: meta,
+                              child: Text(
+                                DateFormatUtils.shortFormat.format(
+                                  DateTime.fromMillisecondsSinceEpoch(
+                                    heat[idx].date * 1000,
+                                  ),
+                                ),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ),
-                  ],
+                    borderData: FlBorderData(
+                      show: true,
+                      border: Border(
+                        left: BorderSide(
+                          color: colorScheme.outlineVariant.withValues(
+                            alpha: 0.6,
+                          ),
+                        ),
+                        bottom: BorderSide(
+                          color: colorScheme.outlineVariant.withValues(
+                            alpha: 0.6,
+                          ),
+                        ),
+                      ),
+                    ),
+                    minX: 0,
+                    maxX: max(1.0, (heat.length - 1).toDouble()),
+                    minY: minYVal,
+                    maxY: maxYVal,
+                    lineBarsData: [
+                      LineChartBarData(
+                        spots: List.generate(
+                          heat.length,
+                          (index) => FlSpot(
+                            index.toDouble(),
+                            heat[index].heat.toDouble(),
+                          ),
+                        ),
+                        color: colorScheme.primary,
+                        isCurved: true,
+                        preventCurveOverShooting: true,
+                        barWidth: 2.2,
+                        dotData: FlDotData(show: heat.length <= 2),
+                        belowBarData: BarAreaData(
+                          show: true,
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              colorScheme.primary.withValues(alpha: 0.34),
+                              colorScheme.primary.withValues(alpha: 0.02),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

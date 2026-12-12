@@ -1,16 +1,23 @@
+import 'dart:async' show Timer, unawaited;
+
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
+import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/mall.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/mall/mall_models.dart';
+import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/mall/widgets/mall_detail_checkout_sheet.dart';
 import 'package:PiliPlus/pages/mall/widgets/mall_native_dialogs.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -86,6 +93,8 @@ class _MallPageState extends State<MallPage>
   bool _orderHasMore = true;
   final Set<int> _selectedCartIds = {};
   bool _cartBusy = false;
+  Timer? _searchDebounceTimer;
+  Timer? _orderSearchDebounceTimer;
 
   // Tab 4: 一起看放映厅
   final TextEditingController _freyaSearchTextCtr = TextEditingController();
@@ -114,7 +123,12 @@ class _MallPageState extends State<MallPage>
         ? 1
         : startTab.clamp(0, 4);
 
-    _tabCtr = TabController(length: 5, vsync: this, initialIndex: resolvedTab);
+    _tabCtr = TabController(
+      length: 5,
+      vsync: this,
+      initialIndex: resolvedTab,
+      animationDuration: AppMotion.tabDuration,
+    );
     _searchTextCtr.text = initKw ?? '手办';
 
     if (widget.injectedFeed != null) {
@@ -189,6 +203,8 @@ class _MallPageState extends State<MallPage>
 
   @override
   void dispose() {
+    _searchDebounceTimer?.cancel();
+    _orderSearchDebounceTimer?.cancel();
     _tabCtr.dispose();
     _searchTextCtr.dispose();
     _orderSearchCtr.dispose();
@@ -442,6 +458,10 @@ class _MallPageState extends State<MallPage>
 
   Future<void> _updateCartLineQty(MallCartLineItem line, int nextQty) async {
     if (_cartBusy) return;
+    if (nextQty <= 0 && line.cartId <= 0) {
+      SmartDialog.showToast('缺少购物车项标识，请下拉刷新后重试');
+      return;
+    }
     setState(() => _cartBusy = true);
     final res = nextQty <= 0
         ? await MallHttp.cartDelete([line.cartId])
@@ -453,12 +473,64 @@ class _MallPageState extends State<MallPage>
             count: nextQty,
           );
     if (!mounted) return;
-    setState(() => _cartBusy = false);
-    if (res.isSuccess) {
-      await _loadCartAndOrders();
-    } else {
+    setState(() {
+      _cartBusy = false;
+      if (res.isSuccess) {
+        if (_cartState case Success(:final response)) {
+          final nextLines = nextQty <= 0
+              ? response.cartLines
+                  .where((l) => l.cartId != line.cartId)
+                  .toList()
+              : [
+                  for (final l in response.cartLines)
+                    if ((l.cartId > 0 && l.cartId == line.cartId) ||
+                        (l.itemsId == line.itemsId && l.skuId == line.skuId))
+                      MallCartLineItem(
+                        cartId: l.cartId,
+                        itemsId: l.itemsId,
+                        skuId: l.skuId,
+                        shopId: l.shopId,
+                        shopName: l.shopName,
+                        title: l.title,
+                        skuSpec: l.skuSpec,
+                        coverUrl: l.coverUrl,
+                        priceYuan: l.priceYuan,
+                        count: nextQty,
+                        saleType: l.saleType,
+                        isChecked: l.isChecked,
+                        isPresale: l.isPresale,
+                        cartOrderType: l.cartOrderType,
+                        warehouseId: l.warehouseId,
+                      )
+                    else
+                      l,
+                ];
+          if (nextQty <= 0) {
+            _selectedCartIds.remove(line.cartId);
+          }
+          _cartState = Success(
+            MallCartSummary(
+              totalCount: nextLines.fold<int>(0, (s, l) => s + l.count),
+              items: nextLines.map((l) => l.toGoodsItem()).toList(),
+              cartLines: nextLines,
+              availableCoupon: response.availableCoupon,
+              hasMore: response.hasMore,
+            ),
+          );
+        }
+      }
+    });
+    if (!res.isSuccess) {
       res.toast();
     }
+  }
+
+  void _syncCartSelectionToServer(List<MallCartLineItem> lines) {
+    final selected = lines
+        .where((l) => _selectedCartIds.contains(l.cartId) && l.cartId > 0)
+        .toList();
+    if (selected.isEmpty) return;
+    unawaited(MallHttp.cartCheck(selected));
   }
 
   Future<void> _toggleWish(MallGoodsItem item) async {
@@ -532,7 +604,7 @@ class _MallPageState extends State<MallPage>
   }
 
   Future<void> _openOrderDetailSheet(MallOrderItem order) async {
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
       builder: (ctx) => _MallOrderDetailDialog(
         order: order,
@@ -555,17 +627,50 @@ class _MallPageState extends State<MallPage>
   }
 
   void _shareGoods(MallGoodsItem item) {
+    final subtitleText = item.shopName.isNotEmpty
+        ? item.shopName
+        : 'Bilibili 会员购 / 小店';
+    final statsDesc =
+        '${item.pricePrefix}${item.priceDesc} · ${NumUtils.numFormat(item.wantCount)}人想要';
     BiliShareSheet.show(
       context,
       payload: BiliSharePayload(
         type: BiliShareType.mall,
         title: item.name,
-        subtitle: item.shopName.isNotEmpty ? item.shopName : 'Bilibili 会员购 / 小店',
+        subtitle: subtitleText,
         coverUrl: item.coverUrl,
         url: item.effectiveUrl,
         badgeLabel: item.subType.isNotEmpty ? item.subType : '会员购好物',
-        statsText:
-            '${item.pricePrefix}${item.priceDesc} · ${NumUtils.numFormat(item.wantCount)}人想要',
+        statsText: statsDesc,
+        shareOrigin: 'mall',
+        shareId: item.itemsId > 0 ? item.itemsId.toString() : null,
+        pmContent: Accounts.main.isLogin
+            ? <String, dynamic>{
+                'cover': item.coverUrl,
+                'sourceID': item.itemsId.toString(),
+                'title': item.name,
+                'url': item.effectiveUrl,
+                'source': '会员购',
+                'desc': '$statsDesc · $subtitleText',
+                'author': subtitleText,
+                if (item.shopId > 0) 'authorID': item.shopId.toString(),
+              }
+            : null,
+        onRepostDynamic: Accounts.main.isLogin
+            ? () {
+                showDesignBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  wrapInDesignSheet: false,
+                  builder: (_) => RepostPanel(
+                    pic: item.coverUrl,
+                    title: '${item.name} (${item.pricePrefix}${item.priceDesc})\n${item.effectiveUrl}',
+                    uname: subtitleText,
+                  ),
+                );
+              }
+            : null,
       ),
     );
   }
@@ -629,63 +734,118 @@ class _MallPageState extends State<MallPage>
         titleSpacing: ModalRoute.of(context)?.impliesAppBarDismissal == true
             ? 0
             : 16,
-        title: const Text('会员购 · 小店与一起看'),
+        title: const Text(
+          '会员购 · 小店与一起看',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
-          IconButton(
-            tooltip: '收货地址管理',
-            onPressed: () {
-              if (!Accounts.main.isLogin) {
-                SmartDialog.showToast('请先登录账号管理收货地址');
-                return;
-              }
-              showMallAddressManagerDialog(context);
-            },
-            icon: const Icon(Icons.location_on_outlined),
-          ),
-          IconButton(
-            tooltip: '常用购买人信息',
-            onPressed: () {
-              if (!Accounts.main.isLogin) {
-                SmartDialog.showToast('请先登录账号管理购买人');
-                return;
-              }
-              showMallBuyerManagerDialog(context);
-            },
-            icon: const Icon(Icons.badge_outlined),
-          ),
-          IconButton(
-            tooltip: '工坊集市',
-            onPressed: () => Get.toNamed('/workshop'),
-            icon: const Icon(Icons.brush_outlined),
-          ),
-          const MultitaskAppBarAction(
-            title: '会员购 · 小店',
-            subtitle: '多任务与小窗购物',
-          ),
-          IconButton(
-            tooltip: '打开网页版会员购',
-            onPressed: () => Get.toNamed(
-              '/webview',
-              parameters: {'url': 'https://mall.bilibili.com', 'uaType': 'biliApp'},
+          if (MediaQuery.sizeOf(context).width >= 520) ...[
+            IconButton(
+              tooltip: '收货地址管理',
+              onPressed: () {
+                if (!Accounts.main.isLogin) {
+                  SmartDialog.showToast('请先登录账号管理收货地址');
+                  return;
+                }
+                showMallAddressManagerDialog(context);
+              },
+              icon: const DesignThemeIcon(role: AppIconRole.location),
             ),
-            icon: const Icon(Icons.open_in_browser_outlined),
-          ),
+            IconButton(
+              tooltip: '常用购买人信息',
+              onPressed: () {
+                if (!Accounts.main.isLogin) {
+                  SmartDialog.showToast('请先登录账号管理购买人');
+                  return;
+                }
+                showMallBuyerManagerDialog(context);
+              },
+              icon: DesignThemeIcon.adapt(const Icon(Icons.badge_outlined)),
+            ),
+            IconButton(
+              tooltip: '工坊集市',
+              onPressed: () => Get.toNamed('/workshop'),
+              icon: DesignThemeIcon.adapt(const Icon(Icons.brush_outlined)),
+            ),
+            const MultitaskAppBarAction(
+              title: '会员购 · 小店',
+              subtitle: '多任务与小窗购物',
+            ),
+            IconButton(
+              tooltip: '打开网页版会员购',
+              onPressed: () => Get.toNamed(
+                '/webview',
+                parameters: {
+                  'url': 'https://mall.bilibili.com',
+                  'uaType': 'biliApp',
+                },
+              ),
+              icon: DesignThemeIcon.adapt(
+                const Icon(Icons.open_in_browser_outlined),
+              ),
+            ),
+          ] else ...[
+            const MultitaskAppBarAction(
+              title: '会员购 · 小店',
+              subtitle: '多任务与小窗购物',
+            ),
+            DesignPopupMenuButton<String>(
+              tooltip: '会员购工具',
+              onSelected: (v) {
+                switch (v) {
+                  case 'address':
+                    if (!Accounts.main.isLogin) {
+                      SmartDialog.showToast('请先登录账号管理收货地址');
+                      return;
+                    }
+                    showMallAddressManagerDialog(context);
+                  case 'buyer':
+                    if (!Accounts.main.isLogin) {
+                      SmartDialog.showToast('请先登录账号管理购买人');
+                      return;
+                    }
+                    showMallBuyerManagerDialog(context);
+                  case 'workshop':
+                    Get.toNamed('/workshop');
+                  case 'web':
+                    Get.toNamed(
+                      '/webview',
+                      parameters: {
+                        'url': 'https://mall.bilibili.com',
+                        'uaType': 'biliApp',
+                      },
+                    );
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'address', child: Text('收货地址管理')),
+                PopupMenuItem(value: 'buyer', child: Text('常用购买人信息')),
+                PopupMenuItem(value: 'workshop', child: Text('工坊集市')),
+                PopupMenuItem(value: 'web', child: Text('打开网页版会员购')),
+              ],
+            ),
+          ],
           const SizedBox(width: 4),
         ],
-        bottom: TabBar(
-          controller: _tabCtr,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: const [
-            Tab(text: '精选发现'),
-            Tab(text: '搜商品 · 小店'),
-            Tab(text: '心愿单'),
-            Tab(text: '购物与订单'),
-            Tab(text: '一起看放映厅'),
-          ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(44),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: DesignTabBar(
+              controller: _tabCtr,
+              labels: const [
+                '精选发现',
+                '搜商品 · 小店',
+                '心愿单',
+                '购物与订单',
+                '一起看放映厅',
+              ],
+            ),
+          ),
         ),
       ),
-      body: TabBarView(
+      body: tabBarView(
         controller: _tabCtr,
         children: [
           _buildFeedTab(theme, cs),
@@ -701,26 +861,24 @@ class _MallPageState extends State<MallPage>
   Widget _buildFeedTab(ThemeData theme, ColorScheme cs) {
     return Column(
       children: [
-        SizedBox(
-          height: 48,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            itemCount: _categories.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (_, idx) {
-              final cat = _categories[idx];
-              final selected = _selectedCatIndex == idx;
-              return ChoiceChip(
-                label: Text(cat.name),
-                selected: selected,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) {
-                  setState(() => _selectedCatIndex = idx);
-                  _loadFeed(refresh: true);
-                },
-              );
-            },
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: DesignChoiceStrip<int>(
+              value: _selectedCatIndex,
+              onChanged: (idx) {
+                setState(() => _selectedCatIndex = idx);
+                _loadFeed(refresh: true);
+              },
+              options: [
+                for (int i = 0; i < _categories.length; i++)
+                  DesignSegmentedOption<int>(
+                    value: i,
+                    label: _categories[i].name,
+                  ),
+              ],
+            ),
           ),
         ),
         Expanded(
@@ -746,7 +904,9 @@ class _MallPageState extends State<MallPage>
                                 height: 14,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Icon(Icons.expand_more_rounded),
+                            : DesignThemeIcon.adapt(
+                                const Icon(Icons.expand_more_rounded),
+                              ),
                         label: Text(_loadingMoreFeed ? '加载中...' : '加载更多好物'),
                       ),
                     ),
@@ -772,13 +932,26 @@ class _MallPageState extends State<MallPage>
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     hintText: '搜索 B 站会员购好物 / UP 主小店商品...',
-                    prefixIcon: const Icon(Icons.search_rounded),
+                    prefixIcon: const DesignThemeIcon(role: AppIconRole.search),
                     isDense: true,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
+                  onChanged: (_) {
+                    _searchDebounceTimer?.cancel();
+                    _searchDebounceTimer = Timer(
+                      const Duration(milliseconds: 350),
+                      () {
+                        if (!mounted) return;
+                        _activeShopId = null;
+                        _activeShopName = null;
+                        _runSearchOrShop();
+                      },
+                    );
+                  },
                   onSubmitted: (_) {
+                    _searchDebounceTimer?.cancel();
                     _activeShopId = null;
                     _activeShopName = null;
                     _runSearchOrShop();
@@ -808,7 +981,9 @@ class _MallPageState extends State<MallPage>
               ),
               child: Row(
                 children: [
-                  Icon(Icons.storefront_rounded, size: 18, color: cs.primary),
+                  DesignThemeIcon.adapt(
+                    Icon(Icons.storefront_rounded, size: 18, color: cs.primary),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -842,9 +1017,8 @@ class _MallPageState extends State<MallPage>
                 for (final kw in hotKws)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: ActionChip(
+                    child: DesignActionChip(
                       label: Text(kw),
-                      visualDensity: VisualDensity.compact,
                       onPressed: () {
                         _searchTextCtr.text = kw;
                         _runSearchOrShop();
@@ -870,10 +1044,9 @@ class _MallPageState extends State<MallPage>
               ])
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
+                  child: DesignChoiceChip(
                     label: Text(entry.$2),
                     selected: _searchSort == entry.$1,
-                    visualDensity: VisualDensity.compact,
                     onSelected: (_) {
                       setState(() => _searchSort = entry.$1);
                       _runSearchOrShop();
@@ -911,7 +1084,9 @@ class _MallPageState extends State<MallPage>
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Icon(Icons.expand_more_rounded),
+                            : DesignThemeIcon.adapt(
+                                const Icon(Icons.expand_more_rounded),
+                              ),
                         label: Text(
                           _loadingMoreSearch ? '加载中...' : '加载更多商品',
                         ),
@@ -959,286 +1134,341 @@ class _MallPageState extends State<MallPage>
   }
 
   Widget _buildCartOrdersTab(ThemeData theme, ColorScheme cs) {
+    final cartSummary = _cartState is Success<MallCartSummary>
+        ? (_cartState as Success<MallCartSummary>).response
+        : null;
+    final cartLines = cartSummary?.cartLines ?? const <MallCartLineItem>[];
+    final selectedLines = cartLines
+        .where((l) => _selectedCartIds.contains(l.cartId))
+        .toList();
+    final allChecked =
+        cartLines.isNotEmpty && selectedLines.length == cartLines.length;
+    final selectedYuan = selectedLines.fold<double>(
+      0,
+      (sum, l) => sum + l.priceYuan * l.count,
+    );
+    final coupon = cartSummary?.availableCoupon;
+    final orderList = _ordersState is Success<List<MallOrderItem>>
+        ? (_ordersState as Success<List<MallOrderItem>>).response
+        : const <MallOrderItem>[];
+
     return RefreshIndicator(
       onRefresh: _loadCartAndOrders,
-      child: ListView(
-        padding: const EdgeInsets.all(14),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+      child: CustomScrollView(
+        cacheExtent: 500,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+            sliver: SliverToBoxAdapter(
+              child: Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.shopping_cart_outlined, color: cs.primary),
-                      const SizedBox(width: 8),
-                      Text(
-                        '会员购购物车',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const Spacer(),
-                      TextButton.icon(
-                        onPressed: () {
-                          if (!Accounts.main.isLogin) {
-                            SmartDialog.showToast('请先登录账号');
-                            return;
-                          }
-                          showMallAddressManagerDialog(context);
-                        },
-                        icon: const Icon(Icons.location_on_outlined, size: 17),
-                        label: const Text('收货地址'),
-                      ),
-                      TextButton.icon(
-                        onPressed: () => Get.toNamed(
-                          '/webview',
-                          parameters: {
-                            'url': 'https://mall.bilibili.com/neul-next/index.html?page=mall-trade_cart',
-                            'uaType': 'biliApp',
-                          },
-                        ),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                        label: const Text('H5 购物车'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  switch (_cartState) {
-                    Loading() => const LinearProgressIndicator(),
-                    Error(:final errMsg) => Text(
-                        errMsg ?? '未能同步购物车',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    Success(:final response) => () {
-                        if (response.cartLines.isEmpty && response.items.isEmpty) {
-                          return Text(
-                            '购物车当前暂无商品（共 ${response.totalCount} 件）',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          );
-                        }
-                        if (response.cartLines.isEmpty) {
-                          return SizedBox(
-                            height: 112,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: response.items.length,
-                              separatorBuilder: (_, _) => const SizedBox(width: 10),
-                              itemBuilder: (_, i) {
-                                final g = response.items[i];
-                                return SizedBox(
-                                  width: 230,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(10),
-                                    onTap: () => _openGoodsDetail(g),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(8),
-                                      decoration: BoxDecoration(
-                                        color: cs.surfaceContainerHighest
-                                            .withValues(alpha: 0.45),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          ClipRRect(
-                                            borderRadius: BorderRadius.circular(8),
-                                            child: NetworkImgLayer(
-                                              src: g.coverUrl,
-                                              width: 72,
-                                              height: 72,
-                                              type: ImageType.emote,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Text(
-                                                  g.name,
-                                                  maxLines: 2,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: theme.textTheme.bodySmall
-                                                      ?.copyWith(
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 6),
-                                                Text(
-                                                  '${g.pricePrefix}${g.priceDesc}',
-                                                  style: theme.textTheme.labelLarge
-                                                      ?.copyWith(
-                                                    color: cs.primary,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          );
-                        }
-
-                        final selectedLines = response.cartLines
-                            .where((l) => _selectedCartIds.contains(l.cartId))
-                            .toList();
-                        final allChecked = selectedLines.length ==
-                            response.cartLines.length;
-                        final selectedYuan = selectedLines.fold<double>(
-                          0,
-                          (sum, l) => sum + l.priceYuan * l.count,
-                        );
-                        final coupon = response.availableCoupon;
-
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (coupon != null)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: cs.tertiaryContainer.withValues(alpha: 0.45),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.confirmation_number_outlined,
-                                      size: 16,
-                                      color: cs.tertiary,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        '${coupon.title}${coupon.desc.isNotEmpty ? ' · ${coupon.desc}' : ''}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 12),
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () async {
-                                        final cRes = await MallHttp.receiveCoupon(
-                                          sourceId: coupon.sourceId,
-                                          sourceAuthorityId: coupon.sourceAuthorityId,
-                                        );
-                                        if (cRes.isSuccess) {
-                                          SmartDialog.showToast('优惠券已领取');
-                                          _loadCartAndOrders();
-                                        } else {
-                                          cRes.toast();
-                                        }
-                                      },
-                                      child: const Text('一键领券'),
-                                    ),
-                                  ],
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              DesignThemeIcon(
+                                role: AppIconRole.cart,
+                                color: cs.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '会员购购物车',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                            for (final line in response.cartLines)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: cs.surfaceContainerHighest.withValues(
-                                    alpha: 0.4,
-                                  ),
-                                  borderRadius: BorderRadius.circular(10),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 4,
+                            children: [
+                              TextButton.icon(
+                                onPressed: () {
+                                  if (!Accounts.main.isLogin) {
+                                    SmartDialog.showToast('请先登录账号');
+                                    return;
+                                  }
+                                  showMallAddressManagerDialog(context);
+                                },
+                                icon: const DesignThemeIcon(
+                                  role: AppIconRole.location,
+                                  size: 17,
                                 ),
-                                child: Row(
+                                label: const Text('收货地址'),
+                              ),
+                              TextButton.icon(
+                                onPressed: () => Get.toNamed(
+                                  '/webview',
+                                  parameters: {
+                                    'url':
+                                        'https://mall.bilibili.com/neul-next/index.html?page=mall-trade_cart',
+                                    'uaType': 'biliApp',
+                                  },
+                                ),
+                                icon: const DesignThemeIcon(
+                                  role: AppIconRole.openExternal,
+                                  size: 16,
+                                ),
+                                label: const Text('H5 购物车'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (_cartState is Loading)
+                        const LinearProgressIndicator()
+                      else if (_cartState case Error(:final errMsg))
+                        Text(
+                          errMsg ?? '未能同步购物车',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        )
+                      else if (cartSummary != null &&
+                          cartLines.isEmpty &&
+                          cartSummary.items.isEmpty)
+                        Text(
+                          '购物车当前暂无商品（共 ${cartSummary.totalCount} 件）',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        )
+                      else if (cartSummary != null && cartLines.isEmpty)
+                        SizedBox(
+                          height: 112,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: cartSummary.items.length,
+                            separatorBuilder: (_, _) => const SizedBox(width: 10),
+                            itemBuilder: (_, i) {
+                              final g = cartSummary.items[i];
+                              return SizedBox(
+                                width: 230,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => _openGoodsDetail(g),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: cs.surfaceContainerHighest
+                                          .withValues(alpha: 0.45),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(8),
+                                          child: NetworkImgLayer(
+                                            src: g.coverUrl,
+                                            width: 72,
+                                            height: 72,
+                                            type: ImageType.emote,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Text(
+                                                g.name,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: theme.textTheme.bodySmall
+                                                    ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                '${g.pricePrefix}${g.priceDesc}',
+                                                style: theme.textTheme.labelLarge
+                                                    ?.copyWith(
+                                                  color: cs.primary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      if (coupon != null)
+                        Container(
+                          margin: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.tertiaryContainer.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              DesignThemeIcon.adapt(
+                                Icon(
+                                  Icons.confirmation_number_outlined,
+                                  size: 16,
+                                  color: cs.tertiary,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${coupon.title}${coupon.desc.isNotEmpty ? ' · ${coupon.desc}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () async {
+                                  final cRes = await MallHttp.receiveCoupon(
+                                    sourceId: coupon.sourceId,
+                                    sourceAuthorityId: coupon.sourceAuthorityId,
+                                  );
+                                  if (cRes.isSuccess) {
+                                    SmartDialog.showToast('优惠券已领取');
+                                    _loadCartAndOrders();
+                                  } else {
+                                    cRes.toast();
+                                  }
+                                },
+                                child: const Text('一键领券'),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (cartLines.isNotEmpty) ...[
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              sliver: SliverList.builder(
+                itemCount: cartLines.length,
+                itemBuilder: (ctx, idx) {
+                  final line = cartLines[idx];
+                  return RepaintBoundary(
+                    key: ValueKey('cart_${line.cartId}_${line.skuId}'),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest.withValues(
+                          alpha: 0.4,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: _selectedCartIds.contains(line.cartId),
+                            onChanged: (v) {
+                              setState(() {
+                                if (v == true) {
+                                  _selectedCartIds.add(line.cartId);
+                                } else {
+                                  _selectedCartIds.remove(line.cartId);
+                                }
+                              });
+                              _syncCartSelectionToServer(cartLines);
+                            },
+                          ),
+                          InkWell(
+                            onTap: () => _openGoodsDetail(line.toGoodsItem()),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: NetworkImgLayer(
+                                src: line.coverUrl,
+                                width: 60,
+                                height: 60,
+                                type: ImageType.emote,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                InkWell(
+                                  onTap: () =>
+                                      _openGoodsDetail(line.toGoodsItem()),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        line.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${line.shopName}${line.skuSpec.isNotEmpty ? ' · ${line.skuSpec}' : ''}${line.isPresale ? ' · 预售' : ''}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: cs.outline,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
                                   children: [
-                                    Checkbox(
-                                      value: _selectedCartIds.contains(line.cartId),
-                                      onChanged: (v) {
-                                        setState(() {
-                                          if (v == true) {
-                                            _selectedCartIds.add(line.cartId);
-                                          } else {
-                                            _selectedCartIds.remove(line.cartId);
-                                          }
-                                        });
-                                      },
-                                    ),
-                                    InkWell(
-                                      onTap: () => _openGoodsDetail(line.toGoodsItem()),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: NetworkImgLayer(
-                                          src: line.coverUrl,
-                                          width: 60,
-                                          height: 60,
-                                          type: ImageType.emote,
-                                        ),
+                                    Text(
+                                      '¥${line.priceYuan.toStringAsFixed(2)}',
+                                      style: theme.textTheme.labelLarge
+                                          ?.copyWith(
+                                        color: const Color(0xFFFF6699),
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: InkWell(
-                                        onTap: () => _openGoodsDetail(line.toGoodsItem()),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              line.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.bodyMedium
-                                                  ?.copyWith(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${line.shopName}${line.skuSpec.isNotEmpty ? ' · ${line.skuSpec}' : ''}${line.isPresale ? ' · 预售' : ''}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: cs.outline,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              '¥${line.priceYuan.toStringAsFixed(2)}',
-                                              style: theme.textTheme.labelLarge
-                                                  ?.copyWith(
-                                                color: const Color(0xFFFF6699),
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
+                                    const Spacer(),
                                     IconButton(
                                       visualDensity: VisualDensity.compact,
                                       iconSize: 18,
                                       onPressed: _cartBusy
                                           ? null
                                           : () => _updateCartLineQty(
-                                                line,
-                                                line.count - 1,
-                                              ),
-                                      icon: const Icon(Icons.remove_circle_outline),
+                                              line,
+                                              line.count - 1,
+                                            ),
+                                      icon: const DesignThemeIcon(
+                                        role: AppIconRole.minus,
+                                      ),
                                     ),
                                     Text(
                                       '${line.count}',
@@ -1252,10 +1482,12 @@ class _MallPageState extends State<MallPage>
                                       onPressed: _cartBusy
                                           ? null
                                           : () => _updateCartLineQty(
-                                                line,
-                                                line.count + 1,
-                                              ),
-                                      icon: const Icon(Icons.add_circle_outline),
+                                              line,
+                                              line.count + 1,
+                                            ),
+                                      icon: const DesignThemeIcon(
+                                        role: AppIconRole.add,
+                                      ),
                                     ),
                                     IconButton(
                                       tooltip: '移出购物车',
@@ -1265,13 +1497,39 @@ class _MallPageState extends State<MallPage>
                                       onPressed: _cartBusy
                                           ? null
                                           : () => _updateCartLineQty(line, 0),
-                                      icon: const Icon(Icons.delete_outline_rounded),
+                                      icon: const DesignThemeIcon(
+                                        role: AppIconRole.delete,
+                                      ),
                                     ),
                                   ],
                                 ),
-                              ),
-                            const Divider(height: 16),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              sliver: SliverToBoxAdapter(
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
+                    child: Column(
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
                             Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Checkbox(
                                   value: allChecked,
@@ -1280,14 +1538,21 @@ class _MallPageState extends State<MallPage>
                                       _selectedCartIds.clear();
                                       if (v == true) {
                                         _selectedCartIds.addAll(
-                                          response.cartLines.map((e) => e.cartId),
+                                          cartLines.map((e) => e.cartId),
                                         );
                                       }
                                     });
+                                    _syncCartSelectionToServer(cartLines);
                                   },
                                 ),
                                 const Text('全选'),
-                                const Spacer(),
+                              ],
+                            ),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
                                 Text(
                                   '已选 ${selectedLines.length} 款 · ¥${selectedYuan.toStringAsFixed(2)}',
                                   style: theme.textTheme.titleSmall?.copyWith(
@@ -1295,219 +1560,270 @@ class _MallPageState extends State<MallPage>
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                const SizedBox(width: 10),
                                 FilledButton.icon(
                                   onPressed: selectedLines.isEmpty
                                       ? null
                                       : () => showNativeCartCheckoutDialog(
-                                            context,
-                                            items: selectedLines,
-                                            onCompleted: _loadCartAndOrders,
-                                          ),
-                                  icon: const Icon(
-                                    Icons.shopping_bag_rounded,
-                                    size: 17,
+                                          context,
+                                          items: selectedLines,
+                                          onCompleted: _loadCartAndOrders,
+                                        ),
+                                  icon: DesignThemeIcon.adapt(
+                                    const Icon(
+                                      Icons.shopping_bag_rounded,
+                                      size: 17,
+                                    ),
                                   ),
                                   label: Text('去结算 (${selectedLines.length})'),
                                 ),
                               ],
                             ),
-                            if (response.hasMore)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: Center(
-                                  child: OutlinedButton.icon(
-                                    onPressed: _loadingMoreCart
-                                        ? null
-                                        : _loadMoreCartPage,
-                                    icon: _loadingMoreCart
-                                        ? const SizedBox(
-                                            width: 14,
-                                            height: 14,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : const Icon(Icons.expand_more_rounded),
-                                    label: Text(
-                                      _loadingMoreCart ? '加载中...' : '加载更多购物车',
-                                    ),
-                                  ),
+                          ],
+                        ),
+                        if (cartSummary?.hasMore == true)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Center(
+                              child: OutlinedButton.icon(
+                                onPressed: _loadingMoreCart
+                                    ? null
+                                    : _loadMoreCartPage,
+                                icon: _loadingMoreCart
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : DesignThemeIcon.adapt(
+                                const Icon(Icons.expand_more_rounded),
+                              ),
+                                label: Text(
+                                  _loadingMoreCart ? '加载中...' : '加载更多购物车',
                                 ),
                               ),
-                          ],
-                        );
-                      }(),
-                  },
-                ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _orderSearchCtr,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: '搜索订单号 / 商品名称 / 店铺名',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    suffixIcon: _orderSearchCtr.text.isNotEmpty
-                        ? IconButton(
-                            onPressed: () {
-                              _orderSearchCtr.clear();
-                              _loadCartAndOrders();
-                            },
-                            icon: const Icon(Icons.clear_rounded, size: 16),
-                          )
-                        : null,
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+          ],
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _orderSearchCtr,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: '搜索订单号 / 商品名称 / 店铺名',
+                            prefixIcon: const DesignThemeIcon(
+                              role: AppIconRole.search,
+                              size: 18,
+                            ),
+                            suffixIcon: _orderSearchCtr.text.isNotEmpty
+                                ? IconButton(
+                                    onPressed: () {
+                                      _orderSearchDebounceTimer?.cancel();
+                                      _orderSearchCtr.clear();
+                                      setState(() {});
+                                      _loadCartAndOrders();
+                                    },
+                                    icon: const DesignThemeIcon(
+                                      role: AppIconRole.close,
+                                      size: 16,
+                                    ),
+                                  )
+                                : null,
+                            isDense: true,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onChanged: (_) {
+                            setState(() {});
+                            _orderSearchDebounceTimer?.cancel();
+                            _orderSearchDebounceTimer = Timer(
+                              const Duration(milliseconds: 350),
+                              () {
+                                if (mounted) _loadCartAndOrders();
+                              },
+                            );
+                          },
+                          onSubmitted: (_) {
+                            _orderSearchDebounceTimer?.cancel();
+                            _loadCartAndOrders();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        onPressed: _loadCartAndOrders,
+                        child: const Text('查订单'),
+                      ),
+                    ],
                   ),
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _loadCartAndOrders(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                onPressed: _loadCartAndOrders,
-                child: const Text('查订单'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final st in const [
-                (0, '全部订单'),
-                (1, '待付款'),
-                (3, '待收货'),
-                (4, '已完成/售后'),
-              ])
-                ChoiceChip(
-                  label: Text(st.$2),
-                  selected: _orderStatusFilter == st.$1,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) {
-                    setState(() => _orderStatusFilter = st.$1);
-                    _loadCartAndOrders();
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          switch (_ordersState) {
-            Loading() => const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: CircularProgressIndicator(),
-                ),
-              ),
-            Error(:final errMsg) => Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Text(
-                    errMsg ?? '暂无法获取订单列表',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final st in const [
+                        (0, '全部订单'),
+                        (1, '待付款'),
+                        (2, '待发货'),
+                        (3, '待收货'),
+                        (4, '已完成/售后'),
+                      ])
+                        DesignChoiceChip(
+                          label: Text(st.$2),
+                          selected: _orderStatusFilter == st.$1,
+                          onSelected: (_) {
+                            setState(() => _orderStatusFilter = st.$1);
+                            _loadCartAndOrders();
+                          },
+                        ),
+                    ],
                   ),
-                ),
-              ),
-            Success(:final response) => response.isEmpty
-                ? Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Center(
-                        child: Text(
-                          '当前筛选条件下暂无会员购订单',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
+                  if (_ordersState is Loading)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: CircularProgressIndicator(),
+                      ),
+                    )
+                  else if (_ordersState case Error(:final errMsg))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Text(
+                            errMsg ?? '暂无法获取订单列表',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (orderList.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Center(
+                            child: Text(
+                              '当前筛选条件下暂无会员购订单',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  )
-                : Column(
-                    children: [
-                      for (final o in response)
-                        Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: ListTile(
-                            leading: o.coverUrl.isNotEmpty
-                                ? ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: NetworkImgLayer(
-                                      src: o.coverUrl,
-                                      width: 52,
-                                      height: 52,
-                                      type: ImageType.emote,
-                                    ),
-                                  )
-                                : const CircleAvatar(
-                                    child: Icon(Icons.receipt_long_outlined),
+                ],
+              ),
+            ),
+          ),
+          if (orderList.isNotEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+              sliver: SliverList.builder(
+                itemCount: orderList.length + (_orderHasMore ? 1 : 0),
+                itemBuilder: (_, idx) {
+                  if (idx == orderList.length) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Center(
+                        child: OutlinedButton.icon(
+                          onPressed: _loadingMoreOrders
+                              ? null
+                              : () {
+                                  _orderPage += 1;
+                                  _loadCartAndOrders(loadMoreOrders: true);
+                                },
+                          icon: _loadingMoreOrders
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
                                   ),
-                            title: Text(
-                              o.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              '${o.shopName} · ${o.statusDesc} · 共${o.itemCount}件',
-                            ),
-                            trailing: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                if (o.totalMoneyDesc.isNotEmpty)
-                                  Text(
-                                    o.totalMoneyDesc,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      color: cs.primary,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                const Text(
-                                  '查看详情 ›',
-                                  style: TextStyle(fontSize: 11),
+                                )
+                              : DesignThemeIcon.adapt(
+                                const Icon(Icons.expand_more_rounded),
+                              ),
+                          label: Text(
+                            _loadingMoreOrders ? '加载中...' : '加载更多订单',
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                  final o = orderList[idx];
+                  return RepaintBoundary(
+                    key: ValueKey('order_${o.orderId}'),
+                    child: Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: o.coverUrl.isNotEmpty
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: NetworkImgLayer(
+                                  src: o.coverUrl,
+                                  width: 52,
+                                  height: 52,
+                                  type: ImageType.emote,
                                 ),
-                              ],
-                            ),
-                            onTap: () => _openOrderDetailSheet(o),
-                          ),
+                              )
+                            : const CircleAvatar(
+                                child: Icon(Icons.receipt_long_outlined),
+                              ),
+                        title: Text(
+                          o.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      if (_orderHasMore)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: OutlinedButton.icon(
-                            onPressed: _loadingMoreOrders
-                                ? null
-                                : () {
-                                    _orderPage += 1;
-                                    _loadCartAndOrders(loadMoreOrders: true);
-                                  },
-                            icon: _loadingMoreOrders
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.expand_more_rounded),
-                            label: Text(
-                              _loadingMoreOrders ? '加载中...' : '加载更多订单',
-                            ),
-                          ),
+                        subtitle: Text(
+                          '${o.shopName} · ${o.statusDesc} · 共${o.itemCount}件',
                         ),
-                    ],
-                  ),
-          },
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            if (o.totalMoneyDesc.isNotEmpty)
+                              Text(
+                                o.totalMoneyDesc,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: cs.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            const Text(
+                              '查看详情 ›',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                          ],
+                        ),
+                        onTap: () => _openOrderDetailSheet(o),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
         ],
       ),
     );
@@ -1530,7 +1846,9 @@ class _MallPageState extends State<MallPage>
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.groups_rounded, color: cs.primary),
+                          DesignThemeIcon.adapt(
+                            Icon(Icons.groups_rounded, color: cs.primary),
+                          ),
                           const SizedBox(width: 8),
                           Text(
                             '加入好友的「一起看」放映室',
@@ -1568,7 +1886,9 @@ class _MallPageState extends State<MallPage>
                           const SizedBox(width: 10),
                           FilledButton.icon(
                             onPressed: _lookupTogetherRoom,
-                            icon: const Icon(Icons.meeting_room_outlined, size: 18),
+                            icon: DesignThemeIcon.adapt(
+                              const Icon(Icons.meeting_room_outlined, size: 18),
+                            ),
                             label: const Text('查询房间'),
                           ),
                         ],
@@ -1699,7 +2019,9 @@ class _MallPageState extends State<MallPage>
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.add_to_queue_rounded, color: cs.primary),
+                          DesignThemeIcon.adapt(
+                            Icon(Icons.add_to_queue_rounded, color: cs.primary),
+                          ),
                           const SizedBox(width: 8),
                           Text(
                             '发起新的一起看房间',
@@ -1744,7 +2066,7 @@ class _MallPageState extends State<MallPage>
                         ],
                       ),
                       const SizedBox(height: 8),
-                      SwitchListTile.adaptive(
+                      DesignSwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('允许通过邀请链接公开加入'),
                         value: _createOpenRoom,
@@ -1759,7 +2081,9 @@ class _MallPageState extends State<MallPage>
                                 height: 14,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Icon(Icons.live_tv_rounded, size: 18),
+                            : DesignThemeIcon.adapt(
+                                const Icon(Icons.live_tv_rounded, size: 18),
+                              ),
                         label: const Text('创建放映室并同步'),
                       ),
                     ],
@@ -1784,7 +2108,9 @@ class _MallPageState extends State<MallPage>
           children: [
             Row(
               children: [
-                Icon(Icons.movie_filter_rounded, color: cs.primary),
+                DesignThemeIcon.adapt(
+                  Icon(Icons.movie_filter_rounded, color: cs.primary),
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1798,7 +2124,10 @@ class _MallPageState extends State<MallPage>
                   visualDensity: VisualDensity.compact,
                   tooltip: '刷新片单',
                   onPressed: _loadFreyaCatalog,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.refresh,
+                    size: 18,
+                  ),
                 ),
               ],
             ),
@@ -1811,14 +2140,20 @@ class _MallPageState extends State<MallPage>
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
                       hintText: '搜索一起看片源（电影 / 番剧 / 纪录片…）',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      prefixIcon: const DesignThemeIcon(
+                        role: AppIconRole.search,
+                        size: 18,
+                      ),
                       suffixIcon: _freyaSearchTextCtr.text.isNotEmpty
                           ? IconButton(
                               onPressed: () {
                                 _freyaSearchTextCtr.clear();
                                 _searchOrFilterFreya();
                               },
-                              icon: const Icon(Icons.clear_rounded, size: 16),
+                              icon: const DesignThemeIcon(
+                                role: AppIconRole.close,
+                                size: 16,
+                              ),
                             )
                           : null,
                       isDense: true,
@@ -1845,7 +2180,7 @@ class _MallPageState extends State<MallPage>
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: FilterChip(
+                      child: DesignChoiceChip(
                         label: const Text('精选推荐'),
                         selected: _selectedFreyaTabType == null,
                         onSelected: (_) {
@@ -1857,7 +2192,7 @@ class _MallPageState extends State<MallPage>
                     for (final t in _freyaTabs)
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
-                        child: FilterChip(
+                        child: DesignChoiceChip(
                           label: Text(t.title),
                           selected: _selectedFreyaTabType == t.tabType,
                           onSelected: (_) {
@@ -1906,7 +2241,9 @@ class _MallPageState extends State<MallPage>
                             const SizedBox(height: 8),
                             OutlinedButton.icon(
                               onPressed: _loadFreyaCatalog,
-                              icon: const Icon(Icons.explore_outlined, size: 16),
+                              icon: DesignThemeIcon.adapt(
+                                const Icon(Icons.explore_outlined, size: 16),
+                              ),
                               label: const Text('拉取实时放映厅片单'),
                             ),
                           ],
@@ -2011,22 +2348,28 @@ class _MallPageState extends State<MallPage>
                                             spacing: 6,
                                             runSpacing: 6,
                                             children: [
-                                              ActionChip(
-                                                avatar: Icon(
-                                                  Icons.input_rounded,
-                                                  size: 14,
-                                                  color: cs.primary,
+                                              DesignActionChip(
+                                                label: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  spacing: 4,
+                                                  children: [
+                                                    DesignThemeIcon.adapt(
+                                                      Icon(
+                                                        Icons.input_rounded,
+                                                        size: 14,
+                                                        color: cs.primary,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      m.eps.isNotEmpty
+                                                          ? '一键填入选集 (EP ${m.eps.first.epId})'
+                                                          : '填入 Season ${m.seasonId}',
+                                                      style: const TextStyle(
+                                                        fontSize: 11.5,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                label: Text(
-                                                  m.eps.isNotEmpty
-                                                      ? '一键填入选集 (EP ${m.eps.first.epId})'
-                                                      : '填入 Season ${m.seasonId}',
-                                                  style: const TextStyle(
-                                                    fontSize: 11.5,
-                                                  ),
-                                                ),
-                                                visualDensity:
-                                                    VisualDensity.compact,
                                                 onPressed: () =>
                                                     _selectFreyaEpisode(
                                                   m,
@@ -2036,7 +2379,7 @@ class _MallPageState extends State<MallPage>
                                                 ),
                                               ),
                                               for (final ep in m.eps.take(4))
-                                                ChoiceChip(
+                                                DesignChoiceChip(
                                                   label: Text(
                                                     ep.indexTitle.isNotEmpty
                                                         ? ep.indexTitle
@@ -2050,8 +2393,6 @@ class _MallPageState extends State<MallPage>
                                                           '${ep.epId}' &&
                                                       _seasonIdTextCtr.text ==
                                                           '${m.seasonId}',
-                                                  visualDensity:
-                                                      VisualDensity.compact,
                                                   onSelected: (_) =>
                                                       _selectFreyaEpisode(
                                                     m,
@@ -2101,10 +2442,12 @@ class _MallPageState extends State<MallPage>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.storefront_outlined,
-                  size: 46,
-                  color: Theme.of(context).colorScheme.outline,
+                DesignThemeIcon.adapt(
+                  Icon(
+                    Icons.storefront_outlined,
+                    size: 46,
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(
@@ -2128,17 +2471,20 @@ class _MallPageState extends State<MallPage>
             final grid = RefreshIndicator(
               onRefresh: onRefresh,
               child: CustomScrollView(
+                cacheExtent: 600,
                 slivers: [
                   SliverPadding(
                     padding: const EdgeInsets.all(12),
                     sliver: SliverGrid(
                       delegate: SliverChildBuilderDelegate(
-                        (ctx, index) => _MallGoodsCard(
-                          item: response[index],
-                          onTap: () => _openGoodsDetail(response[index]),
-                          onTapShop: () => _openShop(response[index]),
-                          onToggleWish: () => _toggleWish(response[index]),
-                          onShare: () => _shareGoods(response[index]),
+                        (ctx, index) => RepaintBoundary(
+                          child: _MallGoodsCard(
+                            item: response[index],
+                            onTap: () => _openGoodsDetail(response[index]),
+                            onTapShop: () => _openShop(response[index]),
+                            onToggleWish: () => _toggleWish(response[index]),
+                            onShare: () => _shareGoods(response[index]),
+                          ),
                         ),
                         childCount: response.length,
                       ),
@@ -2146,7 +2492,7 @@ class _MallPageState extends State<MallPage>
                         crossAxisCount: cols,
                         mainAxisSpacing: 10,
                         crossAxisSpacing: 10,
-                        childAspectRatio: 0.66,
+                        childAspectRatio: cols <= 2 ? 0.62 : 0.66,
                       ),
                     ),
                   ),
@@ -2206,9 +2552,11 @@ class _MallGoodsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
     return Card(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      color: tokens.cardColor,
+      shape: tokens.cardShape(),
       child: InkWell(
         onTap: onTap,
         child: Column(
@@ -2229,10 +2577,12 @@ class _MallGoodsCard extends StatelessWidget {
                     else
                       ColoredBox(
                         color: cs.surfaceContainerHighest,
-                        child: Icon(
-                          Icons.shopping_bag_outlined,
-                          size: 38,
-                          color: cs.outline,
+                        child: DesignThemeIcon.adapt(
+                          Icon(
+                            Icons.shopping_bag_outlined,
+                            size: 38,
+                            color: cs.outline,
+                          ),
                         ),
                       ),
                     if (item.subType.isNotEmpty)
@@ -2258,8 +2608,10 @@ class _MallGoodsCard extends StatelessWidget {
                           onTap: onToggleWish,
                           child: Padding(
                             padding: const EdgeInsets.all(6),
-                            child: Icon(
-                              item.isWished
+                            child: DesignThemeIcon(
+                              role: AppIconRole.heart,
+                              selected: item.isWished,
+                              icon: item.isWished
                                   ? Icons.favorite_rounded
                                   : Icons.favorite_border_rounded,
                               size: 16,
@@ -2304,23 +2656,27 @@ class _MallGoodsCard extends StatelessWidget {
                   const SizedBox(height: 5),
                   Row(
                     children: [
-                      Text(
-                        item.priceDesc.isNotEmpty
-                            ? '${item.pricePrefix}${item.priceDesc}'
-                            : '点击查看价格',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: const Color(0xFFFF6699),
-                          fontWeight: FontWeight.w800,
+                      Expanded(
+                        child: Text(
+                          item.priceDesc.isNotEmpty
+                              ? '${item.pricePrefix}${item.priceDesc}'
+                              : '点击查看价格',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: const Color(0xFFFF6699),
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 4),
                       InkWell(
                         borderRadius: BorderRadius.circular(8),
                         onTap: onShare,
                         child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.share_outlined,
+                          padding: const EdgeInsets.all(8),
+                          child: DesignThemeIcon(
+                            role: AppIconRole.share,
                             size: 16,
                             color: cs.outline,
                           ),
@@ -2334,10 +2690,12 @@ class _MallGoodsCard extends StatelessWidget {
                       onTap: onTapShop,
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.storefront_outlined,
-                            size: 12,
-                            color: cs.outline,
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              Icons.storefront_outlined,
+                              size: 12,
+                              color: cs.outline,
+                            ),
                           ),
                           const SizedBox(width: 4),
                           Expanded(
@@ -2421,7 +2779,9 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
     final seenUrls = <String>{};
     final uniqueAtts = attachments.where((a) => seenUrls.add(a.url)).toList();
 
-    return AlertDialog(
+    return DesignAlertDialog(
+      maxWidth: 520,
+      titleIconRole: AppIconRole.cart,
       title: Text('订单详情 #${widget.order.orderId}'),
       content: SizedBox(
         width: 480,
@@ -2505,7 +2865,7 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
                               type: ImageType.emote,
                             ),
                           )
-                        : const Icon(Icons.inventory_2_outlined),
+                        : const DesignThemeIcon(role: AppIconRole.storage),
                     title: Text(row.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text('${row.skuSpec} × ${row.count}'),
                   ),
@@ -2515,7 +2875,11 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
                 const Divider(height: 18),
                 Row(
                   children: [
-                    Icon(Icons.download_for_offline_outlined, size: 18, color: cs.primary),
+                    DesignThemeIcon(
+                      role: AppIconRole.download,
+                      size: 18,
+                      color: cs.primary,
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       '数字附件 / 虚拟资源 (${uniqueAtts.length})',
@@ -2527,23 +2891,29 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
                 ),
                 const SizedBox(height: 8),
                 for (final att in uniqueAtts)
-                  Card.outlined(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    child: ListTile(
-                      dense: true,
-                      title: Text(att.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(att.url, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: _downloadingUrl == att.url
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : FilledButton.tonalIcon(
-                              onPressed: () => _download(att),
-                              icon: const Icon(Icons.download_rounded, size: 16),
-                              label: const Text('下载'),
-                            ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: DesignSurfaceCard(
+                      padding: EdgeInsets.zero,
+                      child: ListTile(
+                        dense: true,
+                        title: Text(att.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(att.url, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: _downloadingUrl == att.url
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : FilledButton.tonalIcon(
+                                onPressed: () => _download(att),
+                                icon: const DesignThemeIcon(
+                                  role: AppIconRole.download,
+                                  size: 16,
+                                ),
+                                label: const Text('下载'),
+                              ),
+                      ),
                     ),
                   ),
               ],
@@ -2555,12 +2925,32 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
         if ((detail?.expressNo ?? '').isNotEmpty || widget.order.status >= 3)
           TextButton.icon(
             onPressed: () => showMallExpressDialog(context, widget.order.orderId),
-            icon: const Icon(Icons.local_shipping_outlined, size: 17),
+            icon: DesignThemeIcon.adapt(
+              const Icon(Icons.local_shipping_outlined, size: 17),
+            ),
             label: const Text('查看物流'),
           ),
         if (detail?.canCancel == true || widget.order.status == 1)
           TextButton(
             onPressed: () async {
+              final confirmed = await showDesignDialog<bool>(
+                context: context,
+                builder: (ctx) => DesignAlertDialog(
+                  title: const Text('确认取消订单'),
+                  content: const Text('取消后该订单将关闭，确认继续取消吗？'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: const Text('再想想'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: const Text('确认取消'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true || !context.mounted) return;
               final res = await MallHttp.cancelOrder(widget.order.orderId);
               if (res is Success) {
                 SmartDialog.showToast('订单已取消');
@@ -2579,6 +2969,8 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
                 final res = await MallHttp.delayOrderReceipt(widget.order.orderId);
                 if (res is Success) {
                   SmartDialog.showToast('已延长收货时间');
+                  widget.onStatusUpdated();
+                  if (mounted) unawaited(_load());
                 } else if (res case Error(:final errMsg)) {
                   SmartDialog.showToast(errMsg ?? '延长收货失败');
                 }
@@ -2588,6 +2980,24 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
           if (detail?.canConfirm == true)
             TextButton(
               onPressed: () async {
+                final confirmed = await showDesignDialog<bool>(
+                  context: context,
+                  builder: (ctx) => DesignAlertDialog(
+                    title: const Text('确认收货'),
+                    content: const Text('请确认已收到商品并核对无误后再确认收货。'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(false),
+                        child: const Text('取消'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.of(ctx).pop(true),
+                        child: const Text('确认收货'),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed != true || !context.mounted) return;
                 final res = await MallHttp.confirmOrderReceipt(widget.order.orderId);
                 if (res is Success) {
                   SmartDialog.showToast('已确认收货');
@@ -2600,11 +3010,50 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
               child: const Text('确认收货'),
             ),
         ],
+        if (detail?.canRefund == true ||
+            widget.order.status == 2 ||
+            widget.order.status == 3 ||
+            widget.order.status == 4)
+          TextButton.icon(
+            onPressed: () {
+              final url = (detail?.afterSalesUrl ?? '').isNotEmpty
+                  ? detail!.afterSalesUrl
+                  : 'https://mall.bilibili.com/neul-next/index.html?page=mall-trade_refund&orderId=${widget.order.orderId}';
+              Navigator.of(context).pop();
+              Get.toNamed(
+                '/webview',
+                parameters: {'url': url, 'uaType': 'biliApp'},
+              );
+            },
+            icon: DesignThemeIcon.adapt(
+              const Icon(Icons.support_agent_outlined, size: 17),
+            ),
+            label: const Text('售后/退款'),
+          ),
         if (detail?.canDelete == true ||
             widget.order.status == 4 ||
             widget.order.status == 5)
           TextButton(
             onPressed: () async {
+              final confirmed = await showDesignDialog<bool>(
+                context: context,
+                builder: (ctx) => DesignAlertDialog(
+                  titleIconRole: AppIconRole.delete,
+                  title: const Text('删除订单记录'),
+                  content: const Text('删除后订单将从列表中移除，确定删除吗？'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: const Text('确认删除'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true || !context.mounted) return;
               final res = await MallHttp.deleteOrder(widget.order.orderId);
               if (res is Success) {
                 SmartDialog.showToast('已删除订单');
@@ -2627,10 +3076,11 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
                     : widget.order.detailUrl;
               }
               if (context.mounted) Navigator.of(context).pop();
-              Get.toNamed(
+              await Get.toNamed(
                 '/webview',
                 parameters: {'url': url, 'uaType': 'biliApp'},
               );
+              widget.onStatusUpdated();
             },
             child: const Text('继续支付'),
           ),

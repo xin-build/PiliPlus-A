@@ -12,7 +12,9 @@ import 'package:PiliPlus/models/dynamics/vote_model.dart';
 import 'package:PiliPlus/models_new/followee_votes/vote.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/vote_decoration.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -156,57 +158,60 @@ class _VotePanelState extends State<VotePanel> {
               return GestureDetector(
                 behavior: .opaque,
                 onTap: () {
-                  showDialog(
+                  showDesignDialog(
                     context: context,
                     builder: (context) {
                       final colorScheme = ColorScheme.of(context);
-                      return SimpleDialog(
-                        clipBehavior: .hardEdge,
+                      return DesignAlertDialog(
                         title: const Text('关注的人的投票'),
                         contentPadding: const .only(bottom: 12),
-                        titlePadding: const .fromLTRB(20, 20, 20, 10),
-                        children: list
-                            .map(
-                              (e) => ListTile(
-                                dense: true,
-                                onTap: () =>
-                                    Get.toNamed('/member?mid=${e.mid}'),
-                                leading: NetworkImgLayer(
-                                  src: e.face,
-                                  width: 40,
-                                  height: 40,
-                                  type: .avatar,
-                                ),
-                                title: Text.rich(
-                                  style: const TextStyle(fontSize: 13),
-                                  TextSpan(
-                                    children: [
-                                      TextSpan(text: e.name),
+                        content: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: list
+                                .map(
+                                  (e) => ListTile(
+                                    dense: true,
+                                    onTap: () =>
+                                        Get.toNamed('/member?mid=${e.mid}'),
+                                    leading: NetworkImgLayer(
+                                      src: e.face,
+                                      width: 40,
+                                      height: 40,
+                                      type: .avatar,
+                                    ),
+                                    title: Text.rich(
+                                      style: const TextStyle(fontSize: 13),
                                       TextSpan(
-                                        text: ' 投给了',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: colorScheme.outline,
-                                        ),
+                                        children: [
+                                          TextSpan(text: e.name),
+                                          TextSpan(
+                                            text: ' 投给了',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: colorScheme.outline,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
+                                    subtitle: Text(
+                                      style: const TextStyle(fontSize: 13),
+                                      e.votes
+                                          .map(
+                                            (vote) => _voteInfo.options
+                                                .firstWhereOrNull(
+                                                  (e) => e.optIdx == vote,
+                                                )
+                                                ?.optDesc,
+                                          )
+                                          .join('、'),
+                                    ),
                                   ),
-                                ),
-                                subtitle: Text(
-                                  style: const TextStyle(fontSize: 13),
-                                  e.votes
-                                      .map(
-                                        (vote) => _voteInfo.options
-                                            .firstWhereOrNull(
-                                              (e) => e.optIdx == vote,
-                                            )
-                                            ?.optDesc,
-                                      )
-                                      .join('、'),
-                                ),
-                              ),
-                            )
-                            .toList(),
+                                )
+                                .toList(),
+                          ),
+                        ),
                       );
                     },
                   );
@@ -218,10 +223,10 @@ class _VotePanelState extends State<VotePanel> {
                       colorScheme: theme.colorScheme,
                       users: list.take(3),
                     ),
-                    Icon(
+                    DesignThemeIcon(
+                      role: AppIconRole.chevronRight,
                       size: 18,
                       color: theme.colorScheme.outline.withValues(alpha: .7),
-                      Icons.keyboard_arrow_right,
                     ),
                   ],
                 ),
@@ -537,23 +542,31 @@ Future<void> showVoteDialog(
   final voteInfo = await DynamicsHttp.voteInfo(voteId);
   if (context.mounted) {
     if (voteInfo case Success(:final response)) {
-      showDialog(
+      showDesignDialog(
         context: context,
-        builder: (context) => Dialog(
-          constraints: const BoxConstraints(minWidth: 280, maxWidth: 625),
-          child: Padding(
-            padding: const .all(24),
-            child: VotePanel(
-              voteInfo: response,
-              onVote: (votes, anonymous) => DynamicsHttp.doVote(
-                voteId: voteId,
-                votes: votes.toList(),
-                anonymous: anonymous,
-                dynamicId: dynamicId,
+        builder: (context) {
+          final tokens = AppDesign.of(context);
+          return Dialog(
+            backgroundColor: tokens.isMaterial ? null : tokens.cardColor,
+            surfaceTintColor: Colors.transparent,
+            shape: tokens.cardShape(
+              radius: tokens.isMaterial ? 24.0 : tokens.cardRadius,
+            ),
+            constraints: const BoxConstraints(minWidth: 280, maxWidth: 625),
+            child: Padding(
+              padding: const .all(24),
+              child: VotePanel(
+                voteInfo: response,
+                onVote: (votes, anonymous) => DynamicsHttp.doVote(
+                  voteId: voteId,
+                  votes: votes.toList(),
+                  anonymous: anonymous,
+                  dynamicId: dynamicId,
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       );
     } else {
       voteInfo.toast();

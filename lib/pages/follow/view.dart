@@ -12,7 +12,9 @@ import 'package:PiliPlus/pages/follow/child/child_controller.dart';
 import 'package:PiliPlus/pages/follow/child/child_view.dart';
 import 'package:PiliPlus/pages/follow/controller.dart';
 import 'package:PiliPlus/pages/follow_tag_sort/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
@@ -85,11 +87,14 @@ class _FollowPageState extends State<FollowPage>
                   right: kFloatingActionButtonMargin + padding.right,
                   bottom: kFloatingActionButtonMargin + padding.bottom,
                 ),
-                child: FloatingActionButton.extended(
+                child: DesignFab(
                   onPressed: _followController.toggleOrderType,
-                  icon: const Icon(Icons.format_list_bulleted, size: 20),
                   label: Obx(
                     () => Text(_followController.orderType.value.title),
+                  ),
+                  child: const DesignThemeIcon(
+                    role: AppIconRole.listToc,
+                    size: 20,
                   ),
                 ),
               ),
@@ -113,7 +118,7 @@ class _FollowPageState extends State<FollowPage>
                 context,
                 _followController.onCreateFavTag,
               ),
-              icon: const Icon(Icons.add),
+              icon: const DesignThemeIcon(role: AppIconRole.add),
               tooltip: '新建分组',
             ),
             IconButton(
@@ -123,7 +128,7 @@ class _FollowPageState extends State<FollowPage>
                 }
                 Get.to(FollowTagSortPage(controller: _followController));
               },
-              icon: const Icon(Icons.sort),
+              icon: const DesignThemeIcon(role: AppIconRole.sort),
               tooltip: '分组排序',
             ),
             IconButton(
@@ -133,11 +138,11 @@ class _FollowPageState extends State<FollowPage>
                   'mid': _followController.mid,
                 },
               ),
-              icon: const Icon(Icons.search_outlined),
+              icon: const DesignThemeIcon(role: AppIconRole.search),
               tooltip: '搜索',
             ),
-            PopupMenuButton(
-              icon: const Icon(Icons.more_vert),
+            DesignPopupMenuButton(
+              icon: const DesignThemeIcon(role: AppIconRole.more),
               itemBuilder: (context) => [
                 PopupMenuItem(
                   onTap: () => Get.toNamed('/blackListPage'),
@@ -145,7 +150,7 @@ class _FollowPageState extends State<FollowPage>
                     spacing: 10,
                     mainAxisSize: .min,
                     children: [
-                      Icon(Icons.block, size: 19),
+                      DesignThemeIcon(role: AppIconRole.block, size: 19),
                       Text('黑名单管理'),
                     ],
                   ),
@@ -171,10 +176,8 @@ class _FollowPageState extends State<FollowPage>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ViewSafeArea(
-            child: TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              controller: _followController.tabController,
+            child: DesignTabBar(
+              controller: _followController.tabController!,
               tabs: List.generate(_followController.tabs.length, (index) {
                 return Obx(() {
                   final item = _followController.tabs[index];
@@ -195,7 +198,10 @@ class _FollowPageState extends State<FollowPage>
                             Text(
                               '${item.name}${count != null ? '($count)' : ''} ',
                             ),
-                            const Icon(Icons.menu, size: 18),
+                            const DesignThemeIcon(
+                              role: AppIconRole.menu,
+                              size: 18,
+                            ),
                           ],
                         ),
                       ),
@@ -209,9 +215,6 @@ class _FollowPageState extends State<FollowPage>
               onTap: (value) {
                 if (!_followController.tabController!.indexIsChanging) {
                   final item = _followController.tabs[value];
-                  // if (_isCustomTag(item.tagid)) {
-                  //   _onHandleTag(value, item);
-                  // }
                   try {
                     Get.find<FollowChildController>(
                       tag: '$_tag${item.tagid}',

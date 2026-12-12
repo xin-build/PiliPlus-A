@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 Widget iconButton({
@@ -17,16 +18,17 @@ Widget iconButton({
     backgroundColor = colorScheme.secondaryContainer;
     foregroundColor = colorScheme.onSecondaryContainer;
   }
+  final resolvedIconSize = iconSize ?? size / 2;
   return SizedBox(
     width: size,
     height: size,
     child: IconButton(
-      icon: icon,
+      icon: DesignThemeIcon.adapt(icon, size: resolvedIconSize),
       tooltip: tooltip,
       onPressed: onPressed,
       style: IconButton.styleFrom(
         padding: EdgeInsets.zero,
-        iconSize: iconSize ?? size / 2,
+        iconSize: resolvedIconSize,
         backgroundColor: backgroundColor,
         foregroundColor: foregroundColor,
       ),

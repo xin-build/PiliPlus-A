@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:PiliPlus/ai_agent/core/context_compactor.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
 import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
+import 'package:PiliPlus/common/widgets/motion_widgets.dart';
 import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/pages/ai_agent/widgets/channel_editor_dialog.dart';
 import 'package:PiliPlus/pages/ai_agent/widgets/composer_autocomplete_overlay.dart';
+import 'package:PiliPlus/pages/ai_agent/widgets/linux_container_tab.dart';
 import 'package:PiliPlus/pages/ai_agent/widgets/markdown_message_view.dart';
+import 'package:PiliPlus/pages/ai_agent/widgets/proxy_tab.dart';
 import 'package:PiliPlus/pages/ai_agent/widgets/usage_dashboard_tab.dart';
 import 'package:PiliPlus/pages/ai_agent/widgets/workspace_sandbox_tab.dart';
 import 'package:PiliPlus/pages/file_manager/view.dart';
@@ -16,6 +20,10 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/services/file_manager/file_manager_service.dart';
 import 'package:PiliPlus/services/msg_notice_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:collection/collection.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -42,24 +50,38 @@ class _AiAgentPageState extends State<AiAgentPage> {
     (label: '使用数据与账单', icon: Icons.analytics_outlined),
     (label: '工作区与沙箱', icon: Icons.science_outlined),
     (label: '文件管家 · 外部桥', icon: Icons.folder_copy_outlined),
+    (label: 'Linux 容器 · ACP', icon: Icons.terminal_rounded),
+    (label: '内置代理 · 内核', icon: Icons.vpn_lock_rounded),
   ];
 
   late final AiAgentController _ctr;
   late int _sectionIndex;
+  late int _prevSectionIndex;
 
   final TextEditingController _inputCtr = TextEditingController();
   final FocusNode _inputFocus = FocusNode();
   final ScrollController _scrollCtr = ScrollController();
+  final ScrollController _mobileNavCtr = ScrollController();
+  late final List<GlobalKey> _mobilePillKeys = List.generate(
+    _sections.length,
+    (_) => GlobalKey(),
+  );
 
   final TextEditingController _personaCtr = TextEditingController();
   final TextEditingController _checklistCtr = TextEditingController();
   final TextEditingController _memorySearchCtr = TextEditingController();
+  final TextEditingController _sessionFilterCtr = TextEditingController();
 
   final List<AgentMessagePart> _pendingAttachments = [];
   final Map<String, String> _channelProbeStatus = {};
   bool _testingAllChannels = false;
   bool _initializedAutonomousCtr = false;
   bool _expandLiveReasoning = false;
+  final ValueNotifier<bool> _showScrollDownNotifier = ValueNotifier<bool>(
+    false,
+  );
+  bool _quickPromptsVisible = false;
+  String _sessionQuery = '';
   String _auditFilter = 'all';
   String? _quotedMessageId;
   String? _quotedPreview;
@@ -71,6 +93,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
         ? Get.find<AiAgentController>()
         : Get.put(AiAgentController(), permanent: true);
     _sectionIndex = widget.initialTabIndex.clamp(0, _sections.length - 1);
+    _prevSectionIndex = _sectionIndex;
     unawaited(_ctr.ensureReady().then((_) {
       if (!mounted) return;
       _syncAutonomousTextFields();
@@ -91,26 +114,103 @@ class _AiAgentPageState extends State<AiAgentPage> {
     _inputCtr.dispose();
     _inputFocus.dispose();
     _scrollCtr.dispose();
+    _mobileNavCtr.dispose();
     _personaCtr.dispose();
     _checklistCtr.dispose();
     _memorySearchCtr.dispose();
+    _sessionFilterCtr.dispose();
+    _showScrollDownNotifier.dispose();
     super.dispose();
   }
 
   void _selectSection(int idx) {
     if (_sectionIndex == idx) return;
-    setState(() => _sectionIndex = idx);
+    setState(() {
+      _prevSectionIndex = _sectionIndex;
+      _sectionIndex = idx;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final pillCtx = _mobilePillKeys[idx].currentContext;
+      if (pillCtx != null) {
+        Scrollable.ensureVisible(
+          pillCtx,
+          alignment: 0.5,
+          duration: AppMotion.tabDuration,
+          curve: AppMotion.decelerateCurve,
+        );
+      }
+    });
   }
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollCtr.hasClients) return;
-      _scrollCtr.animateTo(
-        _scrollCtr.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
+      final dur = AppMotion.tabDuration;
+      if (dur <= Duration.zero) {
+        _scrollCtr.jumpTo(_scrollCtr.position.maxScrollExtent);
+      } else {
+        _scrollCtr.animateTo(
+          _scrollCtr.position.maxScrollExtent,
+          duration: dur,
+          curve: AppMotion.decelerateCurve,
+        );
+      }
+      if (mounted && _showScrollDownNotifier.value) {
+        _showScrollDownNotifier.value = false;
+      }
     });
+  }
+
+  Future<void> _exportActiveSessionMarkdown(AgentSession session) async {
+    final buf = StringBuffer()
+      ..writeln('# ${session.title}')
+      ..writeln()
+      ..writeln('- 导出时间: ${DateTime.now().toIso8601String()}')
+      ..writeln('- 消息条数: ${session.messages.length}')
+      ..writeln();
+    for (final m in session.messages) {
+      final role = switch (m.role) {
+        AgentMessageRole.user => '用户',
+        AgentMessageRole.assistant => 'AI 助手',
+        AgentMessageRole.tool => '工具',
+        AgentMessageRole.system => '系统',
+      };
+      buf.writeln('## $role');
+      final reasoning = m.reasoningText.trim();
+      if (reasoning.isNotEmpty) {
+        buf
+          ..writeln('> 思考过程：${reasoning.replaceAll('\n', '\n> ')}')
+          ..writeln();
+      }
+      final body = m.plainText.trim();
+      if (body.isNotEmpty) {
+        buf
+          ..writeln(body)
+          ..writeln();
+      }
+    }
+    final md = buf.toString();
+    await _copyText(md);
+    try {
+      final roots = FileManagerService.defaultRoots();
+      final wsRoot = roots.firstWhereOrNull((r) => r.id == 'agent_workspace');
+      if (wsRoot != null) {
+        final exportDir = Directory('${wsRoot.path}/exports');
+        if (!exportDir.existsSync()) exportDir.createSync(recursive: true);
+        final safeTitle = session.title
+            .replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '_')
+            .replaceAll(RegExp(r'^_+|_+$'), '');
+        final name = safeTitle.isEmpty ? 'session' : safeTitle;
+        final outFile = File(
+          '${exportDir.path}/${name}_${DateTime.now().millisecondsSinceEpoch}.md',
+        );
+        await outFile.writeAsString(md);
+        SmartDialog.showToast('已复制对话并导出至文件管家 exports/');
+        return;
+      }
+    } catch (_) {}
+    SmartDialog.showToast('已复制 Markdown 格式对话内容');
   }
 
   String _channelDisplayName(String channelId) {
@@ -127,10 +227,18 @@ class _AiAgentPageState extends State<AiAgentPage> {
   }
 
   KeyEventResult _handleComposerKey(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent &&
+    final allowPlainEnter =
+        !PlatformUtils.isMobile ||
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.physicalKeysPressed.any(
+          (k) =>
+              k == PhysicalKeyboardKey.enter ||
+              k == PhysicalKeyboardKey.numpadEnter,
+        );
+    if (allowPlainEnter &&
+        event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.enter &&
         !HardwareKeyboard.instance.isShiftPressed &&
-        !HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isAltPressed &&
         !HardwareKeyboard.instance.isMetaPressed &&
         (_inputCtr.value.composing == TextRange.empty ||
@@ -295,15 +403,23 @@ class _AiAgentPageState extends State<AiAgentPage> {
     String toolName,
     String summary,
   ) async {
-    final res = await showDialog<bool>(
+    final res = await showDesignDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: Icon(
-          Icons.warning_amber_rounded,
-          color: Theme.of(ctx).colorScheme.error,
-          size: 32,
+      builder: (ctx) => DesignAlertDialog(
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DesignThemeIcon.adapt(
+              Icon(
+                Icons.warning_amber_rounded,
+                color: Theme.of(ctx).colorScheme.error,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Flexible(child: Text('高风险自主操作确认')),
+          ],
         ),
-        title: const Text('高风险自主操作确认'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -358,55 +474,63 @@ class _AiAgentPageState extends State<AiAgentPage> {
     );
     bool obscure = true;
 
-    final saved = await showDialog<bool>(
+    final maxDialogW = math.min(
+      460.0,
+      math.max(240.0, MediaQuery.sizeOf(context).width - 56),
+    );
+    final saved = await showDesignDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
+        builder: (ctx, setD) => DesignAlertDialog(
           title: const Text('一键配置 API Key'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '配置后即可立即对话、自动多模态看视频与后台执行任务。可在「渠道与多备用」中补充更多备用线路。',
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: urlCtr,
-                  decoration: const InputDecoration(
-                    labelText: 'OpenAI 兼容接口地址 (Base URL)',
-                    border: OutlineInputBorder(),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxDialogW),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '配置后即可立即对话、自动多模态看视频与后台执行任务。可在「渠道与多备用」中补充更多备用线路。',
+                    style: Theme.of(ctx).textTheme.bodySmall,
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: keyCtr,
-                  obscureText: obscure,
-                  decoration: InputDecoration(
-                    labelText: 'API Key (sk-...)',
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        obscure
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
-                      onPressed: () => setD(() => obscure = !obscure),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: urlCtr,
+                    decoration: const InputDecoration(
+                      labelText: 'OpenAI 兼容接口地址 (Base URL)',
+                      border: OutlineInputBorder(),
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: modelCtr,
-                  decoration: const InputDecoration(
-                    labelText: '默认主力模型 ID',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: keyCtr,
+                    obscureText: obscure,
+                    decoration: InputDecoration(
+                      labelText: 'API Key (sk-...)',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        icon: DesignThemeIcon.adapt(
+                          Icon(
+                            obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
+                        onPressed: () => setD(() => obscure = !obscure),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: modelCtr,
+                    decoration: const InputDecoration(
+                      labelText: '默认主力模型 ID',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -447,38 +571,51 @@ class _AiAgentPageState extends State<AiAgentPage> {
   Future<void> _showQuickModelSwitcher() async {
     final channels = _ctr.channels.where((c) => c.enabled).toList();
     final cur = _ctr.routingPolicy.value.primaryRoute;
-    await showModalBottomSheet<void>(
+    await showDesignBottomSheet<void>(
       context: context,
-      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) {
         final theme = Theme.of(ctx);
         final cs = theme.colorScheme;
         return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      '快速切换主力渠道与模型',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '快速切换主力渠道与模型',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () {
-                        Navigator.of(ctx).pop();
-                        _selectSection(1);
-                      },
-                      icon: const Icon(Icons.tune_rounded, size: 16),
-                      label: const Text('管理渠道'),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _selectSection(1);
+                        },
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.tune,
+                          icon: Icons.tune_rounded,
+                          size: 16,
+                        ),
+                        label: const Text('管理渠道'),
+                      ),
+                    ],
+                  ),
                 const SizedBox(height: 8),
                 Flexible(
                   child: ListView(
@@ -492,10 +629,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                             children: [
                               Row(
                                 children: [
-                                  Icon(
-                                    Icons.dns_outlined,
-                                    size: 16,
-                                    color: cs.primary,
+                                  DesignThemeIcon.adapt(
+                                    Icon(
+                                      Icons.dns_outlined,
+                                      size: 16,
+                                      color: cs.primary,
+                                    ),
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
@@ -520,7 +659,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
                                   final selected =
                                       cur?.channelId == ch.id &&
                                       cur?.modelId == m.modelId;
-                                  return ChoiceChip(
+                                  return DesignChoiceChip(
                                     selected: selected,
                                     label: Text(
                                       '${m.effectiveName}${m.supportsVision ? ' ·视' : ''}${m.supportsVideo ? ' ·影' : ''}',
@@ -549,92 +688,154 @@ class _AiAgentPageState extends State<AiAgentPage> {
               ],
             ),
           ),
+          ),
         );
       },
     );
   }
 
   Future<void> _showMobileSessionsSheet() async {
-    await showModalBottomSheet<void>(
+    var sheetQuery = '';
+    await showDesignBottomSheet<void>(
       context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Obx(() {
-          final activeId = _ctr.activeSessionId.value;
-          final list = _ctr.sessions.toList();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Row(
-                  children: [
-                    Text(
-                      '会话管理 (${list.length})',
-                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.8,
+            ),
+            child: Obx(() {
+              final activeId = _ctr.activeSessionId.value;
+              final allList = _ctr.sessions.toList();
+              final q = sheetQuery.trim().toLowerCase();
+              final list = q.isEmpty
+                  ? allList
+                  : allList
+                      .where(
+                        (s) =>
+                            s.title.toLowerCase().contains(q) ||
+                            s.messages.any(
+                              (m) => m.plainText.toLowerCase().contains(q),
+                            ),
+                      )
+                      .toList();
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Row(
+                      children: [
+                        Text(
+                          '会话管理 (${allList.length})',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Spacer(),
+                        FilledButton.tonalIcon(
+                          onPressed: () {
+                            _ctr.createNewSession();
+                            Navigator.of(ctx).pop();
+                            _selectSection(0);
+                          },
+                          icon: const DesignThemeIcon(
+                            role: AppIconRole.add,
+                            icon: Icons.add_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('新建会话'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (allList.length > 2)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: TextField(
+                        onChanged: (v) => setSheet(() => sheetQuery = v),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: '筛选历史会话...',
+                          prefixIcon: const DesignThemeIcon(
+                            role: AppIconRole.search,
+                            icon: Icons.search_rounded,
+                            size: 18,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                        ),
                       ),
                     ),
-                    const Spacer(),
-                    FilledButton.tonalIcon(
-                      onPressed: () {
-                        _ctr.createNewSession();
-                        Navigator.of(ctx).pop();
-                        _selectSection(0);
-                      },
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('新建会话'),
-                    ),
-                  ],
-                ),
-              ),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: list.length,
-                  itemBuilder: (_, i) {
-                    final s = list[i];
-                    final isCur = s.id == activeId;
-                    return ListTile(
-                      selected: isCur,
-                      leading: Icon(
-                        isCur
-                            ? Icons.chat_bubble_rounded
-                            : Icons.chat_bubble_outline_rounded,
-                      ),
-                      title: Text(
-                        s.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text('${s.messages.length} 条消息'),
-                      onTap: () {
-                        _ctr.selectSession(s.id);
-                        Navigator.of(ctx).pop();
-                        _selectSection(0);
-                      },
-                      trailing: _buildSessionPopup(s),
-                    );
-                  },
-                ),
-              ),
-            ],
-          );
-        }),
+                  Flexible(
+                    child: list.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              '未找到匹配“$sheetQuery”的会话',
+                              style: Theme.of(ctx).textTheme.bodySmall,
+                            ),
+                          )
+                        : ListView.builder(
+                            cacheExtent: 300,
+                            shrinkWrap: true,
+                            itemCount: list.length,
+                            itemBuilder: (_, i) {
+                              final s = list[i];
+                              final isCur = s.id == activeId;
+                              return ListTile(
+                                selected: isCur,
+                                leading: DesignThemeIcon.adapt(
+                                  Icon(
+                                    isCur
+                                        ? Icons.chat_bubble_rounded
+                                        : Icons.chat_bubble_outline_rounded,
+                                  ),
+                                ),
+                                title: Text(
+                                  s.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text('${s.messages.length} 条消息'),
+                                onTap: () {
+                                  _ctr.selectSession(s.id);
+                                  Navigator.of(ctx).pop();
+                                  _selectSection(0);
+                                },
+                                trailing: _buildSessionPopup(s),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              );
+            }),
+          ),
+        ),
       ),
     );
   }
 
-  PopupMenuButton<String> _buildSessionPopup(AgentSession s) {
-    return PopupMenuButton<String>(
-      icon: const Icon(Icons.more_horiz_rounded, size: 18),
+  DesignPopupMenuButton<String> _buildSessionPopup(AgentSession s) {
+    return DesignPopupMenuButton<String>(
+      icon: DesignThemeIcon.adapt(
+        const Icon(Icons.more_horiz_rounded, size: 18),
+      ),
       tooltip: '会话操作',
       onSelected: (v) async {
         if (v == 'rename') {
           final ctr = TextEditingController(text: s.title);
-          final next = await showDialog<String>(
+          final next = await showDesignDialog<String>(
             context: context,
-            builder: (ctx) => AlertDialog(
+            builder: (ctx) => DesignAlertDialog(
               title: const Text('重命名会话'),
               content: TextField(
                 controller: ctr,
@@ -702,9 +903,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
     final startCtr = TextEditingController();
     final endCtr = TextEditingController();
 
-    final added = await showDialog<bool>(
+    final added = await showDesignDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: const Text('附加视频供 AI 深度观看'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -798,11 +999,23 @@ class _AiAgentPageState extends State<AiAgentPage> {
 
         return Scaffold(
           backgroundColor: cs.surface,
+          drawer: isDesktop
+              ? null
+              : Drawer(
+                  child: SafeArea(
+                    child: _buildSessionAndTelemetryPane(
+                      theme,
+                      cs,
+                      showSections: true,
+                      onCloseDrawer: (ctx) => Navigator.of(ctx).pop(),
+                    ),
+                  ),
+                ),
           appBar: AppBar(
             elevation: 0,
             scrolledUnderElevation: 0,
             backgroundColor: cs.surface,
-            titleSpacing: 12,
+            titleSpacing: 8,
             title: Obx(() {
               _ctr.channels.length;
               _ctr.routingPolicy.value;
@@ -816,8 +1029,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       color: cs.primaryContainer,
                       borderRadius: BorderRadius.circular(9),
                     ),
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
+                    child: DesignThemeIcon(
+                      role: AppIconRole.sparkle,
+                      icon: Icons.auto_awesome_rounded,
                       size: 18,
                       color: cs.onPrimaryContainer,
                     ),
@@ -871,10 +1085,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                               ),
                             ),
                             const SizedBox(width: 2),
-                            Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 16,
-                              color: cs.onSurfaceVariant,
+                            DesignThemeIcon.adapt(
+                              Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 16,
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
                           ],
                         ),
@@ -891,11 +1107,22 @@ class _AiAgentPageState extends State<AiAgentPage> {
                   final hit = (sum.cacheHitRate * 100).toStringAsFixed(1);
                   return Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      avatar: Icon(Icons.cached_rounded, size: 15, color: cs.primary),
-                      label: Text(
-                        '命中 $hit% · ${(sum.totalCachedTokens / 1000).toStringAsFixed(1)}K',
+                    child: DesignActionChip(
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              Icons.cached_rounded,
+                              size: 15,
+                              color: cs.primary,
+                            ),
+                          ),
+                          Text(
+                            '命中 $hit% · ${(sum.totalCachedTokens / 1000).toStringAsFixed(1)}K',
+                          ),
+                        ],
                       ),
                       onPressed: () => _selectSection(4),
                     ),
@@ -904,115 +1131,172 @@ class _AiAgentPageState extends State<AiAgentPage> {
               if (w >= 960)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: Icon(
-                      FileManagerService.bridgeServer.isRunning
-                          ? Icons.wifi_tethering
-                          : Icons.folder_open_rounded,
-                      size: 15,
-                      color: FileManagerService.bridgeServer.isRunning
-                          ? Colors.green
-                          : cs.primary,
-                    ),
-                    label: Text(
-                      FileManagerService.bridgeServer.isRunning ? '外部桥运行中' : '文件管家',
+                  child: DesignActionChip(
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 5,
+                      children: [
+                        DesignThemeIcon.adapt(
+                          Icon(
+                            FileManagerService.bridgeServer.isRunning
+                                ? Icons.wifi_tethering
+                                : Icons.folder_open_rounded,
+                            size: 15,
+                            color: FileManagerService.bridgeServer.isRunning
+                                ? Colors.green
+                                : cs.primary,
+                          ),
+                        ),
+                        Text(
+                          FileManagerService.bridgeServer.isRunning
+                              ? '外部桥运行中'
+                              : '文件管家',
+                        ),
+                      ],
                     ),
                     onPressed: () => _selectSection(6),
                   ),
                 ),
-              Obx(() {
-                final pending = _ctr.pendingSandboxCount;
-                final sandboxOn = _ctr.autonomousConfig.value.sandboxDryRun;
-                if (!sandboxOn && pending == 0) return const SizedBox.shrink();
-                if (isCompactMobile) {
-                  return IconButton(
-                    tooltip: pending > 0 ? '沙箱待审 ($pending)' : '沙箱演练中',
-                    onPressed: () => _selectSection(5),
-                    icon: Icon(
-                      Icons.science_outlined,
-                      size: 20,
-                      color: Colors.amber.shade700,
+              if (!isCompactMobile) ...[
+                Obx(() {
+                  final pending = _ctr.pendingSandboxCount;
+                  final sandboxOn = _ctr.autonomousConfig.value.sandboxDryRun;
+                  if (!sandboxOn && pending == 0) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: DesignActionChip(
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              Icons.science_outlined,
+                              size: 15,
+                              color: Theme.of(context).colorScheme.tertiary,
+                            ),
+                          ),
+                          Text(pending > 0 ? '沙箱待审 ($pending)' : '沙箱演练中'),
+                        ],
+                      ),
+                      onPressed: () => _selectSection(5),
                     ),
                   );
-                }
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: Icon(
-                      Icons.science_outlined,
-                      size: 15,
-                      color: Colors.amber.shade700,
-                    ),
-                    label: Text(pending > 0 ? '沙箱待审 ($pending)' : '沙箱演练中'),
-                    onPressed: () => _selectSection(5),
-                  ),
-                );
-              }),
-              Obx(() {
-                final auto = _ctr.autonomousConfig.value;
-                final active = auto.enabled || auto.heartbeatEnabled;
-                if (isCompactMobile) {
-                  return IconButton(
-                    tooltip: auto.enabled
-                        ? '自主接管中'
-                        : (auto.heartbeatEnabled ? '心跳巡检中' : '人工协作'),
-                    onPressed: () => _selectSection(2),
-                    icon: Icon(
-                      auto.enabled
-                          ? Icons.bolt_rounded
-                          : (auto.heartbeatEnabled
-                                ? Icons.monitor_heart_outlined
-                                : Icons.shield_outlined),
-                      size: 20,
-                      color: active ? cs.primary : cs.onSurfaceVariant,
+                }),
+                Obx(() {
+                  final auto = _ctr.autonomousConfig.value;
+                  final active = auto.enabled || auto.heartbeatEnabled;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: DesignActionChip(
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              auto.enabled
+                                  ? Icons.bolt_rounded
+                                  : (auto.heartbeatEnabled
+                                        ? Icons.monitor_heart_outlined
+                                        : Icons.shield_outlined),
+                              size: 15,
+                              color: active ? cs.primary : cs.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            auto.enabled
+                                ? '自主接管中'
+                                : (auto.heartbeatEnabled ? '心跳巡检中' : '人工协作'),
+                          ),
+                        ],
+                      ),
+                      onPressed: () => _selectSection(2),
                     ),
                   );
-                }
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: Icon(
-                      auto.enabled
-                          ? Icons.bolt_rounded
-                          : (auto.heartbeatEnabled
-                                ? Icons.monitor_heart_outlined
-                                : Icons.shield_outlined),
-                      size: 15,
-                      color: active ? cs.primary : cs.onSurfaceVariant,
-                    ),
-                    label: Text(
-                      auto.enabled
-                          ? '自主接管中'
-                          : (auto.heartbeatEnabled ? '心跳巡检中' : '人工协作'),
-                    ),
-                    onPressed: () => _selectSection(2),
-                  ),
-                );
-              }),
+                }),
+              ],
               if (!isDesktop)
                 IconButton(
                   tooltip: '切换或新建会话',
                   onPressed: _showMobileSessionsSheet,
-                  icon: const Icon(Icons.forum_outlined),
+                  icon: DesignThemeIcon.adapt(const Icon(Icons.forum_outlined)),
                 ),
               const MultitaskAppBarAction(
                 title: 'AI 智能体工作台',
                 subtitle: '对话 · 接管 · 账本',
               ),
-              IconButton(
-                tooltip: '刷新实时客户端与消息状态',
-                onPressed: () async {
-                  if (Get.isRegistered<MessageNoticeService>()) {
-                    await Get.find<MessageNoticeService>().checkOnce();
-                  }
-                  if (mounted) setState(() {});
-                  SmartDialog.showToast('已同步客户端与未读消息实时状态');
-                },
-                icon: const Icon(Icons.refresh_rounded),
-              ),
+              if (isCompactMobile)
+                DesignPopupMenuButton<String>(
+                  tooltip: '更多状态与快捷操作',
+                  onSelected: (v) async {
+                    switch (v) {
+                      case 'sandbox':
+                        _selectSection(5);
+                      case 'auto':
+                        _selectSection(2);
+                      case 'usage':
+                        _selectSection(4);
+                      case 'files':
+                        _selectSection(6);
+                      case 'container':
+                        _selectSection(7);
+                      case 'proxy':
+                        _selectSection(8);
+                      case 'refresh':
+                        if (Get.isRegistered<MessageNoticeService>()) {
+                          await Get.find<MessageNoticeService>().checkOnce();
+                        }
+                        if (mounted) setState(() {});
+                        SmartDialog.showToast('已同步客户端与未读消息实时状态');
+                    }
+                  },
+                  itemBuilder: (_) {
+                    final pending = _ctr.pendingSandboxCount;
+                    final auto = _ctr.autonomousConfig.value;
+                    return [
+                      PopupMenuItem(
+                        value: 'auto',
+                        child: Text(
+                          auto.enabled
+                              ? '自主状态：接管运行中'
+                              : (auto.heartbeatEnabled ? '自主状态：心跳巡检中' : '自主接管与并发'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'sandbox',
+                        child: Text(pending > 0 ? '工作区与沙箱 ($pending 待审)' : '工作区与沙箱'),
+                      ),
+                      const PopupMenuItem(value: 'usage', child: Text('使用数据与缓存账单')),
+                      const PopupMenuItem(value: 'files', child: Text('文件管家 · 外部桥')),
+                      const PopupMenuItem(
+                        value: 'container',
+                        child: Text('虚拟 Debian 容器 · ACP'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'proxy',
+                        child: Text('内置代理 · 开源内核'),
+                      ),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(value: 'refresh', child: Text('刷新实时消息与状态')),
+                    ];
+                  },
+                )
+              else
+                IconButton(
+                  tooltip: '刷新实时客户端与消息状态',
+                  onPressed: () async {
+                    if (Get.isRegistered<MessageNoticeService>()) {
+                      await Get.find<MessageNoticeService>().checkOnce();
+                    }
+                    if (mounted) setState(() {});
+                    SmartDialog.showToast('已同步客户端与未读消息实时状态');
+                  },
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.refresh,
+                    icon: Icons.refresh_rounded,
+                  ),
+                ),
             ],
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(1),
@@ -1049,131 +1333,215 @@ class _AiAgentPageState extends State<AiAgentPage> {
   }
 
   Widget _buildActiveSection({required bool isDesktop}) {
-    switch (_sectionIndex) {
-      case 0:
-        return _buildChatWorkspace(isDesktop: isDesktop);
-      case 1:
-        return _buildChannelsTab(isDesktop: isDesktop);
-      case 2:
-        return _buildAutonomousTab(isDesktop: isDesktop);
-      case 3:
-        return _buildExtensionsTab();
-      case 4:
-        return AgentUsageDashboardTab(
-          controller: _ctr,
-          isDesktop: isDesktop,
-        );
-      case 5:
-        return AgentWorkspaceSandboxTab(
-          controller: _ctr,
-          isDesktop: isDesktop,
-        );
-      case 6:
-        return const FileManagerPage(embedded: true);
-      default:
-        return _buildChatWorkspace(isDesktop: isDesktop);
-    }
+    final child = switch (_sectionIndex) {
+      0 => _buildChatWorkspace(isDesktop: isDesktop),
+      1 => _buildChannelsTab(isDesktop: isDesktop),
+      2 => _buildAutonomousTab(isDesktop: isDesktop),
+      3 => _buildExtensionsTab(),
+      4 => AgentUsageDashboardTab(
+        controller: _ctr,
+        isDesktop: isDesktop,
+      ),
+      5 => AgentWorkspaceSandboxTab(
+        controller: _ctr,
+        isDesktop: isDesktop,
+      ),
+      6 => const FileManagerPage(embedded: true),
+      7 => AgentLinuxContainerTab(
+        controller: _ctr,
+        isDesktop: isDesktop,
+      ),
+      8 => AgentProxyTab(
+        controller: _ctr,
+        isDesktop: isDesktop,
+      ),
+      _ => _buildChatWorkspace(isDesktop: isDesktop),
+    };
+    return DesignSplitContentSwitcher(
+      childKey: ValueKey('agent_section_${_sectionIndex}_$isDesktop'),
+      direction: _sectionIndex >= _prevSectionIndex ? 1 : -1,
+      horizontal: !isDesktop,
+      child: child,
+    );
   }
 
   Widget _buildDesktopSidebar(ThemeData theme, ColorScheme cs) {
+    final tokens = AppDesign.of(context);
     return Container(
       width: 248,
-      color: cs.surfaceContainerLow,
-      child: Column(
-        children: [
+      decoration: BoxDecoration(
+        color: tokens.isMaterial ? cs.surfaceContainerLow : tokens.sidebarColor,
+        border: tokens.isFluent
+            ? Border(right: BorderSide(color: tokens.hairlineColor))
+            : null,
+      ),
+      child: _buildSessionAndTelemetryPane(theme, cs, showSections: true),
+    );
+  }
+
+  Widget _buildSessionAndTelemetryPane(
+    ThemeData theme,
+    ColorScheme cs, {
+    required bool showSections,
+    void Function(BuildContext)? onCloseDrawer,
+  }) {
+    return Column(
+      children: [
+        if (showSections) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-            child: Column(
-              children: List.generate(_sections.length, (i) {
-                final sec = _sections[i];
-                final selected = _sectionIndex == i;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Material(
-                    color: selected
-                        ? cs.primaryContainer
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () => _selectSection(i),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 9,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              sec.icon,
-                              size: 18,
-                              color: selected
-                                  ? cs.onPrimaryContainer
-                                  : cs.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Text(
-                                sec.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: selected
-                                      ? cs.onPrimaryContainer
-                                      : cs.onSurface,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+            child: DesignSlidingNavContainer(
+              child: Column(
+                children: List.generate(_sections.length, (i) {
+                  final sec = _sections[i];
+                  final selected = _sectionIndex == i;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Builder(
+                      builder: (tileCtx) => DesignAnimatedNavTile(
+                        dense: true,
+                        selected: selected,
+                        icon: sec.icon,
+                        title: sec.label,
+                        onTap: () {
+                          onCloseDrawer?.call(tileCtx);
+                          _selectSection(i);
+                        },
                       ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                }),
+              ),
             ),
           ),
           Divider(
             height: 1,
             color: cs.outlineVariant.withValues(alpha: 0.35),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
+        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: SizedBox(
+            width: double.infinity,
+            child: Builder(
+              builder: (btnCtx) => FilledButton.tonalIcon(
                 onPressed: () {
+                  onCloseDrawer?.call(btnCtx);
                   _ctr.createNewSession();
                   _selectSection(0);
                 },
-                icon: const Icon(Icons.add_rounded, size: 18),
+                icon: const DesignThemeIcon(
+                  role: AppIconRole.add,
+                  icon: Icons.add_rounded,
+                  size: 18,
+                ),
                 label: const Text('新建会话'),
               ),
             ),
           ),
-          Expanded(
-            child: Obx(() {
-              final sessions = _ctr.sessions;
-              final activeId = _ctr.activeSessionId.value;
-              return ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                itemCount: sessions.length,
-                itemBuilder: (_, i) {
-                  final s = sessions[i];
-                  final selected = s.id == activeId;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: Material(
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+          child: SizedBox(
+            height: 34,
+            child: TextField(
+              controller: _sessionFilterCtr,
+              onChanged: (v) => setState(() => _sessionQuery = v),
+              style: theme.textTheme.bodySmall,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: '搜索历史会话...',
+                hintStyle: theme.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+                prefixIcon: DesignThemeIcon(
+                  role: AppIconRole.search,
+                  icon: Icons.search_rounded,
+                  size: 16,
+                  color: cs.onSurfaceVariant,
+                ),
+                suffixIcon: _sessionQuery.isNotEmpty
+                    ? IconButton(
+                        iconSize: 15,
+                        padding: EdgeInsets.zero,
+                        onPressed: () {
+                          _sessionFilterCtr.clear();
+                          setState(() => _sessionQuery = '');
+                        },
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.close,
+                          icon: Icons.close_rounded,
+                        ),
+                      )
+                    : null,
+                filled: true,
+                fillColor: cs.surfaceContainerHigh.withValues(alpha: 0.65),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 6,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: Obx(() {
+            final allSessions = _ctr.sessions;
+            final q = _sessionQuery.trim().toLowerCase();
+            final sessions = q.isEmpty
+                ? allSessions
+                : allSessions
+                    .where(
+                      (s) =>
+                          s.title.toLowerCase().contains(q) ||
+                          s.messages.any(
+                            (m) => m.plainText.toLowerCase().contains(q),
+                          ),
+                    )
+                    .toList();
+            final activeId = _ctr.activeSessionId.value;
+            if (sessions.isEmpty) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    q.isEmpty ? '暂无会话' : '未匹配到相关会话',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              );
+            }
+            return ListView.builder(
+              cacheExtent: 300,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              itemCount: sessions.length,
+              itemBuilder: (itemCtx, i) {
+                final s = sessions[i];
+                final selected = s.id == activeId;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: AnimatedContainer(
+                    duration: AppMotion.shortDuration,
+                    curve: AppMotion.decelerateCurve,
+                    decoration: BoxDecoration(
                       color: selected
                           ? cs.surfaceContainerHighest
                           : Colors.transparent,
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(10),
                         onTap: () {
+                          onCloseDrawer?.call(itemCtx);
                           _ctr.selectSession(s.id);
                           _selectSection(0);
                         },
@@ -1189,20 +1557,18 @@ class _AiAgentPageState extends State<AiAgentPage> {
                                       s.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            fontWeight: selected
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
-                                            color: cs.onSurface,
-                                          ),
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: cs.onSurface,
+                                      ),
                                     ),
                                     Text(
                                       '${s.messages.length} 条记录',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                          ),
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        color: cs.onSurfaceVariant,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -1213,14 +1579,14 @@ class _AiAgentPageState extends State<AiAgentPage> {
                         ),
                       ),
                     ),
-                  );
-                },
-              );
-            }),
-          ),
-          _buildLiveClientTelemetryCard(theme, cs),
-        ],
-      ),
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+        _buildLiveClientTelemetryCard(theme, cs),
+      ],
     );
   }
 
@@ -1246,10 +1612,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
           children: [
             Row(
               children: [
-                Icon(
-                  Icons.sensors_rounded,
-                  size: 14,
-                  color: isLogin ? Colors.green : cs.error,
+                DesignThemeIcon.adapt(
+                  Icon(
+                    Icons.sensors_rounded,
+                    size: 14,
+                    color: isLogin ? Colors.green : cs.error,
+                  ),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
@@ -1305,10 +1673,16 @@ class _AiAgentPageState extends State<AiAgentPage> {
   }
 
   Widget _buildMobileNavBar(ThemeData theme, ColorScheme cs) {
+    final pillDur = AppMotion.navIndicatorDuration;
+    final tokens = AppDesign.of(context);
+    final pillRadius = BorderRadius.circular(
+      tokens.isMaterial ? 999 : tokens.navRadius,
+    );
     return Container(
-      height: 46,
-      color: cs.surfaceContainerLow,
+      constraints: const BoxConstraints(minHeight: 54),
+      color: tokens.sidebarColor,
       child: SingleChildScrollView(
+        controller: _mobileNavCtr,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Row(
@@ -1316,37 +1690,43 @@ class _AiAgentPageState extends State<AiAgentPage> {
             final sec = _sections[i];
             final selected = _sectionIndex == i;
             return Padding(
+              key: _mobilePillKeys[i],
               padding: const EdgeInsets.only(right: 6),
               child: InkWell(
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: pillRadius,
                 onTap: () => _selectSection(i),
-                child: Container(
+                child: AnimatedContainer(
+                  duration: pillDur,
+                  curve: AppMotion.decelerateCurve,
+                  constraints: const BoxConstraints(minHeight: 40),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
+                    horizontal: 13,
+                    vertical: 8,
                   ),
                   decoration: BoxDecoration(
                     color: selected
                         ? cs.primaryContainer
                         : cs.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: pillRadius,
                     border: Border.all(
                       color: selected
-                          ? cs.primary.withValues(alpha: 0.4)
-                          : cs.outlineVariant.withValues(alpha: 0.4),
+                          ? cs.primary.withValues(alpha: 0.35)
+                          : Colors.transparent,
                     ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        sec.icon,
-                        size: 14,
-                        color: selected
-                            ? cs.onPrimaryContainer
-                            : cs.onSurfaceVariant,
+                      DesignThemeIcon.adapt(
+                        Icon(
+                          sec.icon,
+                          size: 16,
+                          color: selected
+                              ? cs.onPrimaryContainer
+                              : cs.onSurfaceVariant,
+                        ),
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 6),
                       Text(
                         sec.label,
                         style: theme.textTheme.labelMedium?.copyWith(
@@ -1419,19 +1799,27 @@ class _AiAgentPageState extends State<AiAgentPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               alignment: WrapAlignment.spaceBetween,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      session.title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: cs.onSurface,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: math.max(120.0, constraints.maxWidth - 48),
+                      ),
+                      child: Text(
+                        session.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: cs.onSurface,
+                        ),
                       ),
                     ),
                     if (session.forkedFromTitle != null &&
-                        session.forkedFromTitle!.isNotEmpty) ...[
-                      const SizedBox(width: 8),
+                        session.forkedFromTitle!.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,
@@ -1448,8 +1836,6 @@ class _AiAgentPageState extends State<AiAgentPage> {
                           ),
                         ),
                       ),
-                    ],
-                    const SizedBox(width: 8),
                     if (session.compactionCount > 0)
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -1530,9 +1916,26 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       ),
                     ),
                     IconButton(
+                      tooltip: '导出对话为 Markdown',
+                      onPressed: session.messages.isEmpty
+                          ? null
+                          : () => unawaited(
+                              _exportActiveSessionMarkdown(session),
+                            ),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.download,
+                        icon: Icons.download_rounded,
+                        size: 18,
+                      ),
+                    ),
+                    IconButton(
                       tooltip: '打开工作区文件管家',
                       onPressed: () => _selectSection(6),
-                      icon: const Icon(Icons.folder_open_rounded, size: 18),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.folder,
+                        icon: Icons.folder_open_rounded,
+                        size: 18,
+                      ),
                     ),
                     TextButton.icon(
                       onPressed: generating
@@ -1545,7 +1948,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                                     : '当前上下文在安全阈值内',
                               );
                             },
-                      icon: const Icon(Icons.compress_rounded, size: 15),
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.compress_rounded, size: 15),
+                      ),
                       label: const Text('压缩'),
                     ),
                     IconButton(
@@ -1553,7 +1958,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       onPressed: generating || session.messages.isEmpty
                           ? null
                           : _ctr.clearActiveSessionMessages,
-                      icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.cleaning_services_outlined, size: 18),
+                      ),
                     ),
                   ],
                 ),
@@ -1578,10 +1985,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.vpn_key_outlined,
-                        size: 20,
-                        color: cs.onPrimaryContainer,
+                      DesignThemeIcon.adapt(
+                        Icon(
+                          Icons.vpn_key_outlined,
+                          size: 20,
+                          color: cs.onPrimaryContainer,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -1620,6 +2029,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
               ? _buildWelcomeEmptyState(theme, cs)
               : ListView.builder(
                   controller: _scrollCtr,
+                  cacheExtent: 600,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 12,
@@ -1627,77 +2037,107 @@ class _AiAgentPageState extends State<AiAgentPage> {
                   itemCount: session.messages.length + (generating ? 1 : 0),
                   itemBuilder: (ctx, i) {
                     if (i == session.messages.length) {
-                      return _buildStreamingBubble(theme, cs);
+                      return RepaintBoundary(
+                        key: const ValueKey('streaming_bubble'),
+                        child: _buildStreamingBubble(theme, cs),
+                      );
                     }
                     final msg = session.messages[i];
                     final isLastAssistant =
                         i == session.messages.length - 1 &&
                         msg.role == AgentMessageRole.assistant &&
                         !msg.isCompactionCheckpoint;
-                    return _buildMessageBubble(
-                      msg,
-                      theme,
-                      cs,
-                      canRegenerate: isLastAssistant && !generating,
+                    return RepaintBoundary(
+                      key: ValueKey(msg.id),
+                      child: _buildMessageBubble(
+                        msg,
+                        theme,
+                        cs,
+                        canRegenerate: isLastAssistant && !generating,
+                      ),
                     );
                   },
                 );
 
-          return Column(
-            children: [
-              if (!isCompactHeight) ...[
-                sessionHeader,
-                ?keyBanner,
-                Expanded(child: messageArea),
-                _buildChatComposer(theme, cs, generating),
-              ] else ...[
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        sessionHeader,
-                        ?keyBanner,
-                        if (session.messages.isEmpty && !generating)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                            child: Text(
-                              '嗨，我是 PiliPlus 全能 B 站智能体 · 在下方直接提问或切换顶部功能页',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: cs.onSurfaceVariant,
+          final Widget trackedMessages = NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (!_scrollCtr.hasClients || session.messages.isEmpty) {
+                return false;
+              }
+              final distFromBottom =
+                  _scrollCtr.position.maxScrollExtent - _scrollCtr.offset;
+              final shouldShow = distFromBottom > 120;
+              if (shouldShow != _showScrollDownNotifier.value && mounted) {
+                _showScrollDownNotifier.value = shouldShow;
+              }
+              return false;
+            },
+            child: Stack(
+              children: [
+                messageArea,
+                Positioned(
+                  right: 16,
+                  bottom: 12,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _showScrollDownNotifier,
+                    builder: (_, showScrollDown, _) {
+                      final visible =
+                          showScrollDown && session.messages.isNotEmpty;
+                      return IgnorePointer(
+                        ignoring: !visible,
+                        child: AnimatedSlide(
+                          offset: visible
+                              ? Offset.zero
+                              : const Offset(0, 0.35),
+                          duration: AppMotion.shortDuration,
+                          curve: AppMotion.decelerateCurve,
+                          child: AnimatedOpacity(
+                            opacity: visible ? 1.0 : 0.0,
+                            duration: AppMotion.shortDuration,
+                            child: DesignActionChip(
+                              label: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 5,
+                                children: [
+                                  DesignThemeIcon.adapt(
+                                    Icon(
+                                      Icons.arrow_downward_rounded,
+                                      size: 16,
+                                      color: cs.onSecondaryContainer,
+                                    ),
+                                  ),
+                                  Text(
+                                    '回到底部',
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      color: cs.onSecondaryContainer,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ),
+                              onPressed: _scrollToBottom,
                             ),
-                          )
-                        else ...[
-                          for (int i = 0; i < session.messages.length; i++)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              child: _buildMessageBubble(
-                                session.messages[i],
-                                theme,
-                                cs,
-                                canRegenerate:
-                                    i == session.messages.length - 1 &&
-                                    session.messages[i].role ==
-                                        AgentMessageRole.assistant &&
-                                    !session.messages[i].isCompactionCheckpoint &&
-                                    !generating,
-                              ),
-                            ),
-                          if (generating)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              child: _buildStreamingBubble(theme, cs),
-                            ),
-                        ],
-                      ],
-                    ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
-                _buildChatComposer(theme, cs, generating),
               ],
+            ),
+          );
+
+          return Column(
+            children: [
+              if (!isCompactHeight) sessionHeader,
+              if (!isCompactHeight && keyBanner != null) keyBanner,
+              Expanded(
+                child: DesignSplitContentSwitcher(
+                  childKey: ValueKey('agent_chat_${session.id}'),
+                  child: trackedMessages,
+                ),
+              ),
+              _buildChatComposer(theme, cs, generating),
             ],
           );
         },
@@ -1762,8 +2202,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     color: cs.primary.withValues(alpha: 0.25),
                   ),
                 ),
-                child: Icon(
-                  Icons.auto_awesome_rounded,
+                child: DesignThemeIcon(
+                  role: AppIconRole.sparkle,
+                  icon: Icons.auto_awesome_rounded,
                   size: 32,
                   color: cs.onPrimaryContainer,
                 ),
@@ -1816,10 +2257,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                                   color: cs.primaryContainer,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: Icon(
-                                  s.icon,
-                                  size: 18,
-                                  color: cs.onPrimaryContainer,
+                                child: DesignThemeIcon.adapt(
+                                  Icon(
+                                    s.icon,
+                                    size: 18,
+                                    color: cs.onPrimaryContainer,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -1864,20 +2307,26 @@ class _AiAgentPageState extends State<AiAgentPage> {
   Future<void> _showEditMessageDialog(AgentMessage msg) async {
     final isUser = msg.role == AgentMessageRole.user;
     final ctr = TextEditingController(text: msg.plainText);
-    final action = await showDialog<String>(
+    final maxEditW = math.min(
+      480.0,
+      math.max(240.0, MediaQuery.sizeOf(context).width - 56),
+    );
+    final action = await showDesignDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: Text(isUser ? '编辑并创建对话分支' : '编辑 AI 回复正文'),
-        content: SizedBox(
-          width: 480,
-          child: TextField(
-            controller: ctr,
-            autofocus: true,
-            minLines: 3,
-            maxLines: 10,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              hintText: '修改消息内容...',
+        content: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxEditW),
+          child: SingleChildScrollView(
+            child: TextField(
+              controller: ctr,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 8,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: '修改消息内容...',
+              ),
             ),
           ),
         ),
@@ -1927,16 +2376,34 @@ class _AiAgentPageState extends State<AiAgentPage> {
       }
     }
     if (targets.isEmpty) return;
-    final picked = await showDialog<AgentRouteTarget>(
+    final picked = await showDesignDialog<AgentRouteTarget>(
       context: context,
-      builder: (ctx) => SimpleDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: const Text('换一个模型重生成此条分支'),
-        children: [
-          for (final t in targets)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx).pop(t.target),
-              child: Text(t.label),
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+        content: SizedBox(
+          width: math.min(
+            420.0,
+            math.max(240.0, MediaQuery.sizeOf(ctx).width - 56),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final t in targets)
+                  ListTile(
+                    title: Text(t.label),
+                    onTap: () => Navigator.of(ctx).pop(t.target),
+                  ),
+              ],
             ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
         ],
       ),
     );
@@ -1967,7 +2434,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
           ),
           child: ExpansionTile(
             dense: true,
-            leading: Icon(Icons.compress_rounded, size: 18, color: cs.secondary),
+            leading: DesignThemeIcon.adapt(
+              Icon(Icons.compress_rounded, size: 18, color: cs.secondary),
+            ),
             title: Text(
               '上下文已智能压缩（点击展开摘要快照）',
               style: theme.textTheme.labelMedium?.copyWith(
@@ -2031,10 +2500,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 final titleLeading = Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      isUser ? Icons.person_outline_rounded : Icons.smart_toy_outlined,
-                      size: 15,
-                      color: isUser ? cs.onPrimaryContainer : cs.primary,
+                    DesignThemeIcon.adapt(
+                      Icon(
+                        isUser ? Icons.person_outline_rounded : Icons.smart_toy_outlined,
+                        size: 15,
+                        color: isUser ? cs.onPrimaryContainer : cs.primary,
+                      ),
                     ),
                     const SizedBox(width: 6),
                     Flexible(
@@ -2072,12 +2543,14 @@ class _AiAgentPageState extends State<AiAgentPage> {
                                       branchGroup.activeIndex - 1,
                                     )
                                 : null,
-                            child: Icon(
-                              Icons.chevron_left_rounded,
-                              size: 16,
-                              color: branchGroup.activeIndex > 0
-                                  ? cs.primary
-                                  : cs.outline,
+                            child: DesignThemeIcon.adapt(
+                              Icon(
+                                Icons.chevron_left_rounded,
+                                size: 16,
+                                color: branchGroup.activeIndex > 0
+                                    ? cs.primary
+                                    : cs.outline,
+                              ),
                             ),
                           ),
                           Text(
@@ -2094,13 +2567,15 @@ class _AiAgentPageState extends State<AiAgentPage> {
                                       branchGroup.activeIndex + 1,
                                     )
                                 : null,
-                            child: Icon(
-                              Icons.chevron_right_rounded,
-                              size: 16,
-                              color: branchGroup.activeIndex <
-                                      branchGroup.variants.length - 1
-                                  ? cs.primary
-                                  : cs.outline,
+                            child: DesignThemeIcon.adapt(
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: branchGroup.activeIndex <
+                                        branchGroup.variants.length - 1
+                                    ? cs.primary
+                                    : cs.outline,
+                              ),
                             ),
                           ),
                         ],
@@ -2141,7 +2616,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                         });
                         _inputFocus.requestFocus();
                       },
-                      icon: const Icon(Icons.format_quote_rounded),
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.format_quote_rounded),
+                      ),
                     ),
                     IconButton(
                       tooltip: isUser ? '编辑并创建分支' : '编辑回复',
@@ -2150,14 +2627,20 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       onPressed: _ctr.isGenerating.value
                           ? null
                           : () => unawaited(_showEditMessageDialog(msg)),
-                      icon: const Icon(Icons.edit_outlined),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.edit,
+                        icon: Icons.edit_outlined,
+                      ),
                     ),
                     IconButton(
                       tooltip: '复制正文',
                       visualDensity: VisualDensity.compact,
                       iconSize: 15,
                       onPressed: () => _copyText(text),
-                      icon: const Icon(Icons.copy_rounded),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.copy,
+                        icon: Icons.copy_rounded,
+                      ),
                     ),
                   ],
                   if (!isUser && !_ctr.isGenerating.value)
@@ -2171,9 +2654,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                           confirmHighRisk: _confirmHighRiskDialog,
                         ),
                       ),
-                      icon: const Icon(Icons.refresh_rounded),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.refresh,
+                        icon: Icons.refresh_rounded,
+                      ),
                     ),
-                  PopupMenuButton<String>(
+                  DesignPopupMenuButton<String>(
                     tooltip: '更多消息操作',
                     iconSize: 16,
                     padding: EdgeInsets.zero,
@@ -2190,45 +2676,55 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       }
                     },
                     itemBuilder: (_) => [
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'fork',
                         child: Row(
                           children: [
-                            Icon(Icons.call_split_rounded, size: 17),
-                            SizedBox(width: 8),
-                            Text('Fork 为独立新会话'),
+                            DesignThemeIcon.adapt(
+                              const Icon(Icons.call_split_rounded, size: 17),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text('Fork 为独立新会话'),
                           ],
                         ),
                       ),
                       if (!isUser && !_ctr.isGenerating.value)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'model_regen',
                           child: Row(
                             children: [
-                              Icon(Icons.swap_horiz_rounded, size: 17),
-                              SizedBox(width: 8),
-                              Text('切换模型重生成'),
+                              DesignThemeIcon.adapt(
+                                const Icon(Icons.swap_horiz_rounded, size: 17),
+                              ),
+                              const SizedBox(width: 8),
+                              const Text('切换模型重生成'),
                             ],
                           ),
                         ),
                       if (!_ctr.isGenerating.value)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'recall',
                           child: Row(
                             children: [
-                              Icon(Icons.undo_rounded, size: 17),
-                              SizedBox(width: 8),
-                              Text('撤回上一轮到输入框'),
+                              DesignThemeIcon.adapt(
+                                const Icon(Icons.undo_rounded, size: 17),
+                              ),
+                              const SizedBox(width: 8),
+                              const Text('撤回上一轮到输入框'),
                             ],
                           ),
                         ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'delete',
                         child: Row(
                           children: [
-                            Icon(Icons.delete_outline_rounded, size: 17),
-                            SizedBox(width: 8),
-                            Text('删除此消息'),
+                            const DesignThemeIcon(
+                              role: AppIconRole.delete,
+                              icon: Icons.delete_outline_rounded,
+                              size: 17,
+                            ),
+                            const SizedBox(width: 8),
+                            const Text('删除此消息'),
                           ],
                         ),
                       ),
@@ -2325,10 +2821,34 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 children: [
                   ...images.map((img) => _buildThumbnailChip(img, cs)),
                   ...videos.map(
-                    (v) => Chip(
-                      avatar: const Icon(Icons.movie_outlined, size: 15),
-                      label: Text(
-                        '${v.videoBvid ?? '视频'}${v.startSec != null ? ' ${v.startSec!.round()}-${(v.endSec ?? v.startSec!).round()}s' : ''}',
+                    (v) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppDesign.of(context).elevatedFillColor,
+                        borderRadius: BorderRadius.circular(
+                          AppDesign.of(context).isMaterial
+                              ? 8
+                              : AppDesign.of(context).cardRadius,
+                        ),
+                        border: Border.all(
+                          color: AppDesign.of(context).hairlineColor,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            const Icon(Icons.movie_outlined, size: 15),
+                          ),
+                          Text(
+                            '${v.videoBvid ?? '视频'}${v.startSec != null ? ' ${v.startSec!.round()}-${(v.endSec ?? v.startSec!).round()}s' : ''}',
+                            style: theme.textTheme.labelMedium,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -2344,10 +2864,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 ),
                 child: ExpansionTile(
                   dense: true,
-                  leading: Icon(
-                    Icons.psychology_outlined,
-                    size: 16,
-                    color: cs.primary,
+                  leading: DesignThemeIcon.adapt(
+                    Icon(
+                      Icons.psychology_outlined,
+                      size: 16,
+                      color: cs.primary,
+                    ),
                   ),
                   title: Text(
                     '思考推理过程（${reasoning.length} 字）',
@@ -2415,11 +2937,18 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 width: 44,
                 height: 32,
                 fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const Icon(Icons.image_outlined),
+                errorBuilder: (_, _, _) => const DesignThemeIcon(
+                  role: AppIconRole.image,
+                  icon: Icons.image_outlined,
+                ),
               ),
             )
           else
-            const Icon(Icons.image_outlined, size: 18),
+            const DesignThemeIcon(
+              role: AppIconRole.image,
+              icon: Icons.image_outlined,
+              size: 18,
+            ),
           if (img.text.isNotEmpty) ...[
             const SizedBox(width: 6),
             Text(img.text, style: const TextStyle(fontSize: 12)),
@@ -2444,7 +2973,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
       child: ExpansionTile(
         dense: true,
         tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-        leading: Icon(Icons.build_circle_outlined, size: 16, color: cs.primary),
+        leading: DesignThemeIcon.adapt(
+          Icon(Icons.build_circle_outlined, size: 16, color: cs.primary),
+        ),
         title: Text(
           '调用工具：${tc.toolName ?? 'tool'}',
           style: theme.textTheme.labelMedium?.copyWith(
@@ -2487,10 +3018,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
       child: ExpansionTile(
         dense: true,
         tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-        leading: Icon(
-          tr.isError ? Icons.error_outline_rounded : Icons.task_alt_rounded,
-          size: 16,
-          color: tr.isError ? cs.error : Colors.green,
+        leading: DesignThemeIcon.adapt(
+          Icon(
+            tr.isError ? Icons.error_outline_rounded : Icons.task_alt_rounded,
+            size: 16,
+            color: tr.isError ? cs.error : Colors.green,
+          ),
         ),
         title: Text(
           '${tr.toolName ?? 'tool'} · ${tr.isError ? '返回异常' : '执行完成'} (${tr.text.length} 字${media.isNotEmpty ? ' · ${media.length} 图' : ''})',
@@ -2623,7 +3156,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(icon, size: 15, color: color),
+                              DesignThemeIcon.adapt(
+                                Icon(icon, size: 15, color: color),
+                              ),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
@@ -2691,10 +3226,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            Icons.psychology_outlined,
-                            size: 15,
-                            color: cs.primary,
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              Icons.psychology_outlined,
+                              size: 15,
+                              color: cs.primary,
+                            ),
                           ),
                           const SizedBox(width: 6),
                           Text(
@@ -2763,8 +3300,10 @@ class _AiAgentPageState extends State<AiAgentPage> {
     bool generating,
   ) {
     final sandboxOn = _ctr.autonomousConfig.value.sandboxDryRun;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
@@ -2797,7 +3336,13 @@ class _AiAgentPageState extends State<AiAgentPage> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.science_outlined, size: 15, color: Colors.amber.shade800),
+                  DesignThemeIcon.adapt(
+                    Icon(
+                      Icons.science_outlined,
+                      size: 15,
+                      color: Colors.amber.shade800,
+                    ),
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -2849,7 +3394,10 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       _quotedMessageId = null;
                       _quotedPreview = null;
                     }),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.close,
+                      icon: Icons.close_rounded,
+                    ),
                   ),
                 ],
               ),
@@ -2861,12 +3409,19 @@ class _AiAgentPageState extends State<AiAgentPage> {
               runSpacing: 6,
               children: List.generate(_pendingAttachments.length, (i) {
                 final att = _pendingAttachments[i];
+                final chipTokens = AppDesign.of(context);
                 return InputChip(
-                  avatar: Icon(
-                    att.type == AgentPartType.videoRef
-                        ? Icons.movie_outlined
-                        : Icons.image_outlined,
-                    size: 16,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(chipTokens.cardRadius),
+                    side: BorderSide(color: chipTokens.hairlineColor),
+                  ),
+                  avatar: DesignThemeIcon.adapt(
+                    Icon(
+                      att.type == AgentPartType.videoRef
+                          ? Icons.movie_outlined
+                          : Icons.image_outlined,
+                      size: 16,
+                    ),
                   ),
                   label: Text(
                     att.type == AgentPartType.videoRef
@@ -2886,20 +3441,42 @@ class _AiAgentPageState extends State<AiAgentPage> {
               children: [
                 TextButton.icon(
                   onPressed: _pickImageAttachment,
-                  icon: const Icon(Icons.image_outlined, size: 16),
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.image,
+                    icon: Icons.image_outlined,
+                    size: 16,
+                  ),
                   label: const Text('图片'),
                 ),
                 TextButton.icon(
                   onPressed: _pickVideoAttachment,
-                  icon: const Icon(Icons.video_library_outlined, size: 16),
+                  icon: DesignThemeIcon.adapt(
+                    const Icon(Icons.video_library_outlined, size: 16),
+                  ),
                   label: const Text('看视频'),
                 ),
                 TextButton.icon(
                   onPressed: generating ? null : _recallToComposer,
-                  icon: const Icon(Icons.undo_rounded, size: 16),
+                  icon: DesignThemeIcon.adapt(
+                    const Icon(Icons.undo_rounded, size: 16),
+                  ),
                   label: const Text('撤回上轮'),
                 ),
-                PopupMenuButton<String>(
+                TextButton.icon(
+                  onPressed: () => setState(
+                    () => _quickPromptsVisible = !_quickPromptsVisible,
+                  ),
+                  icon: DesignThemeIcon.adapt(
+                    Icon(
+                      _quickPromptsVisible
+                          ? Icons.expand_less_rounded
+                          : Icons.auto_awesome_outlined,
+                      size: 16,
+                    ),
+                  ),
+                  label: const Text('常用指令栏'),
+                ),
+                DesignPopupMenuButton<String>(
                   tooltip: '插入快捷指令模板',
                   onSelected: (prompt) {
                     _inputCtr.text = prompt;
@@ -2930,26 +3507,74 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       child: Text('/partition 智能识别投稿分区'),
                     ),
                   ],
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     child: Row(
                       children: [
-                        Icon(Icons.flash_on_outlined, size: 16),
-                        SizedBox(width: 4),
-                        Text('快捷指令 /'),
+                        DesignThemeIcon.adapt(
+                          const Icon(Icons.flash_on_outlined, size: 16),
+                        ),
+                        const SizedBox(width: 4),
+                        const Text('快捷指令 /'),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  'Enter 发送 · Shift+Enter 换行',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: cs.onSurfaceVariant,
+                if (!PlatformUtils.isMobile) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    'Enter 发送 · Shift+Enter 换行',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
+          ),
+          AnimatedSize(
+            duration: AppMotion.shortDuration,
+            curve: AppMotion.decelerateCurve,
+            child: _quickPromptsVisible
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final item in const [
+                            ('总结未读互动', '请帮我汇总当前未读通知、评论与私信中的重点内容，给出优先处理建议。'),
+                            ('分析热榜趋势', '请抓取当前 B 站热门榜，拆解热门主题分布并推荐高潜力选题。'),
+                            ('深度看视频', '请结合弹幕、字幕与关键帧，深度梳理我正在看的视频内容。'),
+                            ('演练沙箱清理', '请列出待审核的工作区沙箱演练动作并检查是否存在风险操作。'),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: DesignActionChip(
+                                label: Text(
+                                  item.$1,
+                                  style: theme.textTheme.labelSmall,
+                                ),
+                                onPressed: generating
+                                    ? null
+                                    : () {
+                                        _inputCtr.text = item.$2;
+                                        _inputCtr.selection =
+                                            TextSelection.fromPosition(
+                                          TextPosition(offset: item.$2.length),
+                                        );
+                                        _inputFocus.requestFocus();
+                                      },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
           ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -2975,26 +3600,37 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 ),
               ),
               const SizedBox(width: 8),
-              if (generating)
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: cs.error,
-                    foregroundColor: cs.onError,
-                  ),
-                  onPressed: _ctr.cancelActiveTurn,
-                  icon: const Icon(Icons.stop_rounded, size: 18),
-                  label: const Text('停止'),
-                )
-              else
-                FilledButton.icon(
-                  onPressed: () => unawaited(_sendMessage()),
-                  icon: const Icon(Icons.send_rounded, size: 17),
-                  label: const Text('发送'),
-                ),
+              MotionSwitcher(
+                duration: AppMotion.shortDuration,
+                slideOffset: Offset.zero,
+                useScale: true,
+                child: generating
+                    ? FilledButton.icon(
+                        key: const ValueKey('agent_stop_btn'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: cs.error,
+                          foregroundColor: cs.onError,
+                        ),
+                        onPressed: _ctr.cancelActiveTurn,
+                        icon: DesignThemeIcon.adapt(
+                          const Icon(Icons.stop_rounded, size: 18),
+                        ),
+                        label: const Text('停止'),
+                      )
+                    : FilledButton.icon(
+                        key: const ValueKey('agent_send_btn'),
+                        onPressed: () => unawaited(_sendMessage()),
+                        icon: DesignThemeIcon.adapt(
+                          const Icon(Icons.send_rounded, size: 17),
+                        ),
+                        label: const Text('发送'),
+                      ),
+              ),
             ],
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -3051,17 +3687,25 @@ class _AiAgentPageState extends State<AiAgentPage> {
                             height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.network_check_rounded, size: 17),
+                        : DesignThemeIcon.adapt(
+                            const Icon(Icons.network_check_rounded, size: 17),
+                          ),
                     label: const Text('探测全部渠道'),
                   ),
                   OutlinedButton.icon(
                     onPressed: _showQuickApiKeyDialog,
-                    icon: const Icon(Icons.vpn_key_outlined, size: 17),
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(Icons.vpn_key_outlined, size: 17),
+                    ),
                     label: const Text('一键填 Key'),
                   ),
                   FilledButton.icon(
                     onPressed: () => _openChannelEditor(null),
-                    icon: const Icon(Icons.add_rounded, size: 18),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.add,
+                      icon: Icons.add_rounded,
+                      size: 18,
+                    ),
                     label: const Text('添加新渠道'),
                   ),
                 ],
@@ -3070,31 +3714,48 @@ class _AiAgentPageState extends State<AiAgentPage> {
           ),
           const SizedBox(height: 14),
           Card(
-            color: cs.surfaceContainerLow,
+            color: AppDesign.of(context).cardColor,
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
-            ),
+            shape: AppDesign.of(context).cardShape(),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Icon(Icons.alt_route_rounded, size: 18, color: cs.primary),
-                      const SizedBox(width: 8),
-                      Text(
-                        '容灾降级流水线 (Failover Pipeline)',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              Icons.alt_route_rounded,
+                              size: 18,
+                              color: cs.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              '容灾降级流水线 (Failover)',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const Spacer(),
                       TextButton.icon(
                         onPressed: () => _addFallbackRouteDialog(channels, policy),
-                        icon: const Icon(Icons.add_link_rounded, size: 16),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.link,
+                          icon: Icons.add_link_rounded,
+                          size: 16,
+                        ),
                         label: const Text('追加备用节点'),
                       ),
                     ],
@@ -3113,10 +3774,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                         theme: theme,
                       ),
                       for (int i = 0; i < fallbacks.length; i++) ...[
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 16,
-                          color: cs.onSurfaceVariant,
+                        DesignThemeIcon.adapt(
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 16,
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                         _buildRouteNodePill(
                           badge: '备用 #${i + 1}',
@@ -3272,11 +3935,15 @@ class _AiAgentPageState extends State<AiAgentPage> {
             ),
           ),
           const SizedBox(width: 6),
-          Text(
-            text,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: isPrimary ? cs.onPrimaryContainer : cs.onSurface,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: isPrimary ? cs.onPrimaryContainer : cs.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           if (onMoveUp != null)
@@ -3287,7 +3954,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
               iconSize: 15,
               tooltip: '前移优先级',
               onPressed: onMoveUp,
-              icon: const Icon(Icons.arrow_upward_rounded),
+              icon: DesignThemeIcon.adapt(
+                const Icon(Icons.arrow_upward_rounded),
+              ),
             ),
           if (onDelete != null)
             IconButton(
@@ -3297,7 +3966,10 @@ class _AiAgentPageState extends State<AiAgentPage> {
               iconSize: 15,
               tooltip: '移除备用',
               onPressed: onDelete,
-              icon: const Icon(Icons.close_rounded),
+              icon: const DesignThemeIcon(
+                role: AppIconRole.close,
+                icon: Icons.close_rounded,
+              ),
             ),
         ],
       ),
@@ -3316,13 +3988,14 @@ class _AiAgentPageState extends State<AiAgentPage> {
         allTargets.add(AgentRouteTarget(channelId: c.id, modelId: m.modelId));
       }
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text('$label:', style: const TextStyle(fontSize: 12)),
-        const SizedBox(width: 6),
         ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 260),
+          constraints: const BoxConstraints(maxWidth: 240),
           child: DropdownButton<String>(
             isExpanded: true,
             value: current != null &&
@@ -3365,16 +4038,14 @@ class _AiAgentPageState extends State<AiAgentPage> {
         ch.kind != AgentChannelKind.agyAcp && ch.apiKeys.isEmpty;
     final probeInfo = _channelProbeStatus[ch.id];
 
+    final tokens = AppDesign.of(context);
     return Card(
-      color: cs.surfaceContainerLow,
+      color: tokens.cardColor,
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: missingKey && ch.enabled
-              ? Colors.orange.withValues(alpha: 0.65)
-              : cs.outlineVariant.withValues(alpha: 0.45),
-        ),
+      shape: tokens.cardShape(
+        borderColor: missingKey && ch.enabled
+            ? Colors.orange.withValues(alpha: 0.65)
+            : null,
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -3383,7 +4054,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
           children: [
             Row(
               children: [
-                Switch(
+                DesignSwitch(
                   value: ch.enabled,
                   onChanged: (v) =>
                       _ctr.upsertChannel(ch.copyWith(enabled: v)),
@@ -3452,7 +4123,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 final isPrimary =
                     policy.primaryRoute?.channelId == ch.id &&
                     policy.primaryRoute?.modelId == m.modelId;
-                return ChoiceChip(
+                return DesignChoiceChip(
                   selected: isPrimary,
                   label: Text(
                     '${m.modelId}${m.supportsVision ? ' ·视' : ''}${m.supportsVideo ? ' ·影' : ''}',
@@ -3471,19 +4142,29 @@ class _AiAgentPageState extends State<AiAgentPage> {
               children: [
                 TextButton.icon(
                   onPressed: () => _probeSingleChannel(ch),
-                  icon: const Icon(Icons.bolt_rounded, size: 16),
+                  icon: DesignThemeIcon.adapt(
+                    const Icon(Icons.bolt_rounded, size: 16),
+                  ),
                   label: const Text('测试 & 拉取模型'),
                 ),
                 TextButton.icon(
                   onPressed: () => _openChannelEditor(ch),
-                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.edit,
+                    icon: Icons.edit_outlined,
+                    size: 16,
+                  ),
                   label: const Text('编辑'),
                 ),
                 const Spacer(),
                 IconButton(
                   tooltip: '删除渠道',
                   onPressed: () => _ctr.deleteChannel(ch.id),
-                  icon: Icon(Icons.delete_outline_rounded, color: cs.error),
+                  icon: DesignThemeIcon(
+                    role: AppIconRole.delete,
+                    icon: Icons.delete_outline_rounded,
+                    color: cs.error,
+                  ),
                 ),
               ],
             ),
@@ -3551,18 +4232,36 @@ class _AiAgentPageState extends State<AiAgentPage> {
       SmartDialog.showToast('没有可追加的备用模型节点');
       return;
     }
-    final picked = await showDialog<AgentRouteTarget>(
+    final picked = await showDesignDialog<AgentRouteTarget>(
       context: context,
-      builder: (ctx) => SimpleDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: const Text('选择要追加到故障转移链的模型'),
-        children: choices
-            .map(
-              (t) => SimpleDialogOption(
-                onPressed: () => Navigator.of(ctx).pop(t),
-                child: Text('${_channelDisplayName(t.channelId)} · ${t.modelId}'),
-              ),
-            )
-            .toList(),
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+        content: SizedBox(
+          width: math.min(
+            420.0,
+            math.max(240.0, MediaQuery.sizeOf(ctx).width - 56),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: choices
+                  .map(
+                    (t) => ListTile(
+                      title: Text('${_channelDisplayName(t.channelId)} · ${t.modelId}'),
+                      onTap: () => Navigator.of(ctx).pop(t),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+        ],
       ),
     );
     if (picked != null) {
@@ -3647,18 +4346,15 @@ class _AiAgentPageState extends State<AiAgentPage> {
           ),
           const SizedBox(height: 14),
           Card(
-            color: cs.surfaceContainerLow,
+            color: AppDesign.of(context).cardColor,
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
-            ),
+            shape: AppDesign.of(context).cardShape(),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SwitchListTile(
+                  DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       '开启 B 站账号完整自主接管模式',
@@ -3673,46 +4369,52 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  SegmentedButton<TakeoverSafetyMode>(
-                    segments: TakeoverSafetyMode.values
+                  DesignSegmented<TakeoverSafetyMode>(
+                    compact: true,
+                    value: cfg.safetyMode,
+                    onChanged: (v) => _ctr.updateAutonomousConfig(
+                      cfg.copyWith(safetyMode: v),
+                    ),
+                    options: TakeoverSafetyMode.values
                         .map(
-                          (m) => ButtonSegment(value: m, label: Text(m.label)),
+                          (m) => DesignSegmentedOption(
+                            value: m,
+                            label: m.label,
+                          ),
                         )
                         .toList(),
-                    selected: {cfg.safetyMode},
-                    onSelectionChanged: (set) => _ctr.updateAutonomousConfig(
-                      cfg.copyWith(safetyMode: set.first),
-                    ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
                         '自主能动性档位:',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: SegmentedButton<int>(
-                          segments: const [
-                            ButtonSegment(value: 1, label: Text('1 稳健响应')),
-                            ButtonSegment(value: 2, label: Text('2 均衡巡检')),
-                            ButtonSegment(value: 3, label: Text('3 极高自主')),
-                          ],
-                          selected: {cfg.autonomyInitiative},
-                          onSelectionChanged: (set) => _ctr.updateAutonomousConfig(
-                            cfg.copyWith(autonomyInitiative: set.first),
-                          ),
+                      const SizedBox(height: 8),
+                      DesignSegmented<int>(
+                        compact: true,
+                        value: cfg.autonomyInitiative,
+                        onChanged: (v) => _ctr.updateAutonomousConfig(
+                          cfg.copyWith(autonomyInitiative: v),
                         ),
+                        options: const [
+                          DesignSegmentedOption(value: 1, label: '1 稳健'),
+                          DesignSegmentedOption(value: 2, label: '2 均衡'),
+                          DesignSegmentedOption(value: 3, label: '3 自主'),
+                        ],
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  SwitchListTile(
+                  DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    secondary: Icon(
-                      Icons.science_outlined,
-                      color: cfg.sandboxDryRun ? Colors.amber.shade700 : cs.primary,
+                    secondary: DesignThemeIcon.adapt(
+                      Icon(
+                        Icons.science_outlined,
+                        color: cfg.sandboxDryRun ? Colors.amber.shade700 : cs.primary,
+                      ),
                     ),
                     title: const Text(
                       '沙箱模拟演练模式 (Sandbox Dry-Run)',
@@ -3727,10 +4429,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     ),
                   ),
                   const Divider(height: 16),
-                  SwitchListTile(
+                  DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    secondary: const Icon(Icons.rate_review_outlined, size: 20),
+                    secondary: DesignThemeIcon.adapt(
+                      const Icon(Icons.rate_review_outlined, size: 20),
+                    ),
                     title: const Text('心跳冲浪允许主动发表主评论'),
                     subtitle: const Text(
                       '默认关闭：防止后台定时巡检擅自在推荐或他人视频下发评论（不影响你在对话中明确指令发评）。',
@@ -3740,10 +4444,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       cfg.copyWith(heartbeatAllowSurfComment: v),
                     ),
                   ),
-                  SwitchListTile(
+                  DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    secondary: const Icon(Icons.forum_outlined, size: 20),
+                    secondary: DesignThemeIcon.adapt(
+                      const Icon(Icons.forum_outlined, size: 20),
+                    ),
                     title: const Text('允许自动回复第三方视频楼中楼'),
                     subtitle: const Text(
                       '默认关闭：收件箱收到他人视频下对你的回复时，后台心跳与并发池不会替你在别人楼层擅自接话。',
@@ -3753,10 +4459,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       cfg.copyWith(heartbeatAllowThirdPartyReply: v),
                     ),
                   ),
-                  SwitchListTile(
+                  DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    secondary: const Icon(Icons.campaign_outlined, size: 20),
+                    secondary: DesignThemeIcon.adapt(
+                      const Icon(Icons.campaign_outlined, size: 20),
+                    ),
                     title: const Text('心跳巡检允许主动发布动态'),
                     subtitle: const Text(
                       '默认关闭：防止后台心跳自动向动态广场发送或转发公开动态。',
@@ -3806,18 +4514,15 @@ class _AiAgentPageState extends State<AiAgentPage> {
           ),
           const SizedBox(height: 12),
           Card(
-            color: cs.surfaceContainerLow,
+            color: AppDesign.of(context).cardColor,
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
-            ),
+            shape: AppDesign.of(context).cardShape(),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SwitchListTile(
+                  DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       '定时心跳后台巡检 (Heartbeat)',
@@ -3839,7 +4544,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     children: [
                       const Text('唤醒间隔:'),
                       for (final sec in const [60, 180, 300, 900, 1800])
-                        ChoiceChip(
+                        DesignChoiceChip(
                           selected: cfg.heartbeatIntervalSeconds == sec,
                           label: Text(sec < 60 ? '${sec}s' : '${sec ~/ 60}分钟'),
                           onSelected: (_) => _ctr.updateAutonomousConfig(
@@ -3849,7 +4554,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       FilledButton.tonalIcon(
                         onPressed: () =>
                             unawaited(_ctr.triggerHeartbeat(reason: '手动测试心跳')),
-                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                        icon: DesignThemeIcon.adapt(
+                          const Icon(Icons.play_arrow_rounded, size: 18),
+                        ),
                         label: const Text('立即执行一次心跳'),
                       ),
                     ],
@@ -3869,12 +4576,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
           ),
           const SizedBox(height: 12),
           Card(
-            color: cs.surfaceContainerLow,
+            color: AppDesign.of(context).cardColor,
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
-            ),
+            shape: AppDesign.of(context).cardShape(),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -3891,13 +4595,20 @@ class _AiAgentPageState extends State<AiAgentPage> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.groups_2_outlined,
-                                size: 18, color: cs.primary),
+                            DesignThemeIcon.adapt(
+                              Icon(
+                                Icons.groups_2_outlined,
+                                size: 18,
+                                color: cs.primary,
+                              ),
+                            ),
                             const SizedBox(width: 8),
-                            Text(
-                              '多线程分片并发回复池 (Burst Worker Pool)',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
+                            Flexible(
+                              child: Text(
+                                '多线程分片并发回复池 (Burst Worker)',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],
@@ -3911,7 +4622,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                                     concurrency: cfg.burstConcurrency,
                                   ),
                                 ),
-                          icon: const Icon(Icons.bolt_rounded, size: 17),
+                          icon: DesignThemeIcon.adapt(
+                            const Icon(Icons.bolt_rounded, size: 17),
+                          ),
                           label: Text(
                             burst?.running == true
                                 ? '并发处理中...'
@@ -3956,12 +4669,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
           ),
           const SizedBox(height: 12),
           Card(
-            color: cs.surfaceContainerLow,
+            color: AppDesign.of(context).cardColor,
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
-            ),
+            shape: AppDesign.of(context).cardShape(),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -3969,7 +4679,13 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.schedule_rounded, size: 18, color: cs.primary),
+                      DesignThemeIcon.adapt(
+                        Icon(
+                          Icons.schedule_rounded,
+                          size: 18,
+                          color: cs.primary,
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -3981,7 +4697,11 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       ),
                       FilledButton.tonalIcon(
                         onPressed: _showCreateCronDialog,
-                        icon: const Icon(Icons.add_rounded, size: 17),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.add,
+                          icon: Icons.add_rounded,
+                          size: 17,
+                        ),
                         label: const Text('新建定时任务'),
                       ),
                     ],
@@ -4027,66 +4747,74 @@ class _AiAgentPageState extends State<AiAgentPage> {
                             color: cs.outlineVariant.withValues(alpha: 0.4),
                           ),
                         ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${t.name} · 每 ${t.intervalMinutes} 分钟 · 已运行 ${t.runCount} 次${t.allowWrite ? ' · 可写' : ' · 只读'}',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    t.prompt,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '上次执行: $lastRun${summaryText.isNotEmpty ? ' · $summaryText' : ''}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
+                            Text(
+                              '${t.name} · 每 ${t.intervalMinutes} 分钟 · 已运行 ${t.runCount} 次${t.allowWrite ? ' · 可写' : ' · 只读'}',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            IconButton(
-                              tooltip: '立即运行一次',
-                              onPressed: () {
-                                SmartDialog.showToast('正在后台执行「${t.name}」...');
-                                unawaited(
-                                  _ctr.runScheduledTaskNow(t.id).then((res) {
+                            const SizedBox(height: 2),
+                            Text(
+                              t.prompt,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '上次执行: $lastRun${summaryText.isNotEmpty ? ' · $summaryText' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                IconButton(
+                                  tooltip: '立即运行一次',
+                                  onPressed: () {
                                     SmartDialog.showToast(
-                                      res.length > 50 ? '${res.substring(0, 50)}...' : res,
+                                      '正在后台执行「${t.name}」...',
                                     );
-                                  }),
-                                );
-                              },
-                              icon: const Icon(Icons.play_arrow_rounded),
-                            ),
-                            Switch(
-                              value: t.enabled,
-                              onChanged: (v) =>
-                                  unawaited(_ctr.toggleScheduledTask(t.id, v)),
-                            ),
-                            IconButton(
-                              tooltip: '删除任务',
-                              onPressed: () =>
-                                  unawaited(_ctr.deleteScheduledTask(t.id)),
-                              icon: Icon(
-                                Icons.delete_outline_rounded,
-                                color: cs.error,
-                              ),
+                                    unawaited(
+                                      _ctr.runScheduledTaskNow(t.id).then((res) {
+                                        SmartDialog.showToast(
+                                          res.length > 50
+                                              ? '${res.substring(0, 50)}...'
+                                              : res,
+                                        );
+                                      }),
+                                    );
+                                  },
+                                  icon: DesignThemeIcon.adapt(
+                                    const Icon(Icons.play_arrow_rounded),
+                                  ),
+                                ),
+                                DesignSwitch(
+                                  value: t.enabled,
+                                  onChanged: (v) => unawaited(
+                                    _ctr.toggleScheduledTask(t.id, v),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '删除任务',
+                                  onPressed: () =>
+                                      unawaited(_ctr.deleteScheduledTask(t.id)),
+                                  icon: DesignThemeIcon(
+                                    role: AppIconRole.delete,
+                                    icon: Icons.delete_outline_rounded,
+                                    color: cs.error,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -4098,12 +4826,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
           ),
           const SizedBox(height: 12),
           Card(
-            color: cs.surfaceContainerLow,
+            color: AppDesign.of(context).cardColor,
             elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
-            ),
+            shape: AppDesign.of(context).cardShape(),
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
@@ -4135,8 +4860,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
                             ].map((pair) {
                               return Padding(
                                 padding: const EdgeInsets.only(right: 4),
-                                child: ChoiceChip(
-                                  visualDensity: VisualDensity.compact,
+                                child: DesignChoiceChip(
                                   selected: _auditFilter == pair.$1,
                                   label: Text(pair.$2),
                                   onSelected: (_) =>
@@ -4167,12 +4891,14 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       (log) => ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          log.success
-                              ? Icons.check_circle_outline_rounded
-                              : Icons.error_outline_rounded,
-                          size: 18,
-                          color: log.success ? Colors.green : cs.error,
+                        leading: DesignThemeIcon.adapt(
+                          Icon(
+                            log.success
+                                ? Icons.check_circle_outline_rounded
+                                : Icons.error_outline_rounded,
+                            size: 18,
+                            color: log.success ? Colors.green : cs.error,
+                          ),
                         ),
                         title: Text(
                           '[${log.category}] ${log.action} · ${log.summary}',
@@ -4204,50 +4930,57 @@ class _AiAgentPageState extends State<AiAgentPage> {
     final promptCtr = TextEditingController();
     final intervalCtr = TextEditingController(text: '60');
     var allowWrite = false;
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
+        builder: (ctx, setDlgState) => DesignAlertDialog(
           title: const Text('新建定时自动化任务 (Cron)'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtr,
-                  decoration: const InputDecoration(
-                    labelText: '任务名称',
-                    hintText: '如：每日早报生成',
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.min(
+                420.0,
+                math.max(240.0, MediaQuery.sizeOf(ctx).width - 56),
+              ),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtr,
+                    decoration: const InputDecoration(
+                      labelText: '任务名称',
+                      hintText: '如：每日早报生成',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: intervalCtr,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: '执行周期 (分钟，最少 5)',
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: intervalCtr,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: '执行周期 (分钟，最少 5)',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: promptCtr,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: '到点执行指令 Prompt',
-                    hintText: '如：拉取我追的番剧和热门榜单，生成今日摘要写入 workspace://daily.md',
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: promptCtr,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: const InputDecoration(
+                      labelText: '到点执行指令 Prompt',
+                      hintText: '如：拉取我追的番剧和热门榜单，生成今日摘要写入 workspace://daily.md',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('允许执行写操作 / 文件保存'),
-                  value: allowWrite,
-                  onChanged: (v) => setDlgState(() => allowWrite = v),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  DesignSwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('允许执行写操作 / 文件保存'),
+                    value: allowWrite,
+                    onChanged: (v) => setDlgState(() => allowWrite = v),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -4308,10 +5041,12 @@ class _AiAgentPageState extends State<AiAgentPage> {
         children: [
           Row(
             children: [
-              Icon(
-                icon,
-                size: 16,
-                color: highlight ? cs.onPrimaryContainer : cs.primary,
+              DesignThemeIcon.adapt(
+                Icon(
+                  icon,
+                  size: 16,
+                  color: highlight ? cs.onPrimaryContainer : cs.primary,
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -4386,13 +5121,21 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       _ctr.skillsVersion.value++;
                       SmartDialog.showToast('已重新加载 ${skills.length} 个 Skill');
                     },
-                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.refresh,
+                      icon: Icons.refresh_rounded,
+                      size: 16,
+                    ),
                     label: const Text('热重载'),
                   ),
                   const SizedBox(width: 8),
                   FilledButton.tonalIcon(
                     onPressed: _createCustomSkillDialog,
-                    icon: const Icon(Icons.add_rounded, size: 17),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.add,
+                      icon: Icons.add_rounded,
+                      size: 17,
+                    ),
                     label: const Text('新建 Skill'),
                   ),
                 ],
@@ -4402,19 +5145,16 @@ class _AiAgentPageState extends State<AiAgentPage> {
           const SizedBox(height: 8),
           ...skills.map(
             (s) => Card(
-              color: cs.surfaceContainerLow,
+              color: AppDesign.of(context).cardColor,
               elevation: 0,
               margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.45),
-                ),
-              ),
+              shape: AppDesign.of(context).cardShape(),
               child: ExpansionTile(
-                leading: Icon(
-                  Icons.auto_stories_outlined,
-                  color: cs.primary,
+                leading: DesignThemeIcon.adapt(
+                  Icon(
+                    Icons.auto_stories_outlined,
+                    color: cs.primary,
+                  ),
                 ),
                 title: Row(
                   children: [
@@ -4425,9 +5165,26 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(s.source == 'builtin' ? '内置' : '用户'),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppDesign.of(context).elevatedFillColor,
+                        borderRadius: BorderRadius.circular(
+                          AppDesign.of(context).isMaterial
+                              ? 8
+                              : AppDesign.of(context).cardRadius,
+                        ),
+                        border: Border.all(
+                          color: AppDesign.of(context).hairlineColor,
+                        ),
+                      ),
+                      child: Text(
+                        s.source == 'builtin' ? '内置' : '用户',
+                        style: theme.textTheme.labelSmall,
+                      ),
                     ),
                   ],
                 ),
@@ -4461,13 +5218,19 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 children: [
                   OutlinedButton.icon(
                     onPressed: _ctr.reconnectAllMcp,
-                    icon: const Icon(Icons.sync_rounded, size: 16),
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(Icons.sync_rounded, size: 16),
+                    ),
                     label: const Text('全部重连'),
                   ),
                   const SizedBox(width: 8),
                   FilledButton.tonalIcon(
                     onPressed: _addMcpServerDialog,
-                    icon: const Icon(Icons.add_rounded, size: 17),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.add,
+                      icon: Icons.add_rounded,
+                      size: 17,
+                    ),
                     label: const Text('添加 MCP'),
                   ),
                 ],
@@ -4477,8 +5240,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
           const SizedBox(height: 8),
           if (mcps.isEmpty)
             Card(
-              color: cs.surfaceContainerLow,
+              color: AppDesign.of(context).cardColor,
               elevation: 0,
+              shape: AppDesign.of(context).cardShape(),
               child: const Padding(
                 padding: EdgeInsets.all(14),
                 child: Text(
@@ -4491,21 +5255,18 @@ class _AiAgentPageState extends State<AiAgentPage> {
               final st = _ctr.mcpManager.states[srv.id];
               final tools = st?.tools ?? const [];
               return Card(
-                color: cs.surfaceContainerLow,
+                color: AppDesign.of(context).cardColor,
                 elevation: 0,
                 margin: const EdgeInsets.only(bottom: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.45),
-                  ),
-                ),
+                shape: AppDesign.of(context).cardShape(),
                 child: ListTile(
-                  leading: Icon(
-                    st?.connected == true
-                        ? Icons.link_rounded
-                        : Icons.link_off_rounded,
-                    color: st?.connected == true ? Colors.green : cs.error,
+                  leading: DesignThemeIcon.adapt(
+                    Icon(
+                      st?.connected == true
+                          ? Icons.link_rounded
+                          : Icons.link_off_rounded,
+                      color: st?.connected == true ? Colors.green : cs.error,
+                    ),
                   ),
                   title: Text(srv.name),
                   subtitle: Text(
@@ -4514,7 +5275,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Switch(
+                      DesignSwitch(
                         value: srv.enabled,
                         onChanged: (v) => _ctr.upsertMcpServer(
                           srv.copyWith(enabled: v),
@@ -4522,7 +5283,11 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       ),
                       IconButton(
                         onPressed: () => _ctr.deleteMcpServer(srv.id),
-                        icon: Icon(Icons.delete_outline, color: cs.error),
+                        icon: DesignThemeIcon(
+                          role: AppIconRole.delete,
+                          icon: Icons.delete_outline,
+                          color: cs.error,
+                        ),
                       ),
                     ],
                   ),
@@ -4530,7 +5295,11 @@ class _AiAgentPageState extends State<AiAgentPage> {
               );
             }),
           const SizedBox(height: 16),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
               Text(
                 '长期跨会话记忆 (${memories.length})',
@@ -4538,10 +5307,13 @@ class _AiAgentPageState extends State<AiAgentPage> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const Spacer(),
               FilledButton.tonalIcon(
                 onPressed: _addMemoryDialog,
-                icon: const Icon(Icons.add_rounded, size: 17),
+                icon: const DesignThemeIcon(
+                  role: AppIconRole.add,
+                  icon: Icons.add_rounded,
+                  size: 17,
+                ),
                 label: const Text('新增记忆'),
               ),
             ],
@@ -4551,7 +5323,10 @@ class _AiAgentPageState extends State<AiAgentPage> {
             controller: _memorySearchCtr,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search_rounded),
+              prefixIcon: DesignThemeIcon(
+                role: AppIconRole.search,
+                icon: Icons.search_rounded,
+              ),
               hintText: '搜索记忆关键词或标签...',
               isDense: true,
               border: OutlineInputBorder(),
@@ -4566,8 +5341,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
           else
             ...memories.map(
               (m) => Card(
-                color: cs.surfaceContainerLow,
+                color: AppDesign.of(context).cardColor,
                 elevation: 0,
+                shape: AppDesign.of(context).cardShape(),
                 margin: const EdgeInsets.only(bottom: 6),
                 child: ListTile(
                   title: Text(
@@ -4578,7 +5354,10 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     '${m.value}${m.tags.isNotEmpty ? '\n标签: ${m.tags.join(', ')}' : ''}',
                   ),
                   trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.delete,
+                      icon: Icons.delete_outline_rounded,
+                    ),
                     onPressed: () {
                       _ctr.memoryStore.delete(m.key);
                       setState(() {});
@@ -4596,40 +5375,47 @@ class _AiAgentPageState extends State<AiAgentPage> {
     final nameCtr = TextEditingController();
     final descCtr = TextEditingController();
     final bodyCtr = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showDesignDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: const Text('新建用户 Skill'),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtr,
-                decoration: const InputDecoration(
-                  labelText: 'Skill 英文标识（如 daily-comment-guard）',
-                  border: OutlineInputBorder(),
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: math.min(
+              480.0,
+              math.max(240.0, MediaQuery.sizeOf(ctx).width - 56),
+            ),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtr,
+                  decoration: const InputDecoration(
+                    labelText: 'Skill 英文标识（如 daily-comment-guard）',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: descCtr,
-                decoration: const InputDecoration(
-                  labelText: '简短描述（何时自动触发此 Skill）',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: descCtr,
+                  decoration: const InputDecoration(
+                    labelText: '简短描述（何时自动触发此 Skill）',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: bodyCtr,
-                maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText: 'Markdown 指南正文',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: bodyCtr,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Markdown 指南正文',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         actions: [
@@ -4665,57 +5451,65 @@ class _AiAgentPageState extends State<AiAgentPage> {
     final targetCtr = TextEditingController();
     final argsCtr = TextEditingController();
 
-    final ok = await showDialog<bool>(
+    final ok = await showDesignDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
+        builder: (ctx, setD) => DesignAlertDialog(
           title: const Text('添加 MCP Server'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtr,
-                  decoration: const InputDecoration(
-                    labelText: '服务名称',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<McpTransportKind>(
-                  initialValue: transport,
-                  decoration: const InputDecoration(labelText: '传输协议'),
-                  items: McpTransportKind.values
-                      .map(
-                        (e) => DropdownMenuItem(value: e, child: Text(e.label)),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setD(() => transport = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: targetCtr,
-                  decoration: InputDecoration(
-                    labelText: transport == McpTransportKind.stdio
-                        ? '可执行命令 (如 npx / uvx)'
-                        : '服务 URL (https://...)',
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                if (transport == McpTransportKind.stdio) ...[
-                  const SizedBox(height: 8),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.min(
+                460.0,
+                math.max(240.0, MediaQuery.sizeOf(ctx).width - 56),
+              ),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   TextField(
-                    controller: argsCtr,
+                    controller: nameCtr,
                     decoration: const InputDecoration(
-                      labelText: '参数（空格分隔）',
+                      labelText: '服务名称',
                       border: OutlineInputBorder(),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<McpTransportKind>(
+                    initialValue: transport,
+                    decoration: const InputDecoration(labelText: '传输协议'),
+                    items: McpTransportKind.values
+                        .map(
+                          (e) =>
+                              DropdownMenuItem(value: e, child: Text(e.label)),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setD(() => transport = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: targetCtr,
+                    decoration: InputDecoration(
+                      labelText: transport == McpTransportKind.stdio
+                          ? '可执行命令 (如 npx / uvx)'
+                          : '服务 URL (https://...)',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  if (transport == McpTransportKind.stdio) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: argsCtr,
+                      decoration: const InputDecoration(
+                        labelText: '参数（空格分隔）',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           actions: [
@@ -4763,40 +5557,47 @@ class _AiAgentPageState extends State<AiAgentPage> {
     final keyCtr = TextEditingController();
     final valCtr = TextEditingController();
     final tagsCtr = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showDesignDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: const Text('新增长期记忆'),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: keyCtr,
-                decoration: const InputDecoration(
-                  labelText: '记忆键 (Key，如 persona_style)',
-                  border: OutlineInputBorder(),
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: math.min(
+              440.0,
+              math.max(240.0, MediaQuery.sizeOf(ctx).width - 56),
+            ),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: keyCtr,
+                  decoration: const InputDecoration(
+                    labelText: '记忆键 (Key，如 persona_style)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: valCtr,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: '记忆内容',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: valCtr,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: '记忆内容',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: tagsCtr,
-                decoration: const InputDecoration(
-                  labelText: '标签（逗号分隔，可选）',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: tagsCtr,
+                  decoration: const InputDecoration(
+                    labelText: '标签（逗号分隔，可选）',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         actions: [

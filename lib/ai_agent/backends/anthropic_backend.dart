@@ -5,12 +5,13 @@ import 'package:PiliPlus/ai_agent/backends/openai_backend.dart';
 import 'package:PiliPlus/ai_agent/core/error_and_failover.dart';
 import 'package:PiliPlus/ai_agent/core/reasoning_parser.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:dio/dio.dart';
 
 /// Anthropic Messages API 后端（原生支持 Tool Use、Thinking 与 tool_result 内嵌图像）
 class AnthropicBackend {
   Dio _buildDio(AgentChannel channel, String apiKey) {
-    return Dio(
+    return AgentProxyService.instance.createProxiedDio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 25),
         receiveTimeout: Duration(seconds: channel.timeoutSeconds.clamp(15, 300)),

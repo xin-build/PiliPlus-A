@@ -18,6 +18,8 @@ import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
@@ -40,7 +42,7 @@ List<SettingsModel> get playSettings => [
     onTap: (context, setState) => Get.toNamed('/playSpeedSet'),
     leading: const Icon(Icons.speed_outlined),
     title: '倍速设置',
-    subtitle: '设置视频播放速度',
+    subtitle: '设置默认/长按倍速、自定义倍速列表与上滑锁定倍速',
   ),
   const SwitchModel(
     title: '自动播放',
@@ -199,7 +201,7 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.keyboardControl,
     defaultVal: true,
     onTap: (context) {
-      showDialog(
+      showDesignDialog(
         context: context,
         builder: (context) {
           return const ShortcutKeysDialog();
@@ -520,6 +522,13 @@ List<SettingsModel> get playSettings => [
     defaultVal: false,
   ),
   const SwitchModel(
+    title: '禁止直播间横向滑动切换面板',
+    subtitle: '防止移动端边缘侧滑返回时误触切换聊天/醒目留言抽屉',
+    leading: Icon(Icons.swipe_left_outlined),
+    setKey: SettingBoxKey.disableLiveRoomSwipe,
+    defaultVal: false,
+  ),
+  const SwitchModel(
     title: '自动佩戴直播间粉丝牌',
     leading: Icon(MdiIcons.medalOutline),
     setKey: SettingBoxKey.autoWearMedal,
@@ -546,7 +555,7 @@ Future<void> _showSubtitleDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<SubtitlePrefType>(
+  final res = await showDesignDialog<SubtitlePrefType>(
     context: context,
     builder: (context) => SelectDialog<SubtitlePrefType>(
       title: '字幕选择偏好',
@@ -567,7 +576,7 @@ Future<void> _showFullScreenModeDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<FullScreenMode>(
+  final res = await showDesignDialog<FullScreenMode>(
     context: context,
     builder: (context) => SelectDialog<FullScreenMode>(
       title: '默认全屏方向',
@@ -585,7 +594,7 @@ Future<void> _showAngleDegreesDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<double>(
+  final res = await showDesignDialog<double>(
     context: context,
     builder: (context) => SliderDialog(
       title: const Text('倾斜角度阈值'),
@@ -650,7 +659,7 @@ Future<void> showVolumeDialog(
   required double value,
   required ValueChanged<double> onChanged,
 }) async {
-  final res = await showDialog<double>(
+  final res = await showDesignDialog<double>(
     context: context,
     builder: (context) => SliderDialog(
       title: title,
@@ -671,7 +680,7 @@ Future<void> showSuperResolutionDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<SuperResolutionType>(
+  final res = await showDesignDialog<SuperResolutionType>(
     context: context,
     builder: (context) => SelectDialog<SuperResolutionType>(
       title: '超分辨率',
@@ -696,7 +705,7 @@ Future<void> audioNormalization(
   final key = fallback
       ? SettingBoxKey.fallbackNormalization
       : SettingBoxKey.audioNormalization;
-  final res = await showDialog<String>(
+  final res = await showDesignDialog<String>(
     context: context,
     builder: (context) {
       String audioNormalization = fallback
@@ -733,9 +742,10 @@ Future<void> audioNormalization(
   if (res != null && context.mounted) {
     if (res == '3') {
       String param = '';
-      await showDialog(
+      await showDesignDialog(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => DesignAlertDialog(
+          titleIconRole: AppIconRole.tune,
           title: const Text('自定义参数'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -815,10 +825,11 @@ Future<void> _showSleepReminderDialog(BuildContext context) async {
     );
   }
 
-  final saved = await showDialog<bool>(
+  final saved = await showDesignDialog<bool>(
     context: context,
     builder: (context) => StatefulBuilder(
-      builder: (context, setDialogState) => AlertDialog(
+      builder: (context, setDialogState) => DesignAlertDialog(
+        titleIconRole: AppIconRole.sleep,
         title: const Text('睡眠提醒时段'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

@@ -3,6 +3,7 @@ import 'package:PiliPlus/models/common/enum_with_label.dart';
 import 'package:PiliPlus/pages/dynamics/view.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/mine/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum NavigationBarType implements EnumWithLabel {
@@ -33,4 +34,10 @@ enum NavigationBarType implements EnumWithLabel {
   final Widget page;
 
   const NavigationBarType(this.label, this.icon, this.selectIcon, this.page);
+
+  AppIconRole get iconRole => switch (this) {
+    NavigationBarType.home => AppIconRole.home,
+    NavigationBarType.dynamics => AppIconRole.dynamics,
+    NavigationBarType.mine => AppIconRole.mine,
+  };
 }

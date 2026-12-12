@@ -10,6 +10,7 @@ import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -47,10 +48,14 @@ class PayCoinsPage extends StatefulWidget {
             hasCopyright: hasCopyright,
           );
         },
-        transitionDuration: const Duration(milliseconds: 225),
+        transitionDuration: AppMotion.mediumDuration,
         transitionBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(
-            opacity: animation,
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: AppMotion.decelerateCurve,
+              reverseCurve: AppMotion.accelerateCurve,
+            ),
             child: child,
           );
         },

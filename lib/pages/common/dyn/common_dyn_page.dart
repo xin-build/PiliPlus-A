@@ -18,6 +18,8 @@ import 'package:PiliPlus/pages/common/reply/reply_footer_mixin.dart';
 import 'package:PiliPlus/pages/common/reply/vote/reply_vote_item.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
@@ -376,8 +378,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
     child: replyButton,
   );
 
-  Widget get replyButton => FloatingActionButton(
-    heroTag: null,
+  Widget get replyButton => DesignFab(
     onPressed: () {
       try {
         feedBack();
@@ -390,6 +391,6 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
       } catch (_) {}
     },
     tooltip: '评论',
-    child: const Icon(Icons.reply),
+    child: const DesignThemeIcon(role: AppIconRole.reply),
   );
 }

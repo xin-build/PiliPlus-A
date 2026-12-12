@@ -104,6 +104,7 @@ void main() {
       final id = manager.miniWindows.single.id;
       final frame = find.byKey(Key('in_app_pip_$id'));
       await tester.tap(frame);
+      await tester.pump(const Duration(milliseconds: 260));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('更多小窗操作'));
       await tester.pumpAndSettle();
@@ -152,6 +153,11 @@ void main() {
       await waitFor(find.text('example.md'));
       await tester.tap(find.text('example.md'));
       await waitFor(find.text('preview content'));
+      expect(find.text('预览'), findsOneWidget);
+      expect(find.text('编辑'), findsOneWidget);
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextFormField), findsOneWidget);
       expect(find.text('保存修改'), findsOneWidget);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
@@ -193,11 +199,14 @@ void main() {
         ),
       );
       await waitForFile('source.txt');
+      expect(find.textContaining('0 个目录 · 1 个文件'), findsOneWidget);
       await tester.longPress(find.text('source.txt'));
       await tester.pump();
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('所选文件操作'));
       await tester.pumpAndSettle();
+      expect(find.text('全选当前目录').hitTestable(), findsOneWidget);
+      expect(find.text('反选').hitTestable(), findsOneWidget);
       expect(find.text('删除所选').hitTestable(), findsOneWidget);
       expect(find.text('压缩为 ZIP').hitTestable(), findsOneWidget);
       await tester.tap(find.text('复制'));

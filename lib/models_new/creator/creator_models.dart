@@ -493,6 +493,9 @@ class VideoDetailedAnalytics {
   final int aid;
   final String bvid;
   final String title;
+  final String coverUrl;
+  final String authorName;
+  final String authorAvatar;
   final int? tid;
   final String? tname;
   final int view;
@@ -513,6 +516,9 @@ class VideoDetailedAnalytics {
     required this.aid,
     required this.bvid,
     required this.title,
+    this.coverUrl = '',
+    this.authorName = '',
+    this.authorAvatar = '',
     this.tid,
     this.tname,
     required this.view,
@@ -543,6 +549,9 @@ class VideoDetailedAnalytics {
       aid: data.aid ?? 0,
       bvid: data.bvid ?? '',
       title: data.title ?? '',
+      coverUrl: _fixCoverUrl(data.pic),
+      authorName: data.owner?.name ?? '',
+      authorAvatar: _fixCoverUrl(data.owner?.face),
       tid: tid,
       tname: tname,
       view: stat?.view ?? 0,

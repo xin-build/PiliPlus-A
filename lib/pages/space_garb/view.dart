@@ -209,75 +209,82 @@ class _SpaceGarbSuitCard extends StatelessWidget {
             ),
             if (previewImages.isNotEmpty) ...[
               const SizedBox(height: 10),
-              SizedBox(
-                height: 124,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: previewImages.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (context, idx) {
-                    final img = previewImages[idx];
-                    final allUrls = previewImages
-                        .map((e) => e.displayImage)
-                        .whereType<String>()
-                        .map((u) => SourceModel(url: u))
-                        .toList();
-                    return SizedBox(
-                      width: 186,
-                      child: Stack(
-                        children: [
-                          InkWell(
-                            borderRadius: Style.mdRadius,
-                            onTap: allUrls.isEmpty
-                                ? null
-                                : () => PageUtils.imageView(
-                                      initialPage: idx.clamp(
-                                        0,
-                                        allUrls.length - 1,
-                                      ),
-                                      imgList: allUrls,
-                                    ),
-                            child: NetworkImgLayer(
-                              src: img.smallImage ?? img.displayImage,
-                              width: 186,
-                              height: 124,
-                              borderRadius: Style.mdRadius,
-                            ),
-                          ),
-                          if (img.tag != null && img.tag!.isNotEmpty)
-                            PBadge(
-                              text: img.tag,
-                              top: 6,
-                              left: 6,
-                              size: PBadgeSize.small,
-                            ),
-                          if (isOwner && img.id != null)
-                            Positioned(
-                              right: 6,
-                              bottom: 6,
-                              child: FilledButton.tonal(
-                                onPressed: img.isDressed
+              Builder(
+                builder: (context) {
+                  final screenW = MediaQuery.sizeOf(context).width;
+                  final thumbW = screenW < 360 ? 156.0 : 186.0;
+                  final thumbH = screenW < 360 ? 104.0 : 124.0;
+                  return SizedBox(
+                    height: thumbH,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: previewImages.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 10),
+                      itemBuilder: (context, idx) {
+                        final img = previewImages[idx];
+                        final allUrls = previewImages
+                            .map((e) => e.displayImage)
+                            .whereType<String>()
+                            .map((u) => SourceModel(url: u))
+                            .toList();
+                        return SizedBox(
+                          width: thumbW,
+                          child: Stack(
+                            children: [
+                              InkWell(
+                                borderRadius: Style.mdRadius,
+                                onTap: allUrls.isEmpty
                                     ? null
-                                    : () => onDress(item, img),
-                                style: FilledButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  minimumSize: const Size(52, 28),
-                                ),
-                                child: Text(
-                                  img.isDressed ? '已使用' : '穿戴',
-                                  style: const TextStyle(fontSize: 12),
+                                    : () => PageUtils.imageView(
+                                          initialPage: idx.clamp(
+                                            0,
+                                            allUrls.length - 1,
+                                          ),
+                                          imgList: allUrls,
+                                        ),
+                                child: NetworkImgLayer(
+                                  src: img.smallImage ?? img.displayImage,
+                                  width: thumbW,
+                                  height: thumbH,
+                                  borderRadius: Style.mdRadius,
                                 ),
                               ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                              if (img.tag != null && img.tag!.isNotEmpty)
+                                PBadge(
+                                  text: img.tag,
+                                  top: 6,
+                                  left: 6,
+                                  size: PBadgeSize.small,
+                                ),
+                              if (isOwner && img.id != null)
+                                Positioned(
+                                  right: 6,
+                                  bottom: 6,
+                                  child: FilledButton.tonal(
+                                    onPressed: img.isDressed
+                                        ? null
+                                        : () => onDress(item, img),
+                                    style: FilledButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      minimumSize: const Size(52, 34),
+                                    ),
+                                    child: Text(
+                                      img.isDressed ? '已使用' : '穿戴',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
               ),
             ],
           ],

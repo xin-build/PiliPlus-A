@@ -110,11 +110,16 @@ abstract class CommonIntroController extends GetxController
     if (!isShowOnlineTotal) {
       return;
     }
+    final reqBvid = bvid;
+    final reqCid = cid.value;
     final result = await VideoHttp.onlineTotal(
       aid: aid,
-      bvid: bvid,
-      cid: cid.value,
+      bvid: reqBvid,
+      cid: reqCid,
     );
+    if (isClosed || bvid != reqBvid || cid.value != reqCid) {
+      return;
+    }
     if (result case Success(:final response)) {
       total.value = response;
     }
@@ -152,7 +157,12 @@ abstract class CommonIntroController extends GetxController
   }
 
   Future<void> queryVideoTags() async {
-    final result = await UserHttp.videoTags(bvid: bvid, cid: cid.value);
+    final reqBvid = bvid;
+    final reqCid = cid.value;
+    final result = await UserHttp.videoTags(bvid: reqBvid, cid: reqCid);
+    if (isClosed || bvid != reqBvid || cid.value != reqCid) {
+      return;
+    }
     videoTags.value = result.dataOrNull;
   }
 

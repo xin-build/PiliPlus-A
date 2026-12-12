@@ -23,10 +23,21 @@ void exitDesktopFullScreen() {
 }
 
 List<DeviceOrientation>? _lastOrientation;
-Future<void>? _setPreferredOrientations(List<DeviceOrientation> orientations) {
+
+void resetOrientationCache() {
+  _lastOrientation = null;
+}
+
+Future<void>? _setPreferredOrientations(
+  List<DeviceOrientation> orientations, {
+  bool force = false,
+}) {
   if (DeviceUtils.isChromeOS) return null;
 
-  if (_lastOrientation == orientations) {
+  if (!force &&
+      _lastOrientation != null &&
+      _lastOrientation!.length == orientations.length &&
+      List.generate(orientations.length, (i) => _lastOrientation![i] == orientations[i]).every((e) => e)) {
     return null;
   }
   _lastOrientation = orientations;

@@ -3,10 +3,11 @@ import 'dart:convert' show utf8, jsonDecode;
 import 'dart:io';
 import 'dart:typed_data' show Uint8List;
 
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/config_archive.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -71,7 +72,7 @@ Future<void> importFromClipBoard<T>(
       );
       late TextSpanRenderer renderer;
       bool? isDarkMode;
-      executeImport = await showDialog<bool>(
+      executeImport = await showDesignDialog<bool>(
         context: context,
         builder: (context) {
           final colorScheme = ColorScheme.of(context);
@@ -84,7 +85,8 @@ Future<void> importFromClipBoard<T>(
             );
             result.render(renderer);
           }
-          return AlertDialog(
+          return DesignAlertDialog(
+            titleIconRole: AppIconRole.upload,
             title: Text('是否导入如下$title？'),
             content: SingleChildScrollView(
               child: Text.rich(renderer.span!),
@@ -153,11 +155,11 @@ void importFromInput<T>(
   late T json;
   String? forceErrorText;
 
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.edit,
       title: Text('输入$title'),
-      constraints: Style.dialogFixedConstraints,
       content: TextFormField(
         key: key,
         minLines: 4,
@@ -282,9 +284,10 @@ Future<void> _importAllDataFromArchive(BuildContext context) async {
     ),
   ];
 
-  final res = await showDialog<bool>(
+  final res = await showDesignDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.archive,
       title: const Text('导入所有数据？'),
       content: const Text('将用压缩包内的设置、账号信息、历史评论、搜索记录、黑名单、自定义字体覆盖当前数据，此操作不可撤销。'),
       actions: actions,
@@ -298,9 +301,10 @@ Future<void> _importAllDataFromArchive(BuildContext context) async {
       bytes,
       onWarning: (warning) async {
         if (!context.mounted) return false;
-        return await showDialog<bool>(
+        return await showDesignDialog<bool>(
               context: context,
-              builder: (context) => AlertDialog(
+              builder: (context) => DesignAlertDialog(
+                titleIconRole: AppIconRole.warning,
                 title: const Text('注意'),
                 content: Text(warning),
                 actions: actions,
@@ -319,29 +323,33 @@ Future<void> _importAllDataFromArchive(BuildContext context) async {
 
 Future<void> showDataImportExportDialog(BuildContext context) {
   final pageContext = context;
-  return showDialog(
+  return showDesignDialog(
     context: context,
     builder: (context) {
       const style = TextStyle(fontSize: 15);
-      return SimpleDialog(
-        clipBehavior: .hardEdge,
+      return DesignAlertDialog(
+        titleIconRole: AppIconRole.archive,
         title: const Text('导入/导出所有数据'),
-        children: [
-          DialogOption(
-            child: const Text('导出到压缩包', style: style),
-            onPressed: () {
-              Get.back();
-              _exportAllDataToArchive();
-            },
-          ),
-          DialogOption(
-            child: const Text('从压缩包导入', style: style),
-            onPressed: () {
-              Get.back();
-              _importAllDataFromArchive(pageContext);
-            },
-          ),
-        ],
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DialogOption(
+              child: const Text('导出到压缩包', style: style),
+              onPressed: () {
+                Get.back();
+                _exportAllDataToArchive();
+              },
+            ),
+            DialogOption(
+              child: const Text('从压缩包导入', style: style),
+              onPressed: () {
+                Get.back();
+                _importAllDataFromArchive(pageContext);
+              },
+            ),
+          ],
+        ),
       );
     },
   );
@@ -353,59 +361,66 @@ Future<void> showImportExportDialog<T>(
   required ValueGetter<String> onExport,
   required FutureOr<void> Function(T json) onImport,
   required ValueGetter<String> localFileName,
-}) => showDialog(
+}) => showDesignDialog(
   context: context,
   builder: (context) {
     const style = TextStyle(fontSize: 15);
-    return SimpleDialog(
-      clipBehavior: .hardEdge,
+    return DesignAlertDialog(
+      titleIconRole: AppIconRole.swap,
       title: Text('导入/导出$title'),
-      children: [
-        DialogOption(
-          child: const Text('导出至剪贴板', style: style),
-          onPressed: () {
-            Get.back();
-            exportToClipBoard(onExport: onExport);
-          },
-        ),
-        DialogOption(
-          child: const Text('导出文件至本地', style: style),
-          onPressed: () {
-            Get.back();
-            exportToLocalFile(onExport: onExport, localFileName: localFileName);
-          },
-        ),
-        Divider(
-          height: 1,
-          color: ColorScheme.of(context).outline.withValues(alpha: 0.1),
-        ),
-        DialogOption(
-          child: const Text('输入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromInput<T>(context, title: title, onImport: onImport);
-          },
-        ),
-        DialogOption(
-          child: const Text('从剪贴板导入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromClipBoard<T>(
-              context,
-              title: title,
-              onExport: onExport,
-              onImport: onImport,
-            );
-          },
-        ),
-        DialogOption(
-          child: const Text('从本地文件导入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromLocalFile<T>(onImport: onImport);
-          },
-        ),
-      ],
+      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DialogOption(
+            child: const Text('导出至剪贴板', style: style),
+            onPressed: () {
+              Get.back();
+              exportToClipBoard(onExport: onExport);
+            },
+          ),
+          DialogOption(
+            child: const Text('导出文件至本地', style: style),
+            onPressed: () {
+              Get.back();
+              exportToLocalFile(
+                onExport: onExport,
+                localFileName: localFileName,
+              );
+            },
+          ),
+          Divider(
+            height: 1,
+            color: ColorScheme.of(context).outline.withValues(alpha: 0.1),
+          ),
+          DialogOption(
+            child: const Text('输入', style: style),
+            onPressed: () {
+              Get.back();
+              importFromInput<T>(context, title: title, onImport: onImport);
+            },
+          ),
+          DialogOption(
+            child: const Text('从剪贴板导入', style: style),
+            onPressed: () {
+              Get.back();
+              importFromClipBoard<T>(
+                context,
+                title: title,
+                onExport: onExport,
+                onImport: onImport,
+              );
+            },
+          ),
+          DialogOption(
+            child: const Text('从本地文件导入', style: style),
+            onPressed: () {
+              Get.back();
+              importFromLocalFile<T>(onImport: onImport);
+            },
+          ),
+        ],
+      ),
     );
   },
 );

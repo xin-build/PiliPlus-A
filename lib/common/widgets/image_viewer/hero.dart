@@ -1,13 +1,16 @@
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:flutter/widgets.dart';
 
 Widget fromHero({
   required Object tag,
   required Widget child,
-}) => Hero(
-  tag: tag,
-  createRectTween: createEndRectTween,
-  child: child,
-);
+}) => AppMotion.heroEnabled
+    ? Hero(
+        tag: tag,
+        createRectTween: createEndRectTween,
+        child: child,
+      )
+    : child;
 
 RectTween createEndRectTween(Rect? begin, Rect? end) {
   if (begin != null && end != null) {

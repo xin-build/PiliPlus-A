@@ -11,6 +11,7 @@ import 'package:PiliPlus/models_new/search/search_rcmd/data.dart';
 import 'package:PiliPlus/pages/search/controller.dart';
 import 'package:PiliPlus/pages/search/widgets/hot_keyword.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/em.dart' show Em;
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -114,7 +115,7 @@ class _SearchPageState extends State<SearchPage> {
         () => _searchController.showUidBtn.value
             ? IconButton(
                 tooltip: 'UID搜索用户',
-                icon: const Icon(Icons.person_outline, size: 22),
+                icon: const DesignThemeIcon(role: AppIconRole.mine, size: 22),
                 onPressed: () => Get.toNamed(
                   '/member?mid=${_searchController.controller.text}',
                 ),
@@ -123,13 +124,13 @@ class _SearchPageState extends State<SearchPage> {
       ),
       IconButton(
         tooltip: '清空',
-        icon: const Icon(Icons.clear, size: 22),
+        icon: const DesignThemeIcon(role: AppIconRole.close, size: 22),
         onPressed: _searchController.onClear,
       ),
       IconButton(
         tooltip: '搜索',
         onPressed: _searchController.submit,
-        icon: const Icon(Icons.search, size: 22),
+        icon: const DesignThemeIcon(role: AppIconRole.search, size: 22),
       ),
       const SizedBox(width: 10),
     ],
@@ -251,9 +252,9 @@ class _SearchPageState extends State<SearchPage> {
                                     ),
                                     style: style,
                                   ),
-                                  Icon(
+                                  DesignThemeIcon(
                                     size: 18,
-                                    Icons.keyboard_arrow_right,
+                                    role: AppIconRole.chevronRight,
                                     color: outline,
                                   ),
                                 ],
@@ -273,8 +274,8 @@ class _SearchPageState extends State<SearchPage> {
                     onPressed: isTrending
                         ? _searchController.queryTrendingList
                         : _searchController.queryRecommendList,
-                    icon: Icon(
-                      Icons.refresh_outlined,
+                    icon: DesignThemeIcon(
+                      role: AppIconRole.refresh,
                       size: 18,
                       color: secondary,
                     ),
@@ -349,8 +350,8 @@ class _SearchPageState extends State<SearchPage> {
                           ),
                         ),
                         onPressed: _searchController.onClearHistory,
-                        icon: Icon(
-                          Icons.clear_all_outlined,
+                        icon: DesignThemeIcon(
+                          role: AppIconRole.clean,
                           size: 18,
                           color: secondary,
                         ),
@@ -398,8 +399,9 @@ class _SearchPageState extends State<SearchPage> {
         tooltip: enable ? '记录搜索' : '无痕搜索',
         icon: DisabledIcon(
           disable: !enable,
-          child: Icon(
-            Icons.history,
+          child: DesignThemeIcon(
+            role: AppIconRole.history,
+            selected: enable,
             color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
           ),
         ),
@@ -423,8 +425,8 @@ class _SearchPageState extends State<SearchPage> {
   Widget get _exportBtn => IconButton(
     iconSize: 22,
     tooltip: '导入/导出历史记录',
-    icon: Icon(
-      Icons.import_export_outlined,
+    icon: DesignThemeIcon(
+      role: AppIconRole.swap,
       color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
     ),
     style: const ButtonStyle(

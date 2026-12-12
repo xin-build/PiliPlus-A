@@ -117,14 +117,18 @@ abstract final class FontUtils {
   static Set<String> getFont() {
     if (_initialized) return _fonts;
     _initialized = true;
-    if (!switch (defaultTargetPlatform) {
-      .android => _initAndroid(),
-      .windows => _initWindows(),
-      .linux => _initLinux(),
-      _ => true,
-    }) {
-      // TODO: ios/macos CTFontManagerCopyAvailableFontFamilyNames
-      SmartDialog.showToast('加载系统字体失败');
+    try {
+      if (!switch (defaultTargetPlatform) {
+        .android => _initAndroid(),
+        .windows => _initWindows(),
+        .linux => _initLinux(),
+        _ => true,
+      }) {
+        // TODO: ios/macos CTFontManagerCopyAvailableFontFamilyNames
+        SmartDialog.showToast('加载系统字体失败');
+      }
+    } catch (e) {
+      if (kDebugMode) debugPrint('加载系统字体失败: $e');
     }
     return _fonts;
   }

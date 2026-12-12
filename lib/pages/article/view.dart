@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
+import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -23,8 +24,11 @@ import 'package:PiliPlus/common/widgets/sliver/sliver_reverse.dart';
 import 'package:PiliPlus/pages/article/widgets/sliver_to_box_adapter.dart';
 import 'package:PiliPlus/pages/common/dyn/common_dyn_page.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
+import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
@@ -33,8 +37,9 @@ import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
-import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -379,18 +384,83 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
       IconButton(
         tooltip: '浏览器打开',
         onPressed: () => PageUtils.inAppWebview(controller.url),
-        icon: const Icon(Icons.open_in_browser_outlined, size: 19),
+        icon: const DesignThemeIcon(
+          role: AppIconRole.openExternal,
+          icon: Icons.open_in_browser_outlined,
+          size: 19,
+        ),
       ),
-      PopupMenuButton(
-        icon: const Icon(Icons.more_vert, size: 19),
+      MultitaskAppBarAction(
+        title: controller.summary.title ?? '专栏图文',
+        icon: Icons.article_outlined,
+      ),
+      DesignPopupMenuButton(
+        icon: const DesignThemeIcon(
+          role: AppIconRole.more,
+          icon: Icons.more_vert,
+          size: 19,
+        ),
         itemBuilder: (BuildContext context) => <PopupMenuEntry>[
           PopupMenuItem(
-            onTap: () => ShareUtils.shareText(controller.url),
+            onTap: () {
+              final hostContext = Get.context ?? context;
+              final title = controller.summary.title?.trim();
+              BiliShareSheet.show(
+                hostContext,
+                payload: BiliSharePayload(
+                  type: BiliShareType.article,
+                  title: (title != null && title.isNotEmpty)
+                      ? title
+                      : 'Bilibili 专栏文章',
+                  subtitle: controller.summary.author?.name != null
+                      ? '@${controller.summary.author!.name!}'
+                      : '',
+                  coverUrl: controller.summary.cover ?? '',
+                  url: controller.url,
+                  badgeLabel: 'Bilibili 专栏',
+                  oid: controller.id,
+                  shareOrigin: 'article',
+                  onRepostDynamic: Accounts.main.isLogin &&
+                          (controller.commentType == 11 ||
+                              controller.commentType == 12 ||
+                              controller.commentType == 17)
+                      ? () {
+                          showDesignBottomSheet(
+                            context: hostContext,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            builder: (_) => RepostPanel(
+                              item: controller.opusData,
+                              dynIdStr: controller.articleData?.dynIdStr,
+                              rid: controller.commentType == 12
+                                  ? controller.commentId
+                                  : null,
+                              dynType: controller.commentType == 12 ? 64 : null,
+                              pic: controller.summary.cover,
+                              title: controller.summary.title,
+                              uname: controller.summary.author?.name,
+                              replyInfo: (
+                                oid: controller.oid,
+                                replyType: controller.replyType,
+                              ),
+                              mentionItem:
+                                  controller.summary.author?.mentionItem,
+                            ),
+                          );
+                        }
+                      : null,
+                ),
+              );
+            },
             child: const Row(
               spacing: 10,
               mainAxisSize: .min,
               children: [
-                Icon(Icons.share_outlined, size: 19),
+                DesignThemeIcon(
+                  role: AppIconRole.share,
+                  icon: Icons.share_outlined,
+                  size: 19,
+                ),
                 Text('分享'),
               ],
             ),
@@ -401,34 +471,54 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
               spacing: 10,
               mainAxisSize: .min,
               children: [
-                Icon(Icons.copy_rounded, size: 19),
+                DesignThemeIcon(
+                  role: AppIconRole.copy,
+                  icon: Icons.copy_rounded,
+                  size: 19,
+                ),
                 Text('复制链接'),
               ],
             ),
           ),
-          if (controller.commentType == 12 &&
+          if ((controller.commentType == 11 ||
+                  controller.commentType == 12 ||
+                  controller.commentType == 17) &&
               controller.stats.value != null &&
               controller.opusData?.modules.moduleBlocked == null)
             PopupMenuItem(
               onTap: () async {
                 final summary = controller.summary;
                 try {
-                  if (summary.cover == null) {
+                  if (summary.cover == null && controller.commentType == 12) {
                     if (!await controller.getArticleInfo(true)) {
                       return;
                     }
                   }
                   if (mounted) {
+                    final headline =
+                        summary.title ?? controller.articleData?.title ?? '';
+                    final thumb =
+                        summary.cover ??
+                        controller.opusData?.modules.moduleDynamic?.major?.opus
+                            ?.pics?.firstOrNull?.url ??
+                        summary.author?.face ??
+                        '';
                     PageUtils.pmShare(
                       this.context,
                       content: {
-                        "id": controller.commentId,
+                        "id": controller.commentType == 17
+                            ? (controller.articleData?.dynIdStr ?? controller.id)
+                            : controller.commentId.toString(),
                         "title": "- 哔哩哔哩专栏",
-                        "headline": summary.title!, // throw
-                        "source": 6,
-                        "thumb": summary.cover!,
-                        "author": summary.author!.name,
-                        "author_id": summary.author!.mid.toString(),
+                        "headline": headline,
+                        "source": controller.commentType == 12
+                            ? 6
+                            : controller.commentType == 11
+                            ? 2
+                            : 11,
+                        if (thumb.isNotEmpty) "thumb": thumb,
+                        "author": summary.author?.name ?? '',
+                        "author_id": (summary.author?.mid ?? '').toString(),
                       },
                     );
                   }
@@ -436,12 +526,14 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                   SmartDialog.showToast(e.toString());
                 }
               },
-              child: const Row(
+              child: Row(
                 spacing: 10,
                 mainAxisSize: .min,
                 children: [
-                  Icon(Icons.forward_to_inbox, size: 19),
-                  Text('分享至消息'),
+                  DesignThemeIcon.adapt(
+                    const Icon(Icons.forward_to_inbox, size: 19),
+                  ),
+                  const Text('分享至消息'),
                 ],
               ),
             ),
@@ -504,7 +596,12 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
             style: btnStyle,
             onPressed: onPressed,
             label: Text(count, style: TextStyle(color: color)),
-            icon: Icon(status ? activatedIcon : icon, size: 16, color: color),
+            icon: DesignThemeIcon(
+              icon: status ? activatedIcon : icon,
+              selected: status,
+              size: 16,
+              color: color,
+            ),
           );
         }
 
@@ -542,7 +639,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                               return;
                             }
                             final summary = controller.summary;
-                            showModalBottomSheet(
+                            showDesignBottomSheet(
                               context: context,
                               isScrollControlled: true,
                               useSafeArea: true,
@@ -574,14 +671,64 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
                       },
                     ),
                   ),
-                  // Expanded(
-                  //   child: textIconButton(
-                  //     text: '分享',
-                  //     icon: CustomIcons.share_node,
-                  //     stat: null,
-                  //     onPressed: () => ShareUtils.shareText(controller.url),
-                  //   ),
-                  // ),
+                  Expanded(
+                    child: textIconButton(
+                      text: '分享',
+                      icon: CustomIcons.share_node,
+                      stat: null,
+                      onPressed: () {
+                        final title = controller.summary.title?.trim();
+                        BiliShareSheet.show(
+                          context,
+                          payload: BiliSharePayload(
+                            type: BiliShareType.article,
+                            title: (title != null && title.isNotEmpty)
+                                ? title
+                                : 'Bilibili 专栏文章',
+                            subtitle: controller.summary.author?.name != null
+                                ? '@${controller.summary.author!.name!}'
+                                : '',
+                            coverUrl: controller.summary.cover ?? '',
+                            url: controller.url,
+                            badgeLabel: 'Bilibili 专栏',
+                            oid: controller.id,
+                            shareOrigin: 'article',
+                            onRepostDynamic: Accounts.main.isLogin
+                                ? () {
+                                    showDesignBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      useSafeArea: true,
+                                      builder: (_) => RepostPanel(
+                                        item: controller.opusData,
+                                        dynIdStr:
+                                            controller.articleData?.dynIdStr,
+                                        rid: controller.commentType == 12
+                                            ? controller.commentId
+                                            : null,
+                                        dynType: controller.commentType == 12
+                                            ? 64
+                                            : null,
+                                        pic: controller.summary.cover,
+                                        title: controller.summary.title,
+                                        uname: controller.summary.author?.name,
+                                        replyInfo: (
+                                          oid: controller.oid,
+                                          replyType: controller.replyType,
+                                        ),
+                                        mentionItem: controller
+                                            .summary
+                                            .author
+                                            ?.mentionItem,
+                                      ),
+                                    );
+                                  }
+                                : null,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                   Expanded(
                     child: textIconButton(
                       icon: FontAwesomeIcons.star,

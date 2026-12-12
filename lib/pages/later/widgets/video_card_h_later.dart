@@ -2,14 +2,21 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/select_mask.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
+import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/common/stat_type.dart';
 import 'package:PiliPlus/models_new/later/list.dart';
+import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/later/controller.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 // 视频卡片 - 水平布局
@@ -167,11 +174,96 @@ class VideoCardHLater extends StatelessWidget {
           Positioned(
             right: 0,
             bottom: -8,
-            child: iconButton(
-              tooltip: '移除',
-              onPressed: () => ctr.toViewDel(context, index, videoItem.aid!),
-              icon: const Icon(Icons.clear),
-              iconColor: theme.colorScheme.outline,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PopupMenuButton(
+                  tooltip: '更多操作',
+                  padding: EdgeInsets.zero,
+                  iconSize: 18,
+                  icon: Icon(
+                    Icons.more_horiz_rounded,
+                    color: theme.colorScheme.outline,
+                  ),
+                  itemBuilder: (_) => [
+                    if (videoItem.bvid?.isNotEmpty == true)
+                      PopupMenuItem(
+                        onTap: () => Utils.copyText(videoItem.bvid!),
+                        height: 38,
+                        child: const Text('复制 BV 号', style: TextStyle(fontSize: 13)),
+                      ),
+                    if (videoItem.bvid?.isNotEmpty == true)
+                      PopupMenuItem(
+                        onTap: () => Utils.copyText(
+                          '${HttpString.baseUrl}/video/${videoItem.bvid}',
+                        ),
+                        height: 38,
+                        child: const Text('复制视频链接', style: TextStyle(fontSize: 13)),
+                      ),
+                    if (videoItem.pic?.isNotEmpty == true)
+                      PopupMenuItem(
+                        onTap: () => ImageUtils.downloadImg([videoItem.pic!]),
+                        height: 38,
+                        child: const Text('保存封面图', style: TextStyle(fontSize: 13)),
+                      ),
+                    if (videoItem.owner?.mid != null)
+                      PopupMenuItem(
+                        onTap: () => Get.toNamed(
+                          '/member?mid=${videoItem.owner!.mid}',
+                        ),
+                        height: 38,
+                        child: Text(
+                          '访问：${videoItem.owner?.name ?? 'UP主'}',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    if (videoItem.bvid?.isNotEmpty == true)
+                      PopupMenuItem(
+                        onTap: () => BiliShareSheet.show(
+                          context,
+                          payload: BiliSharePayload(
+                            type: BiliShareType.video,
+                            title: videoItem.title ?? '',
+                            subtitle: videoItem.owner?.name != null
+                                ? '@${videoItem.owner!.name!}'
+                                : '',
+                            coverUrl: videoItem.pic ?? '',
+                            url:
+                                '${HttpString.baseUrl}/video/${videoItem.bvid}',
+                            badgeLabel: 'Bilibili 视频',
+                            aid: videoItem.aid,
+                            bvid: videoItem.bvid,
+                            onRepostDynamic:
+                                Accounts.main.isLogin && videoItem.aid != null
+                                ? () {
+                                    showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      useSafeArea: true,
+                                      builder: (_) => RepostPanel(
+                                        rid: videoItem.aid,
+                                        dynType: 8,
+                                        pic: videoItem.pic,
+                                        title: videoItem.title,
+                                        uname: videoItem.owner?.name,
+                                      ),
+                                    );
+                                  }
+                                : null,
+                          ),
+                        ),
+                        height: 38,
+                        child: const Text('分享海报 / 动态', style: TextStyle(fontSize: 13)),
+                      ),
+                  ],
+                ),
+                iconButton(
+                  tooltip: '移除',
+                  onPressed: () => ctr.toViewDel(context, index, videoItem.aid!),
+                  icon: const Icon(Icons.clear),
+                  iconColor: theme.colorScheme.outline,
+                ),
+              ],
             ),
           ),
         ],

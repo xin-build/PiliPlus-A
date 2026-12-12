@@ -37,9 +37,13 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var agentRuntimeBridge: AgentRuntimeBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        agentRuntimeBridge = AgentRuntimeBridge(this).also {
+            it.register(flutterEngine)
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             MEDIA_EXPORT_CHANNEL
@@ -195,6 +199,7 @@ class MainActivity : AudioServiceActivity() {
         val imageUrl = map["imageUrl"]?.toString() ?: ""
         val miniAppId = map["miniProgramAppId"]?.toString() ?: "1109937557"
         val miniAppPath = map["miniProgramPath"]?.toString() ?: ""
+        val preferWebCard = (map["preferWebCard"] as? Boolean) ?: false
         val appName = map["appName"]?.toString() ?: "哔哩哔哩"
         val qqAppId = map["qqAppId"]?.toString() ?: "100951776"
 
@@ -253,11 +258,17 @@ class MainActivity : AudioServiceActivity() {
         val qqPkg = when {
             isPackageInstalled("com.tencent.mobileqq") -> "com.tencent.mobileqq"
             isPackageInstalled("com.tencent.tim") -> "com.tencent.tim"
+            isPackageInstalled("com.tencent.qqlite") -> "com.tencent.qqlite"
             else -> null
         }
+        val qzonePkg = if (isPackageInstalled("com.qzone")) "com.qzone" else null
         val cflag = if (channel == "QZONE") "1" else "0"
         if (qqPkg != null) {
-            if (channel != "QZONE" && miniAppPath.isNotEmpty() && miniAppId.isNotEmpty()) {
+            if (!preferWebCard &&
+                channel != "QZONE" &&
+                miniAppPath.isNotEmpty() &&
+                miniAppId.isNotEmpty()
+            ) {
                 val miniUri = buildString {
                     append("mqqapi://share/to_fri?file_type=miniapp&src_type=app&version=1")
                     append("&share_id=").append(qqAppId)
@@ -306,7 +317,27 @@ class MainActivity : AudioServiceActivity() {
                 result.success(mapOf(
                     "launched" to true,
                     "mode" to "rich_link",
-                    "detail" to "已拉起 QQ 富媒体图文卡片"
+                    "detail" to if (channel == "QZONE") "已拉起 QQ 空间图文分享" else "已拉起 QQ 富媒体图文卡片"
+                ))
+                return
+            } catch (_: Exception) {}
+        }
+
+        if (channel == "QZONE" && qzonePkg != null) {
+            val formattedQzone = "【$appName】$title\n$summary\n$targetUrl"
+            try {
+                val qzoneIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, formattedQzone)
+                    putExtra(Intent.EXTRA_SUBJECT, title)
+                    setPackage(qzonePkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(qzoneIntent)
+                result.success(mapOf(
+                    "launched" to true,
+                    "mode" to "qzone_app",
+                    "detail" to "已拉起 QQ 空间客户端分享"
                 ))
                 return
             } catch (_: Exception) {}
@@ -528,7 +559,17 @@ class MainActivity : AudioServiceActivity() {
         AndroidHelper.isPipMode = isInPictureInPictureMode
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (agentRuntimeBridge?.onActivityResult(requestCode, resultCode) == true) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onDestroy() {
+        agentRuntimeBridge?.dispose()
+        agentRuntimeBridge = null
         ioExecutor.shutdown()
         super.onDestroy()
     }

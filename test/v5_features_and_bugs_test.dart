@@ -1,0 +1,1270 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data' show Uint8List;
+
+import 'package:PiliPlus/ai_agent/backends/acp_backend.dart';
+import 'package:PiliPlus/ai_agent/container/container_models.dart';
+import 'package:PiliPlus/ai_agent/container/debian_container_service.dart';
+import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
+import 'package:PiliPlus/ai_agent/proxy/proxy_models.dart';
+import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
+import 'package:PiliPlus/ai_agent/tools/bili_agent_tools.dart';
+import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/motion_widgets.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
+import 'package:PiliPlus/common/widgets/share/analytics_share_poster.dart';
+import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
+import 'package:PiliPlus/http/init.dart';
+import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/models/common/theme/ui_design_style.dart';
+import 'package:PiliPlus/models/common/video/in_app_pip_position.dart';
+import 'package:PiliPlus/models/model_hot_video_item.dart';
+import 'package:PiliPlus/models/user/info.dart';
+import 'package:PiliPlus/pages/ai_agent/widgets/linux_container_tab.dart';
+import 'package:PiliPlus/pages/ai_agent/widgets/proxy_tab.dart';
+import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/related/controller.dart';
+import 'package:PiliPlus/pages/video/related/view.dart';
+import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
+import 'package:PiliPlus/services/account_service.dart';
+import 'package:PiliPlus/services/multitask_window_manager.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/design_style.dart';
+import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
+import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/utils.dart';
+import 'package:archive/archive.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent, kSecondaryMouseButton;
+import 'package:flutter/material.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:hive_ce/hive.dart';
+
+class _MockDioAdapter implements HttpClientAdapter {
+  _MockDioAdapter(this.handler);
+
+  final FutureOr<ResponseBody> Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async =>
+      handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _jsonBody(Object data, {int statusCode = 200}) =>
+    ResponseBody.fromString(
+      jsonEncode(data),
+      statusCode,
+      headers: {
+        Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+      },
+    );
+
+AgentToolRuntimeCallbacks _stubCallbacks() {
+  final mem = <String, String>{};
+  return AgentToolRuntimeCallbacks(
+    useSkill: (name) async => jsonEncode({'name': name}),
+    memoryRead: (key) async =>
+        jsonEncode(key == null ? mem : {'key': key, 'value': mem[key]}),
+    memoryWrite: (key, value, tags) async {
+      mem[key] = value;
+      return jsonEncode({'ok': true});
+    },
+    memorySearch: (_) async => '[]',
+    spawnSubagent: ({
+      required String task,
+      required String role,
+      String? modelTier,
+      bool allowWrite = false,
+      bool background = false,
+    }) async =>
+        '{}',
+    checkSubagent: (id) async => '{}',
+    dispatchBurstReplies: ({
+      required List<String> sources,
+      int maxItems = 40,
+      int concurrency = 4,
+      String extraInstruction = '',
+    }) async =>
+        '{}',
+    guardWriteAction: ({
+      required String toolName,
+      required String dedupKey,
+      required String summary,
+      bool isHighRisk = false,
+    }) async =>
+        (allowed: true, reason: null),
+    recordAudit: ({
+      required String action,
+      required String summary,
+      String? targetId,
+      bool success = true,
+      String? detail,
+    }) {},
+    isEventProcessed: (_) => false,
+  );
+}
+
+List<HotVideoItemModel> _sampleHotVideos(int count) => List.generate(
+  count,
+  (i) => HotVideoItemModel.fromJson({
+    'aid': 1000 + i,
+    'cid': 2000 + i,
+    'bvid': 'BV1adaptive$i',
+    'title': '测试自适应视频卡片超长标题排布防拥堵验证第 $i 集',
+    'pic': 'https://i0.hdslb.com/bfs/archive/test_$i.jpg',
+    'duration': 320 + i * 10,
+    'pubdate': 1730000000,
+    'tname': '科技',
+    'owner': {'mid': 100 + i, 'name': '测试UP主$i'},
+    'stat': {'view': 12345 + i * 100, 'danmaku': 88 + i, 'like': 500},
+  }),
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory tempDir;
+
+  setUpAll(() async {
+    tempDir = await Directory.systemTemp.createTemp('pili_v5_tests_');
+    appSupportDirPath = tempDir.path;
+    tmpDirPath = tempDir.path;
+    Hive.init(tempDir.path);
+    GStorage.regAdapter();
+    GStorage.userInfo = await Hive.openBox<UserInfoData>(
+      'userInfo',
+      bytes: Uint8List(0),
+    );
+    GStorage.historyWord = await Hive.openBox<dynamic>(
+      'historyWord',
+      bytes: Uint8List(0),
+    );
+    GStorage.localCache = await Hive.openBox<dynamic>(
+      'localCache',
+      bytes: Uint8List(0),
+    );
+    GStorage.setting = await Hive.openBox<dynamic>(
+      'setting',
+      bytes: Uint8List(0),
+    );
+    GStorage.video = await Hive.openBox<dynamic>(
+      'video',
+      bytes: Uint8List(0),
+    );
+    GStorage.watchProgress = await Hive.openBox<int>(
+      'watchProgress',
+      bytes: Uint8List(0),
+    );
+    await Hive.openBox<dynamic>('ai_agent', bytes: Uint8List(0));
+    await Accounts.init();
+    Get.testMode = true;
+    Get.put(AccountService(), permanent: true);
+    Request();
+    Request.dio.httpClientAdapter = _MockDioAdapter(
+      (_) => _jsonBody({'code': -400, 'message': 'offline_test'}),
+    );
+  });
+
+  tearDown(() async {
+    DebianContainerService.testExecutorOverride = null;
+    DebianContainerService.testDioOverride = null;
+    AgentProxyService.testDioOverride = null;
+    AgentProxyService.testLatencyOverride = null;
+
+    await DebianContainerService.instance.deleteContainerRootfs();
+    await DebianContainerService.instance.setEnabled(false);
+    await AgentProxyService.instance.setEnabled(false);
+
+    MultitaskWindowManager.to
+      ..closeAllMiniWindows()
+      ..dockedTasks.clear()
+      ..isDockExpanded.value = false
+      ..setWindowMode(MultitaskWindowMode.inApp);
+
+    if (Get.isRegistered<AiAgentController>()) {
+      Get.delete<AiAgentController>(force: true);
+    }
+    Get.reset();
+    Get.put(AccountService(), permanent: true);
+    await GStorage.setting.clear();
+  });
+
+  tearDownAll(() async {
+    try {
+      await Hive.close().timeout(const Duration(seconds: 2), onTimeout: () {});
+    } catch (_) {}
+    if (tempDir.existsSync()) {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+  });
+
+  group('1. Related video adaptive layout', () {
+    test('Grid.computeAdaptiveCrossAxisCount avoids squeezing narrow panes into 2 columns', () {
+      expect(Grid.computeAdaptiveCrossAxisCount(320, minTileWidth: 360), 1);
+      expect(Grid.computeAdaptiveCrossAxisCount(390, minTileWidth: 360), 1);
+      expect(Grid.computeAdaptiveCrossAxisCount(500, minTileWidth: 360), 1);
+      expect(Grid.computeAdaptiveCrossAxisCount(680, minTileWidth: 360), 1);
+      expect(Grid.computeAdaptiveCrossAxisCount(740, minTileWidth: 360), 2);
+      expect(Grid.computeAdaptiveCrossAxisCount(1100, minTileWidth: 360), 3);
+
+      final defaultDelegate = Grid.videoCardHDelegate();
+      expect(defaultDelegate.maxCrossAxisExtent, greaterThanOrEqualTo(540.0));
+    });
+
+    testWidgets(
+      'RelatedVideoPanel renders 1 column in 390px pane and 2 columns in 820px pane without overflow',
+      (tester) async {
+        final items = _sampleHotVideos(4);
+        final relatedCtr = RelatedController(autoQuery: false, bvid: 'BV1x')
+          ..loadingState.value = Success(items);
+        Get.put(relatedCtr, tag: 'rel_adaptive');
+
+        await tester.binding.setSurfaceSize(const Size(390, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          const GetMaterialApp(
+            home: Scaffold(
+              body: CustomScrollView(
+                slivers: [
+                  RelatedVideoPanel(heroTag: 'rel_adaptive'),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+
+        final narrowCards = find.byType(VideoCardH);
+        expect(narrowCards, findsWidgets);
+        final r0 = tester.getRect(narrowCards.at(0));
+        final r1 = tester.getRect(narrowCards.at(1));
+        expect(r0.left, closeTo(r1.left, 1.0));
+        expect(r1.top, greaterThan(r0.top));
+        expect(r0.width, greaterThanOrEqualTo(370));
+        expect(tester.takeException(), isNull);
+
+        await tester.binding.setSurfaceSize(const Size(820, 800));
+        await tester.pumpWidget(
+          const GetMaterialApp(
+            home: Scaffold(
+              body: CustomScrollView(
+                slivers: [
+                  RelatedVideoPanel(heroTag: 'rel_adaptive'),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+
+        final wideCards = find.byType(VideoCardH);
+        final w0 = tester.getRect(wideCards.at(0));
+        final w1 = tester.getRect(wideCards.at(1));
+        expect(w0.top, closeTo(w1.top, 1.0));
+        expect(w1.left, greaterThan(w0.left));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('2. Cross-video cover cache isolation', () {
+    test('NetworkImgLayer defaults to gaplessPlayback=false and Utils.makeHeroTag is monotonic', () {
+      const layer = NetworkImgLayer(
+        src: 'https://i0.hdslb.com/a.jpg',
+        width: 160,
+        height: 100,
+      );
+      expect(layer.gaplessPlayback, isFalse);
+
+      final t1 = Utils.makeHeroTag('BV1Same');
+      final t2 = Utils.makeHeroTag('BV1Same');
+      expect(t1, isNot(equals(t2)));
+    });
+
+    test('VideoDetailController setCoverForVideo / clearCoverForVideo isolates cover owners', () {
+      final vc = VideoDetailController()
+        ..bvid = 'BV1First'
+        ..cover = ''.obs
+        ..setCoverForVideo('https://i0.hdslb.com/first.jpg', bvid: 'BV1First');
+      expect(vc.cover.value, 'https://i0.hdslb.com/first.jpg');
+      expect(vc.coverOwnerBvid, 'BV1First');
+
+      // Clearing for a different bvid resets stale cover immediately
+      vc.clearCoverForVideo('BV1Second');
+      expect(vc.cover.value, isEmpty);
+      expect(vc.coverOwnerBvid, 'BV1Second');
+
+      // Assigning cover for BV1Second binds ownership
+      vc.setCoverForVideo('https://i0.hdslb.com/second.jpg', bvid: 'BV1Second');
+      expect(vc.cover.value, 'https://i0.hdslb.com/second.jpg');
+      expect(vc.coverOwnerBvid, 'BV1Second');
+
+      vc.plPlayerController.dispose();
+    });
+  });
+
+  group('3. Non-overlapping switcher & spring rebound motion curves', () {
+    test('AppMotion rebound curves overshoot gently and settle to 1.0', () {
+      expect(AppMotion.overshootCrisp.transform(0.58), greaterThan(1.0));
+      expect(AppMotion.softRebound.transform(0.62), greaterThan(1.0));
+      expect(AppMotion.bouncyRebound.transform(0.55), greaterThan(1.0));
+      expect(AppMotion.overshootCrisp.transform(1.0), closeTo(1.0, 1e-6));
+
+      final miuixCurve = AppMotion.panelReboundCurve(UiDesignStyle.miuix);
+      final fluentCurve = AppMotion.panelReboundCurve(UiDesignStyle.fluent);
+      expect(miuixCurve, equals(AppMotion.overshootCrisp));
+      expect(fluentCurve, equals(AppMotion.softRebound));
+    });
+
+    testWidgets(
+      'DesignSplitContentSwitcher renders only incoming widget without ghosting overlap',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: DesignSplitContentSwitcher(
+                childKey: ValueKey('tab_0'),
+                direction: 1,
+                child: Text('SECTION_ALPHA'),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('SECTION_ALPHA'), findsOneWidget);
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: DesignSplitContentSwitcher(
+                childKey: ValueKey('tab_1'),
+                direction: 1,
+                child: Text('SECTION_BETA'),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('SECTION_ALPHA'), findsNothing);
+        expect(find.text('SECTION_BETA'), findsOneWidget);
+
+        await tester.pumpAndSettle();
+        expect(find.text('SECTION_BETA'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'MotionSwitcher fades out old child before mounting new child (zero text overlap)',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: MotionSwitcher(
+                child: Text('OLD_PAGE', key: ValueKey('old')),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('OLD_PAGE'), findsOneWidget);
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: MotionSwitcher(
+                child: Text('NEW_PAGE', key: ValueKey('new')),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('OLD_PAGE'), findsNothing);
+        expect(find.text('NEW_PAGE'), findsOneWidget);
+      },
+    );
+  });
+
+  group('4. Share tracking cleanup removed & analytics share poster added', () {
+    test('SettingBoxKey contains neither purifyShare nor purify_share option', () {
+      // Confirm Pref does not expose legacy purifyShare and analytics poster generates rich text
+      const data = AnalyticsSharePosterData(
+        badge: '创作数据大盘',
+        title: '周度核心数据报告',
+        subtitle: '测试统计周期',
+        metrics: [
+          AnalyticsPosterMetric(label: '新增播放', value: '12.4万', delta: '+18%'),
+          AnalyticsPosterMetric(label: '新增粉丝', value: '860'),
+        ],
+        bars: [
+          AnalyticsPosterBar(label: '投稿A', ratio: 0.9, valueText: '6.2万'),
+          AnalyticsPosterBar(label: '投稿B', ratio: 0.45, valueText: '3.1万'),
+        ],
+        qrUrl: 'https://www.bilibili.com',
+      );
+      final text = data.buildSummaryText();
+      expect(text, contains('【创作数据大盘】周度核心数据报告'));
+      expect(text, contains('新增播放: 12.4万 (+18%)'));
+      expect(text, contains('https://www.bilibili.com'));
+    });
+
+    testWidgets(
+      'AnalyticsSharePosterCard & AnalyticsSharePosterDialog render cleanly without overflow',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(600, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const data = AnalyticsSharePosterData(
+          badge: '视频数据洞察',
+          title: 'BV1TestAnalytics',
+          subtitle: 'UP主 · 测试君',
+          tags: ['4K', '科技区'],
+          metrics: [
+            AnalyticsPosterMetric(label: '播放量', value: '88.5万', delta: '+12%'),
+            AnalyticsPosterMetric(label: '互动率', value: '6.4%'),
+          ],
+          bars: [
+            AnalyticsPosterBar(label: '点赞', ratio: 0.85, valueText: '4.2万'),
+            AnalyticsPosterBar(label: '投币', ratio: 0.52, valueText: '2.1万'),
+          ],
+          qrUrl: 'https://www.bilibili.com/video/BV1TestAnalytics',
+          footerNote: 'PiliPlus 数据分析分享图',
+        );
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: AnalyticsSharePosterDialog(data: data),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.byType(AnalyticsSharePosterCard), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(find.text('BV1TestAnalytics'), findsOneWidget);
+        expect(find.text('88.5万'), findsOneWidget);
+        expect(find.text('保存 PNG 海报'), findsOneWidget);
+        expect(find.text('复制文本简报'), findsOneWidget);
+
+        // Switch poster preset themes cleanly without overflow
+        for (final styleLabel in ['樱粉元气', '流金黑金', '清透晨白']) {
+          await tester.tap(find.text(styleLabel));
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(tester.takeException(), isNull);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'AnalyticsSharePosterDialog handles 360px narrow mobile + Hero spotlight + cover header cleanly',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 780));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const data = AnalyticsSharePosterData(
+          badge: '视频数据战报',
+          title: '窄屏自适应与英雄指标聚光卡片排版测试标题',
+          subtitle: '时长 02:40 · 总互动率 34.60%',
+          coverUrl: 'https://i0.hdslb.com/bfs/archive/missing_test.jpg',
+          authorName: '测试UP主',
+          authorAvatar: 'https://i0.hdslb.com/bfs/face/missing_avatar.jpg',
+          tags: ['MAD·AMV', 'BV1EbCxzhEUP', '实时在看 77'],
+          metrics: [
+            AnalyticsPosterMetric(label: '播放量', value: '37,543', delta: '+120'),
+            AnalyticsPosterMetric(label: '点赞数', value: '7,852', delta: '+1'),
+            AnalyticsPosterMetric(label: '投币数', value: '1,411'),
+            AnalyticsPosterMetric(label: '收藏数', value: '3,317'),
+            AnalyticsPosterMetric(label: '分享数', value: '265'),
+          ],
+          bars: [
+            AnalyticsPosterBar(label: '点赞率', ratio: 0.21, valueText: '20.91%'),
+            AnalyticsPosterBar(label: '投币率', ratio: 0.037, valueText: '3.76%'),
+            AnalyticsPosterBar(label: '收藏率', ratio: 0.088, valueText: '8.84%'),
+          ],
+          qrUrl: 'https://www.bilibili.com/video/BV1EbCxzhEUP',
+        );
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: AnalyticsSharePosterDialog(data: data),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(find.text('UP · 测试UP主'), findsOneWidget);
+        expect(find.text('37,543'), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(find.text('封面背景'), findsOneWidget);
+        await tester.tap(find.text('封面背景'));
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('5. Mini-window video playback fixes & controls', () {
+    testWidgets(
+      'In-App PiP mini-window displays danmaku/fit/loop/rotate/audio controls & handles completion replay',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final mgr = MultitaskWindowManager.to
+          ..setWindowMode(MultitaskWindowMode.inApp);
+        await mgr.setInAppPipScale(1.4, viewportSize: const Size(1280, 800));
+
+        final player = PlPlayerController.createWindowInstance()
+          ..playerStatus = PlayerStatus.completed;
+        player.duration.value = 120;
+        player.position.value = 120;
+
+        await mgr.enterInAppVideoPip(
+          mediaArguments: const {'aid': 5566, 'bvid': 'BV1MiniEnh', 'cid': 77},
+          title: '小窗增强测试视频',
+          viewportSize: const Size(1280, 800),
+          showToast: false,
+        );
+        final pip = mgr.miniWindows.firstWhere((w) => w.isVideoPip);
+        mgr.adoptedPlayers[pip.id] = player;
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            builder: FlutterSmartDialog.init(
+              builder: (_, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  const MultitaskOverlayLayer(),
+                ],
+              ),
+            ),
+            home: const Scaffold(body: SizedBox.shrink()),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        // Tap once and wait past 210ms double-tap debounce to open HUD
+        await tester.tap(find.byKey(Key('in_app_pip_${pip.id}')));
+        await tester.pump(const Duration(milliseconds: 280));
+        expect(find.byIcon(Icons.replay_rounded), findsOneWidget);
+
+        // Open expanded PiP quick popover to verify enhanced playback controls
+        await tester.tap(find.byIcon(Icons.my_location_rounded));
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(find.text('铺满裁切'), findsOneWidget);
+        expect(find.text('单曲循环'), findsOneWidget);
+        expect(find.text('旋转90°'), findsOneWidget);
+        expect(find.text('纯音频'), findsOneWidget);
+
+        // Toggle rotation & audio-only inside mini-window
+        final oldRot = player.videoRotation.value;
+        await tester.tap(find.text('旋转90°'));
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(player.videoRotation.value, (oldRot + 90) % 360);
+
+        final oldAudioOnly = player.onlyPlayAudio.value;
+        await tester.tap(find.text('纯音频'));
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(player.onlyPlayAudio.value, !oldAudioOnly);
+
+        expect(tester.takeException(), isNull);
+        mgr.closeAllMiniWindows();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+
+    test('clampBoundsToViewport & clampPipBoundsToViewport never throw on extreme/tiny/NaN viewports', () {
+      final mgr = MultitaskWindowManager.to;
+      for (final vp in const [
+        Size.zero,
+        Size(40, 20),
+        Size(120, 90),
+        Size(320, 480),
+        Size(1280, 800),
+      ]) {
+        final r1 = mgr.clampBoundsToViewport(
+          const Rect.fromLTWH(-500, -500, 2000, 2000),
+          vp,
+        );
+        expect(r1.isFinite, isTrue);
+        final r2 = mgr.clampBoundsToViewport(
+          const Rect.fromLTWH(double.nan, double.infinity, 0, -10),
+          vp,
+        );
+        expect(r2.isFinite, isTrue);
+        final p1 = mgr.clampPipBoundsToViewport(
+          const Rect.fromLTWH(-200, -200, 1800, 1200),
+          vp,
+        );
+        expect(p1.isFinite, isTrue);
+        final p2 = mgr.inAppPipBoundsForViewport(vp);
+        expect(p2.isFinite, isTrue);
+      }
+    });
+
+    testWidgets(
+      'Multi-window freeform resize & Z-order switch never crash with setState during build or ArgumentError',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 760));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final mgr = MultitaskWindowManager.to
+          ..setWindowMode(MultitaskWindowMode.inApp);
+
+        await mgr.openTaskAsMiniWindow(
+          ParkedTaskEntry(
+            id: 'stress_w1',
+            title: '小窗一号',
+            route: '/stress_w1',
+            iconCodePoint: Icons.widgets_rounded.codePoint,
+            accentColorValue: 0xFF2DD4BF,
+            customBuilder: (_) => const Scaffold(
+              body: Center(child: Text('WINDOW_ONE_BODY')),
+            ),
+            parkedAtMs: 1,
+          ),
+          viewportSize: const Size(420, 760),
+        );
+        await mgr.openTaskAsMiniWindow(
+          ParkedTaskEntry(
+            id: 'stress_w2',
+            title: '小窗二号',
+            route: '/stress_w2',
+            iconCodePoint: Icons.widgets_rounded.codePoint,
+            accentColorValue: 0xFF38BDF8,
+            customBuilder: (_) => const Scaffold(
+              body: Center(child: Text('WINDOW_TWO_BODY')),
+            ),
+            parkedAtMs: 2,
+          ),
+          viewportSize: const Size(420, 760),
+        );
+        final w1Id = mgr.miniWindows.first.id;
+        final w2Id = mgr.miniWindows.last.id;
+        mgr.updateWindowBounds(
+          w1Id,
+          const Rect.fromLTWH(16, 70, 260, 240),
+          const Size(420, 760),
+        );
+        mgr.updateWindowBounds(
+          w2Id,
+          const Rect.fromLTWH(120, 420, 260, 240),
+          const Size(420, 760),
+        );
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            builder: FlutterSmartDialog.init(
+              builder: (_, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  const MultitaskOverlayLayer(),
+                ],
+              ),
+            ),
+            home: const Scaffold(body: SizedBox.shrink()),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('WINDOW_ONE_BODY'), findsOneWidget);
+        expect(find.text('WINDOW_TWO_BODY'), findsOneWidget);
+
+        // Drag bottom-right resize grip on background window across small/large bounds rapidly
+        await tester.drag(
+          find.byKey(Key('mini_win_resize_$w1Id')),
+          const Offset(-220, -240),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.drag(
+          find.byKey(Key('mini_win_resize_$w1Id')),
+          const Offset(240, 260),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        // Ensure background window deferred bringToFront completed without Exception
+        expect(mgr.miniWindows.last.id, w1Id);
+        expect(tester.takeException(), isNull);
+
+        mgr.closeAllMiniWindows();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 2));
+      },
+    );
+
+    testWidgets(
+      'Mobile PiP displays non-compact HUD around 270px and tucks cleanly into edge bubble when swiped past margin',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final mgr = MultitaskWindowManager.to
+          ..setWindowMode(MultitaskWindowMode.inApp);
+        await mgr.setInAppPipScale(1.0, viewportSize: const Size(390, 844));
+
+        final player = PlPlayerController.createWindowInstance()
+          ..playerStatus = PlayerStatus.playing;
+        player.duration.value = 180;
+        player.position.value = 40;
+
+        await mgr.enterInAppVideoPip(
+          mediaArguments: const {'aid': 7788, 'bvid': 'BV1MobPip', 'cid': 88},
+          title: '移动端画中画体验测试',
+          viewportSize: const Size(390, 844),
+          showToast: false,
+        );
+        final pip = mgr.miniWindows.firstWhere((w) => w.isVideoPip);
+        mgr.adoptedPlayers[pip.id] = player;
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            builder: FlutterSmartDialog.init(
+              builder: (_, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  const MultitaskOverlayLayer(),
+                ],
+              ),
+            ),
+            home: const Scaffold(body: SizedBox.shrink()),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        // Mobile portrait (~270px) shows inline HUD directly on tap instead of collapsing behind 3-dots
+        await tester.tap(find.byKey(Key('in_app_pip_${pip.id}')));
+        await tester.pump(const Duration(milliseconds: 280));
+        expect(find.byTooltip('暂停'), findsOneWidget);
+        expect(find.byTooltip('关闭画中画'), findsOneWidget);
+
+        // Dragging PiP smoothly far past left viewport margin tucks into floating bubble cleanly
+        final pipFinder = find.byKey(Key('in_app_pip_${pip.id}'));
+        await tester.timedDrag(
+          pipFinder,
+          const Offset(-280, 0),
+          const Duration(milliseconds: 260),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.byKey(Key('mini_win_bubble_${pip.id}')), findsOneWidget);
+        expect(find.byKey(Key('in_app_pip_${pip.id}')), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        mgr.closeAllMiniWindows();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+
+    testWidgets(
+      'Desktop PiP supports mouse right-click context menu & wheel zoom feedback',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final mgr = MultitaskWindowManager.to
+          ..setWindowMode(MultitaskWindowMode.inApp);
+        await mgr.setInAppPipScale(1.0, viewportSize: const Size(1280, 800));
+
+        final player = PlPlayerController.createWindowInstance()
+          ..playerStatus = PlayerStatus.playing;
+        player.duration.value = 200;
+        player.position.value = 30;
+
+        await mgr.enterInAppVideoPip(
+          mediaArguments: const {'aid': 9900, 'bvid': 'BV1PcPip', 'cid': 99},
+          title: '桌面鼠标画中画测试',
+          viewportSize: const Size(1280, 800),
+          showToast: false,
+        );
+        final pip = mgr.miniWindows.firstWhere((w) => w.isVideoPip);
+        mgr.adoptedPlayers[pip.id] = player;
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            builder: FlutterSmartDialog.init(
+              builder: (_, child) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  const MultitaskOverlayLayer(),
+                ],
+              ),
+            ),
+            home: const Scaffold(body: SizedBox.shrink()),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        // Send mouse scroll wheel event -> updates scale and displays zoom toast
+        final pipFinder = find.byKey(Key('in_app_pip_${pip.id}'));
+        final center = tester.getCenter(pipFinder);
+        tester.binding.handlePointerEvent(
+          PointerScrollEvent(
+            position: center,
+            scrollDelta: const Offset(0, -160),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(mgr.inAppPipScale.value, greaterThan(1.0));
+        expect(find.textContaining('缩放 '), findsOneWidget);
+
+        // Right-click on PiP -> opens desktop context menu
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await gesture.down(tester.getCenter(pipFinder));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(find.text('顺时针旋转 90°'), findsOneWidget);
+        expect(find.text('停靠左上角'), findsOneWidget);
+
+        await tester.tap(find.text('停靠左上角'));
+        await tester.pumpAndSettle();
+        expect(mgr.inAppPipPosition.value, InAppPipPosition.topLeft);
+        expect(tester.takeException(), isNull);
+
+        mgr.closeAllMiniWindows();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
+  });
+
+  group('6. Virtual Debian Linux Container & AGY ACP integration', () {
+    test('DebianContainerService defaults to OFF and handles full mocked AGY ACP lifecycle', () async {
+      final svc = DebianContainerService.instance;
+      expect(svc.isEnabled, isFalse);
+      expect(svc.isRunning, isFalse);
+
+      // Blocked execution while default OFF
+      final blocked = await svc.exec('uname -a');
+      expect(blocked.ok, isFalse);
+      expect(blocked.stderr, contains('默认关闭'));
+
+      final commandsRun = <String>[];
+      DebianContainerService.testExecutorOverride = (
+        cmd, {
+        env = const {},
+        timeout = const Duration(seconds: 60),
+        workingDir,
+      }) async {
+        commandsRun.add(cmd);
+        if (cmd.contains('npm install -g')) {
+          return const ContainerExecResult(
+            exitCode: 0,
+            stdout: '2.4.1-container',
+            stderr: '',
+            durationMs: 120,
+            backendUsed: 'test_proot',
+          );
+        }
+        if (cmd.contains('acp --help')) {
+          return const ContainerExecResult(
+            exitCode: 0,
+            stdout: 'Usage: agy acp --stdio',
+            stderr: '',
+            durationMs: 25,
+            backendUsed: 'test_proot',
+          );
+        }
+        if (cmd.contains('acp') && cmd.contains('--stdio')) {
+          final initLine = jsonEncode({
+            'jsonrpc': '2.0',
+            'id': 1,
+            'result': {'protocolVersion': 1},
+          });
+          final notifLine = jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'session/update',
+            'params': {
+              'update': {
+                'sessionUpdate': 'agent_message_chunk',
+                'content': {'type': 'text', 'text': '来自虚拟 Debian 容器 AGY ACP 的响应!'},
+              },
+            },
+          });
+          final promptDone = jsonEncode({
+            'jsonrpc': '2.0',
+            'id': 3,
+            'result': {'stopReason': 'end_turn'},
+          });
+          return ContainerExecResult(
+            exitCode: 0,
+            stdout: '$initLine\n$notifLine\n$promptDone\n',
+            stderr: '',
+            durationMs: 60,
+            backendUsed: 'test_proot',
+          );
+        }
+        return ContainerExecResult(
+          exitCode: 0,
+          stdout: 'proxy=${env['HTTP_PROXY'] ?? ''}',
+          stderr: '',
+          durationMs: 10,
+          backendUsed: 'test_proot',
+        );
+      };
+
+      await svc.setEnabled(true);
+      await svc.setEnabled(true);
+      final rootBinDir = Directory('${svc.rootfsDir}${Platform.pathSeparator}etc')
+        ..createSync(recursive: true);
+      File('${rootBinDir.path}${Platform.pathSeparator}os-release')
+          .writeAsStringSync('ID=debian\n');
+
+      final booted = await svc.startContainer();
+      expect(booted.ok, isTrue);
+      expect(svc.isRunning, isTrue);
+
+      final agyInstall = await svc.installAntigravityInContainer(
+        customApiKey: 'test_key_123',
+      );
+      expect(agyInstall.ok, isTrue);
+      expect(svc.config.value.antigravityInstalled, isTrue);
+      expect(
+        File('${svc.rootfsDir}/root/.config/agy/config.json').existsSync(),
+        isTrue,
+      );
+
+      final probe = await AgyAcpBackend.probe(
+        channel: const AgentChannel(
+          id: 'ch_deb',
+          name: 'Debian ACP',
+          kind: AgentChannelKind.agyAcp,
+          acpWorkingDir: 'container:///root/workspace',
+        ),
+        model: const AgentModelProfile(modelId: 'acp-default'),
+      );
+      expect(probe.available, isTrue);
+      expect(probe.executable, 'debian-container:agy');
+
+      final msg = await AgyAcpBackend().completeChat(
+        channel: const AgentChannel(
+          id: 'ch_deb',
+          name: 'Debian ACP',
+          kind: AgentChannelKind.agyAcp,
+          acpWorkingDir: 'container:///root/workspace',
+        ),
+        model: const AgentModelProfile(modelId: 'acp-default'),
+        messages: [
+          AgentMessage(
+            id: 'u1',
+            role: AgentMessageRole.user,
+            createdAtMs: 1,
+            parts: [AgentMessagePart.text('你好容器')],
+          ),
+        ],
+      );
+      expect(msg.plainText, contains('来自虚拟 Debian 容器 AGY ACP 的响应!'));
+
+      // Agent tools expose container/proxy diagnostics and linux_exec
+      final tools = BiliAgentTools();
+      expect(
+        tools.getSchemas(allowWrite: true).any((s) => s.name == 'linux_exec'),
+        isTrue,
+      );
+      final toolRes = await tools.execute(
+        toolName: 'linux_container_status',
+        arguments: const {},
+        allowWrite: false,
+        allowBurst: true,
+        allowSubagent: true,
+        callbacks: _stubCallbacks(),
+      );
+      expect(toolRes.isError, isFalse);
+      expect(toolRes.text.toLowerCase(), contains('debian'));
+    });
+  });
+
+  group('7. Built-in Multi-Core Agent Proxy, GitHub Releases & Node Whitelist', () {
+    test('AgentProxyService defaults OFF with zero bundled cores & parses multi-protocol subscriptions', () {
+      final proxy = AgentProxyService.instance;
+      expect(proxy.isEnabled, isFalse);
+      expect(proxy.config.value.installedCores, isEmpty);
+      expect(proxy.activeHttpProxyUrl, isNull);
+
+      final vmessPayload = base64Encode(
+        utf8.encode(
+          jsonEncode({
+            'v': '2',
+            'ps': '香港 HK IEPL 01',
+            'add': 'hk1.example.com',
+            'port': '443',
+          }),
+        ),
+      );
+      final subRaw = [
+        'vless://uuid@jp1.example.com:8443?security=reality#日本 JP 节点',
+        'vmess://$vmessPayload',
+        'hysteria2://pass@us1.example.com:443#美国 US HY2',
+      ].join('\n');
+
+      final fromB64 = AgentProxyService.parseSubscriptionContent(
+        base64Encode(utf8.encode(subRaw)),
+        subscriptionId: 'sub_test',
+      );
+      expect(fromB64.length, 3);
+      expect(fromB64[0].protocol, ProxyProtocol.vless);
+      expect(fromB64[1].protocol, ProxyProtocol.vmess);
+      expect(fromB64[2].protocol, ProxyProtocol.hysteria2);
+
+      const clashYaml = '''
+proxies:
+  - {name: "新加坡 SG-01", type: trojan, server: sg.example.com, port: 443}
+  - {name: "本地 SOCKS", type: socks5, server: 127.0.0.1, port: 1080}
+''';
+      final fromYaml = AgentProxyService.parseSubscriptionContent(clashYaml);
+      expect(fromYaml.length, 2);
+      expect(fromYaml[0].protocol, ProxyProtocol.trojan);
+      expect(fromYaml[1].protocol, ProxyProtocol.socks5);
+    });
+
+    test('GitHub Release check, download extraction, node whitelist & YAML/JSON config generation work end-to-end', () async {
+      final proxy = AgentProxyService.instance;
+
+      // Build fake zip containing core executable for current host OS
+      final exeName = Platform.isWindows ? 'mihomo.exe' : 'mihomo';
+      final archive = Archive()
+        ..addFile(ArchiveFile(exeName, 5, utf8.encode('HELLO')));
+      final zipBytes = Uint8List.fromList(ZipEncoder().encode(archive));
+
+      final fakeAssets = [
+        {
+          'name': 'mihomo-windows-amd64-v1.19.0.zip',
+          'browser_download_url':
+              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-windows-amd64-v1.19.0.zip',
+          'size': zipBytes.length,
+        },
+        {
+          'name': 'mihomo-linux-amd64-v1.19.0.gz',
+          'browser_download_url':
+              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-linux-amd64-v1.19.0.gz',
+          'size': zipBytes.length,
+        },
+        {
+          'name': 'mihomo-darwin-arm64-v1.19.0.gz',
+          'browser_download_url':
+              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-darwin-arm64-v1.19.0.gz',
+          'size': zipBytes.length,
+        },
+        {
+          'name': 'mihomo-android-arm64-v8-v1.19.0.gz',
+          'browser_download_url':
+              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-android-arm64-v8-v1.19.0.gz',
+          'size': zipBytes.length,
+        },
+        {
+          'name': 'mihomo.sha256.sig',
+          'browser_download_url': 'https://example.com/sig',
+          'size': 10,
+        },
+      ];
+      final picked = AgentProxyService.selectBestReleaseAsset(
+        ProxyCoreKind.mihomo,
+        fakeAssets,
+      );
+      expect(picked, isNotNull);
+      expect('${picked!['name']}'.endsWith('.sig'), isFalse);
+
+      // Confirm GitHub mirror rewrite works
+      expect(
+        GithubMirror.ghproxy.rewriteUrl(
+          'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/a.zip',
+        ),
+        startsWith('https://gh-proxy.com/https://github.com/'),
+      );
+
+      // Inject mock zip download
+      final mockZipAsset = {
+        'name': 'mihomo-${Platform.operatingSystem}-amd64-v1.19.0.zip',
+        'browser_download_url': 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mock.zip',
+        'size': zipBytes.length,
+      };
+      AgentProxyService.testDioOverride = Dio()
+        ..httpClientAdapter = _MockDioAdapter((opts) {
+          if (opts.path.contains('/releases/latest')) {
+            return _jsonBody({
+              'tag_name': 'v1.19.0',
+              'published_at': '2026-12-01T00:00:00Z',
+              'assets': [mockZipAsset, ...fakeAssets],
+            });
+          }
+          return ResponseBody.fromBytes(
+            zipBytes,
+            200,
+            headers: {
+              Headers.contentTypeHeader: ['application/zip'],
+            },
+          );
+        });
+
+      await proxy.setEnabled(true);
+      final check = await proxy.checkCoreUpdate(ProxyCoreKind.mihomo);
+      expect(check.info?.tagName, 'v1.19.0');
+      expect(check.hasUpdate, isTrue);
+
+      final dl = await proxy.downloadCore(ProxyCoreKind.mihomo);
+      expect(dl.ok, isTrue);
+      final installed = proxy.config.value.installedCores[ProxyCoreKind.mihomo.name];
+      expect(installed, isNotNull);
+      expect(File(installed!.binaryPath).existsSync(), isTrue);
+
+      // Subscription + node whitelist filter + YAML/JSON generation
+      final imported = await proxy.importSubscription(
+        name: '测试机场',
+        urlOrContent:
+            'vless://u@hk.test:443#香港专线\nvless://u@de.test:443#德国法兰克福',
+      );
+      expect(imported.ok, isTrue);
+      expect(proxy.config.value.nodes.length, 2);
+
+      await proxy.updateConfig(
+        (c) => c.copyWith(
+          onlyWhitelistedNodes: true,
+          nodeWhitelistKeywords: const ['香港'],
+          transparentProxy: true,
+        ),
+      );
+      expect(proxy.config.value.effectiveSelectableNodes.length, 1);
+      expect(proxy.config.value.effectiveSelectableNodes.single.name, '香港专线');
+
+      final mihomoYaml = proxy.generateCoreConfigContent(ProxyCoreKind.mihomo);
+      expect(mihomoYaml, contains('mixed-port: 7890'));
+      expect(mihomoYaml, contains('tun:'));
+      expect(mihomoYaml, contains('香港专线'));
+      expect(mihomoYaml, isNot(contains('德国法兰克福')));
+
+      final singJson = jsonDecode(
+        proxy.generateCoreConfigContent(ProxyCoreKind.singBox),
+      ) as Map<String, dynamic>;
+      expect(singJson['inbounds'], isA<List>());
+      expect((singJson['inbounds'] as List).length, 2);
+
+      final xrayJson = jsonDecode(
+        proxy.generateCoreConfigContent(ProxyCoreKind.xray),
+      ) as Map<String, dynamic>;
+      expect(xrayJson['routing'], isA<Map>());
+    });
+
+    testWidgets(
+      'AgentLinuxContainerTab and AgentProxyTab render interactive controls cleanly',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1000, 820));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        DebianContainerService.testExecutorOverride = (
+          cmd, {
+          env = const {},
+          timeout = const Duration(seconds: 60),
+          workingDir,
+        }) async =>
+            const ContainerExecResult(
+              exitCode: 0,
+              stdout: 'ok',
+              stderr: '',
+              durationMs: 1,
+            );
+        final ctr = await tester.runAsync(() async {
+          final c = Get.put(AiAgentController(), permanent: true);
+          await c.ensureReady();
+          return c;
+        });
+        expect(ctr, isNotNull);
+        final controller = ctr!;
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            builder: FlutterSmartDialog.init(),
+            home: Scaffold(
+              body: AgentLinuxContainerTab(
+                controller: controller,
+                isDesktop: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(find.text('虚拟 Debian Linux 容器'), findsOneWidget);
+        expect(find.text('下载 Debian RootFS'), findsOneWidget);
+        final bindBtn = find.text('一键注册为 AI Agent 主渠道');
+        for (var i = 0; i < 6 && bindBtn.evaluate().isEmpty; i++) {
+          await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.ensureVisible(bindBtn);
+        await tester.pump();
+        expect(bindBtn, findsOneWidget);
+
+        // Register Debian container ACP channel via button tap
+        await tester.ensureVisible(bindBtn);
+        await tester.pump();
+        final outlinedBtn = find.ancestor(
+          of: bindBtn,
+          matching: find.byType(OutlinedButton),
+        );
+        await tester.tap(
+          outlinedBtn.evaluate().isNotEmpty ? outlinedBtn : bindBtn,
+        );
+        await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(
+          controller.channels.any((c) => c.id == 'ch_debian_container_acp'),
+          isTrue,
+          reason: 'isReady=${controller.isSubsystemReady.value}, channels=${controller.channels.map((e) => e.id).toList()}, btnRect=${tester.getRect(bindBtn)}',
+        );
+
+        // Pump proxy tab directly to verify all 5 open-source cores & whitelist controls
+        await tester.pumpWidget(
+          GetMaterialApp(
+            builder: FlutterSmartDialog.init(),
+            home: Scaffold(
+              body: AgentProxyTab(controller: controller, isDesktop: true),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(find.textContaining('AI Agent 内置代理'), findsOneWidget);
+        expect(find.textContaining('Mihomo (Clash.Meta)'), findsWidgets);
+        expect(find.textContaining('sing-box'), findsWidgets);
+        expect(find.textContaining('Xray-core'), findsWidgets);
+        expect(find.textContaining('FlClash 客户端内核'), findsWidgets);
+        expect(find.textContaining('NekoBox 核心通道'), findsWidgets);
+
+        final whitelistTitle = find.textContaining('节点白名单');
+        for (var i = 0; i < 6 && whitelistTitle.evaluate().isEmpty; i++) {
+          await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(whitelistTitle, findsWidgets);
+        unawaited(SmartDialog.dismiss(status: SmartStatus.allToast));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}

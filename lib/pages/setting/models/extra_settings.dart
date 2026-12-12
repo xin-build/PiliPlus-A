@@ -11,6 +11,7 @@ import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart'
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/hk_api.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
@@ -21,6 +22,8 @@ import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
@@ -216,13 +219,53 @@ List<SettingsModel> get extraSettings => [
     setKey: SettingBoxKey.disableLikeMsg,
     defaultVal: false,
   ),
+  const SplitModel(
+    normalModel: NormalModel.split(
+      title: '快速收藏',
+      subtitle: '点击右侧开关启用；点击此处设置默认收藏夹（长按收藏按钮仍可选文件夹）',
+      leading: Icon(Icons.bookmark_add_outlined),
+    ),
+    switchModel: SwitchModel.split(
+      defaultVal: false,
+      setKey: SettingBoxKey.enableQuickFav,
+      onTap: _showFavDialog,
+    ),
+  ),
+  const SectionModel(
+    title: '分享增强与会员权益',
+    leading: Icon(Icons.share_outlined),
+  ),
   const SwitchModel(
-    title: '快速收藏',
-    subtitle: '点击设置默认收藏夹\n点按收藏至默认，长按选择文件夹',
-    leading: Icon(Icons.bookmark_add_outlined),
-    setKey: SettingBoxKey.enableQuickFav,
-    onTap: _showFavDialog,
+    title: '使用网页卡片分享',
+    subtitle: '分享到 QQ 或微信时优先使用普通网页卡片链接，替代官方小程序卡片',
+    leading: Icon(Icons.public_rounded),
+    setKey: SettingBoxKey.preferWebShareCard,
     defaultVal: false,
+  ),
+  const SwitchModel(
+    title: '每日自动领取大会员福利',
+    subtitle: '已登录大会员每天首次启动时自动检查并领取每月卡券与每日经验',
+    leading: Icon(Icons.card_giftcard_outlined),
+    setKey: SettingBoxKey.autoClaimVipBenefits,
+    defaultVal: false,
+  ),
+  NormalModel(
+    title: '立即领取大会员卡券与经验',
+    subtitle: '一键领取当前账号待领取的大会员月度B币券/权益券与每日经验',
+    leading: const Icon(Icons.redeem_outlined),
+    onTap: (_, _) async {
+      SmartDialog.showLoading(msg: '正在查询并领取会员权益...');
+      final res = await UserHttp.claimVipBenefits();
+      SmartDialog.dismiss();
+      switch (res) {
+        case Success(:final response):
+          SmartDialog.showToast(response);
+        case Error(:final errMsg):
+          SmartDialog.showToast(errMsg ?? '领取失败');
+        case Loading():
+          break;
+      }
+    },
   ),
   const SectionModel(
     title: '搜索与热门推荐',
@@ -348,64 +391,68 @@ List<SettingsModel> get extraSettings => [
   ),
   NormalModel(
     title: '立即检查更新',
-    subtitle: '实时请求 GitHub Release 检查最新安装包',
+    subtitle: '从 GitHub Release 获取最新版本与更新日志',
     leading: const Icon(Icons.system_update_alt),
     onTap: (_, _) => Update.checkUpdate(false),
   ),
 ];
 
 void _showDownPathDialog(BuildContext context, VoidCallback setState) {
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => SimpleDialog(
-      clipBehavior: Clip.hardEdge,
-      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-      children: [
-        DialogOption(
-          onPressed: () {
-            Get.back();
-            PathUtils.openDir(downloadPath);
-          },
-          child: const Text('打开'),
-        ),
-        DialogOption(
-          onPressed: () {
-            Get.back();
-            Utils.copyText(downloadPath);
-          },
-          child: const Text('复制', style: TextStyle(fontSize: 14)),
-        ),
-        DialogOption(
-          onPressed: () async {
-            Get.back();
-            final defPath = defDownloadPath;
-            if (downloadPath == defPath) return;
-            await _applyDownloadPath(
-              defPath,
-              setState: setState,
-              persist: false,
-            );
-          },
-          child: const Text('重置', style: TextStyle(fontSize: 14)),
-        ),
-        DialogOption(
-          onPressed: () async {
-            Get.back();
-            final path = await FilePicker.getDirectoryPath(
-              initialDirectory: Directory(downloadPath).existsSync()
-                  ? downloadPath
-                  : null,
-            );
-            if (path == null || path == downloadPath) return;
-            await _applyDownloadPath(
-              path,
-              setState: setState,
-              persist: true,
-            );
-          },
-          child: const Text('设置新路径', style: TextStyle(fontSize: 14)),
-        ),
-      ],
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.folder,
+      title: const Text('缓存路径'),
+      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DialogOption(
+            onPressed: () {
+              Get.back();
+              PathUtils.openDir(downloadPath);
+            },
+            child: const Text('打开'),
+          ),
+          DialogOption(
+            onPressed: () {
+              Get.back();
+              Utils.copyText(downloadPath);
+            },
+            child: const Text('复制', style: TextStyle(fontSize: 14)),
+          ),
+          DialogOption(
+            onPressed: () async {
+              Get.back();
+              final defPath = defDownloadPath;
+              if (downloadPath == defPath) return;
+              await _applyDownloadPath(
+                defPath,
+                setState: setState,
+                persist: false,
+              );
+            },
+            child: const Text('重置', style: TextStyle(fontSize: 14)),
+          ),
+          DialogOption(
+            onPressed: () async {
+              Get.back();
+              final path = await FilePicker.getDirectoryPath(
+                initialDirectory: Directory(downloadPath).existsSync()
+                    ? downloadPath
+                    : null,
+              );
+              if (path == null || path == downloadPath) return;
+              await _applyDownloadPath(
+                path,
+                setState: setState,
+                persist: true,
+              );
+            },
+            child: const Text('设置新路径', style: TextStyle(fontSize: 14)),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -419,7 +466,7 @@ Future<void> _showAndroidDownPathDialog(
   SmartDialog.dismiss();
   if (!context.mounted) return;
 
-  final selected = await showDialog<String>(
+  final selected = await showDesignDialog<String>(
     context: context,
     builder: (context) => SelectDialog<String>(
       value: downloadPath,
@@ -587,23 +634,26 @@ Future<void> _applyDownloadPath(
 
 void _showTouchSlopDialog(BuildContext context, VoidCallback setState) {
   String initialValue = Pref.touchSlopH.toString();
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (dialogCtx) => DesignAlertDialog(
+      titleIconRole: AppIconRole.gesture,
       title: const Text('横向滑动阈值'),
-      content: TextFormField(
-        autofocus: true,
-        initialValue: initialValue,
-        keyboardType: const .numberWithOptions(decimal: true),
-        onChanged: (value) => initialValue = value,
-        inputFormatters: FilteringText.decimal,
+      content: SingleChildScrollView(
+        child: TextFormField(
+          autofocus: true,
+          initialValue: initialValue,
+          keyboardType: const .numberWithOptions(decimal: true),
+          onChanged: (value) => initialValue = value,
+          inputFormatters: FilteringText.decimal,
+        ),
       ),
       actions: [
         TextButton(
-          onPressed: Get.back,
+          onPressed: Navigator.of(dialogCtx).pop,
           child: Text(
             '取消',
-            style: TextStyle(color: ColorScheme.of(context).outline),
+            style: TextStyle(color: ColorScheme.of(dialogCtx).outline),
           ),
         ),
         TextButton(
@@ -613,7 +663,7 @@ void _showTouchSlopDialog(BuildContext context, VoidCallback setState) {
               SmartDialog.showToast('请输入大于0的数字');
               return;
             }
-            Get.back();
+            Navigator.of(dialogCtx).pop();
             touchSlopH = val;
             await GStorage.setting.put(SettingBoxKey.touchSlopH, val);
             setState();
@@ -629,7 +679,7 @@ Future<void> _showRefreshDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<double>(
+  final res = await showDesignDialog<double>(
     context: context,
     builder: (context) => SliderDialog(
       title: const Text('刷新指示器高度'),
@@ -672,16 +722,16 @@ Future<void> _showFavDialog(BuildContext context) async {
     }
     final quickFavId = Pref.quickFavId;
     if (!context.mounted) return;
-    showDialog(
+    showDesignDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        clipBehavior: Clip.hardEdge,
+      builder: (dialogCtx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.bookmark,
         title: const Text('选择默认收藏夹'),
         contentPadding: const EdgeInsets.only(top: 5, bottom: 18),
         content: SingleChildScrollView(
           child: RadioGroup(
             onChanged: (value) {
-              Get.back();
+              Navigator.of(dialogCtx).pop();
               GStorage.setting.put(SettingBoxKey.quickFavId, value);
               SmartDialog.showToast('设置成功');
             },
@@ -711,7 +761,7 @@ Future<void> _showReplyCountDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<double>(
+  final res = await showDesignDialog<double>(
     context: context,
     builder: (context) => SliderDialog(
       title: const Text('连接重试次数'),
@@ -733,7 +783,7 @@ Future<void> _showReplyDelayDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<double>(
+  final res = await showDesignDialog<double>(
     context: context,
     builder: (context) => SliderDialog(
       title: const Text('连接重试间隔'),
@@ -756,9 +806,10 @@ void _showProxyDialog(BuildContext context) {
   String systemProxyHost = Pref.systemProxyHost;
   String systemProxyPort = Pref.systemProxyPort;
 
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.hub,
       title: const Text('设置代理'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -821,9 +872,10 @@ void _showProxyDialog(BuildContext context) {
 
 void _showCacheDialog(BuildContext context, VoidCallback setState) {
   String valueStr = '';
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.storage,
       title: const Text('最大缓存大小'),
       content: TextField(
         maxLength: 6,
@@ -891,10 +943,11 @@ void _showHkProxyDialog(BuildContext context, VoidCallback setState) {
   String? checkText;
   bool? isAvailable;
   bool isChecking = false;
-  showDialog(
+  showDesignDialog(
     context: context,
     builder: (context) => StatefulBuilder(
-      builder: (context, dialogSetState) => AlertDialog(
+      builder: (context, dialogSetState) => DesignAlertDialog(
+        titleIconRole: AppIconRole.publicWeb,
         title: const Text('港澳台代理链接'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

@@ -7,6 +7,7 @@ import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/search_panel/controller.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -85,10 +86,11 @@ class SearchVideoController
   bool customPubEndDate = false;
 
   void onShowFilterDialog(BuildContext context) {
-    showModalBottomSheet(
+    showDesignBottomSheet(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
+      title: const Text('搜索筛选'),
       constraints: BoxConstraints(
         maxWidth: min(640, MediaQuery.shortestSideOf(context)),
       ),

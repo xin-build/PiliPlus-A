@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/flutter/dyn_tab_bar.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
@@ -35,6 +37,8 @@ import 'package:PiliPlus/pages/dynamics_create/view.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/pages/dynamics_detail/controller.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
@@ -538,11 +542,16 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
         count = text;
       }
       final color = status ? primary : outline;
-      final child = Icon(status ? activatedIcon : icon, size: 16, color: color);
+      final child = DesignThemeIcon(
+        icon: status ? activatedIcon : icon,
+        selected: status,
+        size: 16,
+        color: color,
+      );
       return TextButton.icon(
         icon: child,
         style: btnStyle,
-        onPressed: () => onPressed(child.color!),
+        onPressed: () => onPressed(color),
         label: Text(count, style: TextStyle(color: color)),
       );
     }
@@ -582,7 +591,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                         icon: FontAwesomeIcons.shareFromSquare,
                         text: '转发',
                         stat: forward,
-                        onPressed: (_) => showModalBottomSheet(
+                        onPressed: (_) => showDesignBottomSheet(
                           context: context,
                           isScrollControlled: true,
                           useSafeArea: true,
@@ -625,6 +634,27 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                           dynModule?.major?.opus?.pics?.firstOrNull?.url ??
                               author?.face ??
                               '';
+                      final commentType = dynItem.basic?.commentType;
+                      Map<String, dynamic>? pm;
+                      if (BiliUtils.isDynOrArticle(commentType) &&
+                          dynModule?.major?.blocked == null) {
+                        final isDyn = commentType == 17;
+                        pm = <String, dynamic>{
+                          'id': isDyn
+                              ? dynItem.idStr
+                              : (dynItem.basic?.ridStr ?? dynItem.idStr),
+                          'title': titleText,
+                          'headline': '',
+                          'source': switch (commentType) {
+                            11 => 2,
+                            12 => 6,
+                            _ => 11,
+                          },
+                          if (coverUrl.isNotEmpty) 'thumb': coverUrl,
+                          'author': author?.name ?? '',
+                          'author_id': (author?.mid ?? '').toString(),
+                        };
+                      }
                       BiliShareSheet.show(
                         context,
                         payload: BiliSharePayload(
@@ -634,6 +664,36 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                           coverUrl: coverUrl,
                           url: '${HttpString.opusBaseUrl}/${controller.dynItem.idStr}',
                           badgeLabel: 'Bilibili 动态',
+                          oid: controller.dynItem.idStr,
+                          shareOrigin: 'dynamic',
+                          pmContent: pm,
+                              onRepostDynamic: Accounts.main.isLogin
+                                  ? () {
+                                      showDesignBottomSheet(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        useSafeArea: true,
+                                        builder: (_) => RepostPanel(
+                                          item: dynItem,
+                                          onSuccess: () {
+                                            final forward = moduleStat?.forward;
+                                            if (forward != null) {
+                                              forward.count =
+                                                  (forward.count ?? 0) + 1;
+                                            }
+                                          },
+                                          replyInfo: (
+                                            oid: controller.oid,
+                                            replyType: controller.replyType,
+                                          ),
+                                          mentionItem: dynItem
+                                              .modules
+                                              .moduleAuthor
+                                              ?.mentionItem,
+                                        ),
+                                      );
+                                    }
+                                  : null,
                         ),
                       );
                     },
@@ -691,7 +751,12 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
               TextButton.icon(
                 style: Style.buttonStyle,
                 onPressed: controller.queryBySort,
-                icon: Icon(Icons.sort, size: 16, color: secondary),
+                icon: DesignThemeIcon(
+                  role: AppIconRole.sort,
+                  icon: Icons.sort,
+                  size: 16,
+                  color: secondary,
+                ),
                 label: Text(
                   sortType.descShort,
                   style: TextStyle(fontSize: 13, color: secondary),

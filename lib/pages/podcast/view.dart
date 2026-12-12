@@ -2,6 +2,8 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
+import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/grpc/audio.dart';
 import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pb.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -9,8 +11,11 @@ import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/pages/audio/controller.dart';
 import 'package:PiliPlus/pages/audio/view.dart';
 import 'package:PiliPlus/pages/podcast/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,29 +36,32 @@ class _PodcastPageState extends State<PodcastPage>
   final RxString _filterQuery = ''.obs;
   bool _showSearchBar = false;
   bool _showOnlineSearch = false;
+  late final String _effectiveTag =
+      widget.controllerTag ?? 'podcast_${identityHashCode(this)}';
   late final PodcastSearchController _searchController = Get.put(
     PodcastSearchController(),
-    tag: widget.controllerTag,
+    tag: _effectiveTag,
   );
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      animationDuration: AppMotion.tabDuration,
+    );
   }
 
   @override
   void dispose() {
     _tabController.dispose();
     _searchCtr.dispose();
-    final tag = widget.controllerTag;
-    if (tag != null) {
-      Get.delete<PodcastPickController>(tag: tag, force: true);
-      Get.delete<PodcastRcmdController>(tag: tag, force: true);
-      Get.delete<PodcastHistoryController>(tag: tag, force: true);
-      Get.delete<PodcastFavController>(tag: tag, force: true);
-      Get.delete<PodcastSearchController>(tag: tag, force: true);
-    }
+    Get.delete<PodcastPickController>(tag: _effectiveTag, force: true);
+    Get.delete<PodcastRcmdController>(tag: _effectiveTag, force: true);
+    Get.delete<PodcastHistoryController>(tag: _effectiveTag, force: true);
+    Get.delete<PodcastFavController>(tag: _effectiveTag, force: true);
+    Get.delete<PodcastSearchController>(tag: _effectiveTag, force: true);
     super.dispose();
   }
 
@@ -74,6 +82,11 @@ class _PodcastPageState extends State<PodcastPage>
       appBar: AppBar(
         title: const Text('听视频 · 播客广场'),
         actions: [
+          const MultitaskAppBarAction(
+            title: '听视频 · 播客广场',
+            subtitle: '有声播单 · 随心连播',
+            icon: Icons.podcasts_rounded,
+          ),
           IconButton(
             tooltip: _showSearchBar ? '收起搜索' : '搜索听视频/播客',
             onPressed: () {
@@ -86,20 +99,24 @@ class _PodcastPageState extends State<PodcastPage>
                 }
               });
             },
-            icon: Icon(
-              _showSearchBar ? Icons.search_off_rounded : Icons.search_rounded,
+            icon: DesignThemeIcon.adapt(
+              Icon(
+                _showSearchBar ? Icons.search_off_rounded : Icons.search_rounded,
+              ),
             ),
           ),
         ],
         bottom: _showOnlineSearch
             ? null
-            : TabBar(
-                controller: _tabController,
-                tabs: const [
-                  Tab(text: '每日精选'),
-                  Tab(text: '随心听'),
-                  Tab(text: '历史与播单'),
-                ],
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(44),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: DesignTabBar(
+                    controller: _tabController,
+                    labels: const ['每日精选', '随心听', '历史与播单'],
+                  ),
+                ),
               ),
       ),
       body: SafeArea(
@@ -122,7 +139,10 @@ class _PodcastPageState extends State<PodcastPage>
                         textInputAction: TextInputAction.search,
                         decoration: InputDecoration(
                           hintText: '过滤当前列表或按回车全站搜视频来听...',
-                          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                          prefixIcon: const DesignThemeIcon(
+                            role: AppIconRole.search,
+                            size: 18,
+                          ),
                           suffixIcon: _searchCtr.text.isNotEmpty
                               ? IconButton(
                                   onPressed: () {
@@ -130,8 +150,8 @@ class _PodcastPageState extends State<PodcastPage>
                                     _filterQuery.value = '';
                                     setState(() => _showOnlineSearch = false);
                                   },
-                                  icon: const Icon(
-                                    Icons.clear_rounded,
+                                  icon: const DesignThemeIcon(
+                                    role: AppIconRole.close,
                                     size: 16,
                                   ),
                                 )
@@ -148,16 +168,26 @@ class _PodcastPageState extends State<PodcastPage>
                         onSubmitted: (_) => _submitOnlineSearch(),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     FilledButton.tonal(
                       onPressed: _submitOnlineSearch,
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(44, 38),
+                      ),
                       child: Text(_showOnlineSearch ? '重搜' : '全站搜'),
                     ),
                     if (_showOnlineSearch) ...[
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 2),
                       TextButton(
                         onPressed: () =>
                             setState(() => _showOnlineSearch = false),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(40, 38),
+                        ),
                         child: const Text('返回'),
                       ),
                     ],
@@ -167,19 +197,19 @@ class _PodcastPageState extends State<PodcastPage>
             Expanded(
               child: _showOnlineSearch
                   ? _OnlinePodcastSearchView(controller: _searchController)
-                  : TabBarView(
+                  : tabBarView(
                       controller: _tabController,
                       children: [
                         _PickFeedTab(
-                          controllerTag: widget.controllerTag,
+                          controllerTag: _effectiveTag,
                           filterQuery: _filterQuery,
                         ),
                         _RcmdPlaylistTab(
-                          controllerTag: widget.controllerTag,
+                          controllerTag: _effectiveTag,
                           filterQuery: _filterQuery,
                         ),
                         _LibraryTab(
-                          controllerTag: widget.controllerTag,
+                          controllerTag: _effectiveTag,
                           filterQuery: _filterQuery,
                         ),
                       ],
@@ -215,10 +245,12 @@ class _PodcastPageState extends State<PodcastPage>
                           CircleAvatar(
                             radius: 20,
                             backgroundColor: cs.primaryContainer,
-                            child: Icon(
-                              Icons.headphones_rounded,
-                              color: cs.primary,
-                              size: 20,
+                            child: DesignThemeIcon.adapt(
+                              Icon(
+                                Icons.headphones_rounded,
+                                color: cs.primary,
+                                size: 20,
+                              ),
                             ),
                           ),
                         const SizedBox(width: 10),
@@ -253,25 +285,32 @@ class _PodcastPageState extends State<PodcastPage>
                         ),
                         IconButton(
                           tooltip: playing ? '暂停' : '继续播放',
+                          visualDensity: VisualDensity.compact,
                           onPressed: activeCtr.playOrPause,
-                          icon: Icon(
-                            playing
-                                ? Icons.pause_circle_filled_rounded
-                                : Icons.play_circle_filled_rounded,
-                            size: 28,
-                            color: cs.primary,
+                          icon: DesignThemeIcon.adapt(
+                            Icon(
+                              playing
+                                  ? Icons.pause_circle_filled_rounded
+                                  : Icons.play_circle_filled_rounded,
+                              size: 28,
+                              color: cs.primary,
+                            ),
                           ),
                         ),
                         IconButton(
                           tooltip: '下一首',
+                          visualDensity: VisualDensity.compact,
                           onPressed: () => activeCtr.playNext(nextPart: true),
-                          icon: const Icon(Icons.skip_next_rounded),
+                          icon: DesignThemeIcon.adapt(
+                            const Icon(Icons.skip_next_rounded),
+                          ),
                         ),
                         IconButton(
                           tooltip: '关闭后台播放',
+                          visualDensity: VisualDensity.compact,
                           onPressed: AudioController.stopAndCloseActive,
-                          icon: Icon(
-                            Icons.close_rounded,
+                          icon: DesignThemeIcon(
+                            role: AppIconRole.close,
                             size: 18,
                             color: cs.outline,
                           ),
@@ -467,9 +506,11 @@ class _PickCardView extends StatelessWidget {
     if (archives.isEmpty) {
       return const SizedBox.shrink();
     }
+    final tokens = AppDesign.of(context);
     return Card(
       margin: EdgeInsets.zero,
-      shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
+      color: tokens.cardColor,
+      shape: tokens.cardShape(),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -477,10 +518,12 @@ class _PickCardView extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
-                  Icons.graphic_eq_rounded,
-                  size: 18,
-                  color: theme.colorScheme.primary,
+                DesignThemeIcon.adapt(
+                  Icon(
+                    Icons.graphic_eq_rounded,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
@@ -497,7 +540,9 @@ class _PickCardView extends StatelessWidget {
                   TextButton.icon(
                     onPressed: () =>
                         PodcastLauncher.playPickArchive(card, archives.first.arc),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(Icons.play_arrow_rounded, size: 18),
+                    ),
                     label: const Text('连播'),
                   ),
               ],
@@ -553,15 +598,217 @@ class _RcmdPlaylistTabState extends State<_RcmdPlaylistTab>
   @override
   bool get wantKeepAlive => true;
 
+  Future<void> _openMedialistSheet(TopCard card) async {
+    final up = card.upRecall;
+    final res = await AudioGrpc.medialist(
+      listType: up.medialistType,
+      bizId: up.medialistBizId,
+    );
+    if (!mounted) return;
+    if (res case Success(:final response) when response.items.isNotEmpty) {
+      await showDesignBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (sheetCtx) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.65,
+          builder: (_, scrollCtr) => Column(
+            children: [
+              ListTile(
+                title: Text(card.title.isNotEmpty ? card.title : up.text),
+                subtitle: Text('UP主：${response.upInfo.name} · 共 ${response.total} 项'),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  controller: scrollCtr,
+                  itemCount: response.items.length,
+                  itemBuilder: (_, idx) {
+                    final mItem = response.items[idx];
+                    return _PodcastTrackTile(
+                      cover: mItem.cover,
+                      title: mItem.title,
+                      author: mItem.upName,
+                      duration: mItem.duration.toInt(),
+                      viewText: mItem.statView > 0
+                          ? NumUtils.numFormat(mItem.statView.toInt())
+                          : mItem.statViewVtText,
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        AudioPage.toAudioPage(
+                          itemType:
+                              mItem.item.itemType == 0 ? 1 : mItem.item.itemType,
+                          id: mItem.item.oid.toInt(),
+                          oid: mItem.item.oid.toInt(),
+                          subId: mItem.item.subId.map((e) => e.toInt()).toList(),
+                          from: PlaylistSource.UP_ARCHIVE,
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
+    if (up.hasItem()) {
+      PodcastLauncher.playDetailItem(up.item);
+    }
+  }
+
+  void _onTapTopCard(TopCard tc) {
+    switch (tc.cardType) {
+      case TopCardType.LISTEN_HISTORY when tc.listenHistory.hasItem():
+        PodcastLauncher.playDetailItem(tc.listenHistory.item);
+      case TopCardType.FAVORITE_FOLDER when tc.favFolder.hasItem():
+        PodcastLauncher.playDetailItem(
+          tc.favFolder.item,
+          from: PlaylistSource.USER_FAVOURITE,
+          id: tc.favFolder.fid.toInt(),
+          extraId: tc.favFolder.folderType,
+        );
+      case TopCardType.UP_RECALL:
+        _openMedialistSheet(tc);
+      case TopCardType.PICK_TODAY when tc.pickToday.hasItem():
+        final hasPick =
+            tc.pickToday.pickCardId > 0 && tc.pickToday.pickId > 0;
+        PodcastLauncher.playDetailItem(
+          tc.pickToday.item,
+          from: hasPick ? PlaylistSource.PICK_CARD : PlaylistSource.UP_ARCHIVE,
+          id: hasPick ? tc.pickToday.pickCardId.toInt() : null,
+          extraId: hasPick ? tc.pickToday.pickId.toInt() : null,
+        );
+      default:
+        break;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final cs = Theme.of(context).colorScheme;
     return refreshIndicator(
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          Obx(() {
+            final cards = _controller.topCards;
+            if (cards.isEmpty || widget.filterQuery.value.isNotEmpty) {
+              return const SliverToBoxAdapter(child: SizedBox.shrink());
+            }
+            return SliverToBoxAdapter(
+              child: SizedBox(
+                height: 82,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(
+                    Style.safeSpace,
+                    8,
+                    Style.safeSpace,
+                    4,
+                  ),
+                  itemCount: cards.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final tc = cards[idx];
+                    final subText = switch (tc.cardType) {
+                      TopCardType.LISTEN_HISTORY => tc.listenHistory.text,
+                      TopCardType.FAVORITE_FOLDER => tc.favFolder.text,
+                      TopCardType.UP_RECALL => tc.upRecall.text,
+                      TopCardType.PICK_TODAY => tc.pickToday.text,
+                      _ => '',
+                    };
+                    final thumb = switch (tc.cardType) {
+                      TopCardType.LISTEN_HISTORY => tc.listenHistory.pic,
+                      TopCardType.FAVORITE_FOLDER => tc.favFolder.pic,
+                      TopCardType.UP_RECALL => tc.upRecall.avatar,
+                      TopCardType.PICK_TODAY => tc.pickToday.pic,
+                      _ => '',
+                    };
+                    final tokens = AppDesign.of(context);
+                    return SizedBox(
+                      width: 210,
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        color: tokens.isMaterial
+                            ? cs.surfaceContainerLow
+                            : tokens.cardColor,
+                        shape: tokens.cardShape(),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(tokens.cardRadius),
+                          onTap: () => _onTapTopCard(tc),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Row(
+                              children: [
+                                if (thumb.isNotEmpty)
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: NetworkImgLayer(
+                                      src: thumb,
+                                      width: 48,
+                                      height: 48,
+                                    ),
+                                  )
+                                else
+                                  CircleAvatar(
+                                    radius: 22,
+                                    backgroundColor: cs.primaryContainer,
+                                    child: DesignThemeIcon.adapt(
+                                      Icon(
+                                        Icons.headphones_rounded,
+                                        color: cs.primary,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        tc.title.isNotEmpty
+                                            ? tc.title
+                                            : '快捷入口',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      if (subText.isNotEmpty)
+                                        Text(
+                                          subText,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+          }),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               Style.safeSpace,
@@ -652,20 +899,18 @@ class _LibraryTabState extends State<_LibraryTab>
             horizontal: Style.safeSpace,
             vertical: 8,
           ),
-          child: Row(
-            children: [
-              ChoiceChip(
-                label: const Text('收听历史'),
-                selected: _showHistory,
-                onSelected: (_) => setState(() => _showHistory = true),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('我的播单与收藏夹'),
-                selected: !_showHistory,
-                onSelected: (_) => setState(() => _showHistory = false),
-              ),
-            ],
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: DesignSegmented<bool>(
+              compact: true,
+              expand: false,
+              value: _showHistory,
+              onChanged: (v) => setState(() => _showHistory = v),
+              options: const [
+                DesignSegmentedOption(value: true, label: '收听历史'),
+                DesignSegmentedOption(value: false, label: '我的播单与收藏夹'),
+              ],
+            ),
           ),
         ),
         Expanded(
@@ -683,7 +928,12 @@ class _LibraryTabState extends State<_LibraryTab>
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
+            padding: EdgeInsets.fromLTRB(
+              Style.safeSpace,
+              4,
+              Style.safeSpace,
+              MediaQuery.viewPaddingOf(context).bottom + 32,
+            ),
             sliver: Obx(() {
               final q = widget.filterQuery.value.toLowerCase();
               return switch (_historyCtr.loadingState.value) {
@@ -741,7 +991,12 @@ class _LibraryTabState extends State<_LibraryTab>
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
+            padding: EdgeInsets.fromLTRB(
+              Style.safeSpace,
+              4,
+              Style.safeSpace,
+              MediaQuery.viewPaddingOf(context).bottom + 32,
+            ),
             sliver: Obx(() {
               final q = widget.filterQuery.value.toLowerCase();
               return switch (_favCtr.loadingState.value) {
@@ -780,7 +1035,9 @@ class _LibraryTabState extends State<_LibraryTab>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const DesignThemeIcon(
+                              role: AppIconRole.chevronRight,
+                            ),
                             onTap: () => _openFolderSheet(folder),
                           ),
                         );
@@ -805,7 +1062,7 @@ class _LibraryTabState extends State<_LibraryTab>
   }
 
   Future<void> _openFolderSheet(FavFolder folder) async {
-    await showModalBottomSheet<void>(
+    await showDesignBottomSheet<void>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -889,7 +1146,9 @@ class _FavFolderSheetState extends State<_FavFolderSheet> {
                       Navigator.pop(context);
                       PodcastLauncher.playFavItem(widget.folder, _items.first);
                     },
-                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(Icons.play_arrow_rounded, size: 18),
+                    ),
                     label: const Text('全部连播'),
                   )
                 : null,
@@ -904,6 +1163,8 @@ class _FavFolderSheetState extends State<_FavFolderSheet> {
                       child: Text('$_error · 点击重试'),
                     ),
                   )
+                : _items.isEmpty
+                ? const Center(child: Text('该播单暂无可收听的音频'))
                 : ListView.builder(
                     controller: scrollCtrl,
                     itemCount: _items.length + (_hasMore ? 1 : 0),
@@ -959,22 +1220,25 @@ class _DetailTrackCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: _PodcastTrackTile(
-        cover: item.arc.cover,
-        title: item.arc.title,
-        author: item.owner.name,
-        duration: item.arc.duration.toInt(),
-        viewText: NumUtils.numFormat(item.stat.view),
-        reason: subtitleExtra,
-        onTap: onTap,
-        onAddNext: AudioController.activeInstance.value != null
-            ? () => AudioController.activeInstance.value!.addNextTrack(item)
-            : null,
-        onDelete: onDelete,
-      ),
-    );
+    return Obx(() {
+      final activeCtr = AudioController.activeInstance.value;
+      return Card(
+        margin: EdgeInsets.zero,
+        child: _PodcastTrackTile(
+          cover: item.arc.cover,
+          title: item.arc.title,
+          author: item.owner.name,
+          duration: item.arc.duration.toInt(),
+          viewText: NumUtils.numFormat(item.stat.view),
+          reason: subtitleExtra,
+          onTap: onTap,
+          onAddNext: activeCtr != null
+              ? () => activeCtr.addNextTrack(item)
+              : null,
+          onDelete: onDelete,
+        ),
+      );
+    });
   }
 }
 
@@ -1010,8 +1274,9 @@ class _PodcastTrackTile extends StatelessWidget {
       if (durStr.isNotEmpty) durStr,
       if (viewText.isNotEmpty) '$viewText 播放',
     ];
+    final tokens = AppDesign.of(context);
     return InkWell(
-      borderRadius: Style.mdRadius,
+      borderRadius: BorderRadius.circular(tokens.cardRadius),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1054,10 +1319,12 @@ class _PodcastTrackTile extends StatelessWidget {
                 tooltip: '添加至下一首',
                 visualDensity: VisualDensity.compact,
                 onPressed: onAddNext,
-                icon: Icon(
-                  Icons.playlist_add_rounded,
-                  color: colorScheme.onSurfaceVariant,
-                  size: 20,
+                icon: DesignThemeIcon.adapt(
+                  Icon(
+                    Icons.playlist_add_rounded,
+                    color: colorScheme.onSurfaceVariant,
+                    size: 20,
+                  ),
                 ),
               ),
             if (onDelete != null)
@@ -1065,13 +1332,15 @@ class _PodcastTrackTile extends StatelessWidget {
                 tooltip: '删除记录',
                 visualDensity: VisualDensity.compact,
                 onPressed: onDelete,
-                icon: Icon(
-                  Icons.delete_outline_rounded,
+                icon: DesignThemeIcon(
+                  role: AppIconRole.delete,
                   color: colorScheme.outline,
                   size: 19,
                 ),
               ),
-            Icon(Icons.play_circle_outline, color: colorScheme.primary),
+            DesignThemeIcon.adapt(
+              Icon(Icons.play_circle_outline, color: colorScheme.primary),
+            ),
           ],
         ),
       ),

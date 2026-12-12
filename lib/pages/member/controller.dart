@@ -15,8 +15,10 @@ import 'package:PiliPlus/models_new/space/space/reservation_card_list.dart';
 import 'package:PiliPlus/models_new/space/space/setting.dart';
 import 'package:PiliPlus/models_new/space/space/tab2.dart';
 import 'package:PiliPlus/pages/common/common_data_controller.dart';
+import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -155,6 +157,7 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
           vsync: this,
           length: tabs.length,
           initialIndex: max(0, initialIndex),
+          animationDuration: AppMotion.tabDuration,
         );
       }
     }
@@ -182,6 +185,7 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
     tabController = TabController(
       vsync: this,
       length: tabs.length,
+      animationDuration: AppMotion.tabDuration,
     );
     username = errMsg;
     loadingState.value = const Success(null);
@@ -238,15 +242,41 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
       ShareUtils.shareText(spaceUrl);
       return;
     }
+    final displayName = username ?? 'UP 主 #$mid';
     BiliShareSheet.show(
       context,
       payload: BiliSharePayload(
         type: BiliShareType.member,
-        title: username ?? 'UP 主 #$mid 的个人空间',
+        title: '$displayName 的个人空间',
         subtitle: 'UID: $mid',
         coverUrl: userAvatar ?? '',
         url: spaceUrl,
         badgeLabel: 'UP主名片',
+        oid: mid.toString(),
+        shareOrigin: 'space',
+        pmContent: {
+          'id': mid.toString(),
+          'title': '$displayName - 哔哩哔哩UP主空间',
+          'headline': displayName,
+          'source': 1,
+          if (userAvatar?.isNotEmpty == true) 'thumb': userAvatar,
+          'author': displayName,
+          'author_id': mid.toString(),
+        },
+        onRepostDynamic: Accounts.main.isLogin
+            ? () {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  builder: (_) => RepostPanel(
+                    pic: userAvatar,
+                    title: '推荐关注 UP 主 @$displayName：$spaceUrl',
+                    uname: displayName,
+                  ),
+                );
+              }
+            : null,
       ),
     );
   }
@@ -308,11 +338,14 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
   }
 
   Future<void> vipExpAdd() async {
-    final res = await UserHttp.vipExpAdd();
-    if (res.isSuccess) {
-      SmartDialog.showToast('领取成功');
-    } else {
-      res.toast();
+    final res = await UserHttp.claimVipBenefits();
+    switch (res) {
+      case Success(:final response):
+        SmartDialog.showToast(response);
+      case Error(:final errMsg):
+        SmartDialog.showToast(errMsg ?? '领取失败');
+      case Loading():
+        break;
     }
   }
 }

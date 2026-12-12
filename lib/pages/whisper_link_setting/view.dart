@@ -5,6 +5,8 @@ import 'package:PiliPlus/models_new/msg/im_user_infos/datum.dart';
 import 'package:PiliPlus/models_new/msg/msg_dnd/uid_setting.dart';
 import 'package:PiliPlus/models_new/msg/session_ss/data.dart';
 import 'package:PiliPlus/pages/whisper_link_setting/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
@@ -79,8 +81,9 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
             dense: true,
             onTap: _controller.report,
             title: const Text('举报', style: TextStyle(fontSize: 14)),
-            trailing: Icon(
-              Icons.keyboard_arrow_right,
+            trailing: DesignThemeIcon(
+              role: AppIconRole.chevronRight,
+              icon: Icons.keyboard_arrow_right,
               color: theme.colorScheme.outline,
             ),
           ),
@@ -95,13 +98,10 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
       dense: true,
       onTap: () => _controller.setBlock(isBlocked),
       title: const Text('加入黑名单', style: TextStyle(fontSize: 14)),
-      trailing: Transform.scale(
-        alignment: Alignment.centerRight,
-        scale: 0.8,
-        child: Switch(
-          value: isBlocked,
-          onChanged: (value) => _controller.setBlock(isBlocked),
-        ),
+      trailing: DesignSwitch(
+        compact: true,
+        value: isBlocked,
+        onChanged: (value) => _controller.setBlock(isBlocked),
       ),
     );
   }
@@ -153,9 +153,10 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
                             color: theme.colorScheme.outline,
                           ),
                         ),
-                        trailing: Icon(
+                        trailing: DesignThemeIcon(
+                          role: AppIconRole.chevronRight,
                           size: 22,
-                          Icons.keyboard_arrow_right,
+                          icon: Icons.keyboard_arrow_right,
                           color: theme.colorScheme.outline,
                         ),
                       );
@@ -196,14 +197,11 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
                     '若关闭此开关，你将不再收到该账号的图文消息与稿件推送，但通知类消息不受影响',
                     style: subTitleS,
                   ),
-                  trailing: Transform.scale(
-                    alignment: Alignment.centerRight,
-                    scale: 0.8,
-                    child: Switch(
-                      value: response.pushSetting == 0,
-                      onChanged: (value) =>
-                          _controller.setPush(response.pushSetting == 0),
-                    ),
+                  trailing: DesignSwitch(
+                    compact: true,
+                    value: response.pushSetting == 0,
+                    onChanged: (value) =>
+                        _controller.setPush(response.pushSetting == 0),
                   ),
                 ),
               divider2,
@@ -212,13 +210,10 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
                   dense: true,
                   onTap: _controller.setPin,
                   title: const Text('置顶聊天', style: TextStyle(fontSize: 14)),
-                  trailing: Transform.scale(
-                    alignment: Alignment.centerRight,
-                    scale: 0.8,
-                    child: Switch(
-                      value: _controller.isPinned.value,
-                      onChanged: (value) => _controller.setPin(),
-                    ),
+                  trailing: DesignSwitch(
+                    compact: true,
+                    value: _controller.isPinned.value,
+                    onChanged: (value) => _controller.setPin(),
                   ),
                 ),
               ),
@@ -242,14 +237,11 @@ class _WhisperLinkSettingPageState extends State<WhisperLinkSettingPage> {
                 dense: true,
                 onTap: () => _controller.setMute(response.first.setting == 1),
                 title: const Text('消息免打扰', style: TextStyle(fontSize: 14)),
-                trailing: Transform.scale(
-                  alignment: Alignment.centerRight,
-                  scale: 0.8,
-                  child: Switch(
-                    value: response.first.setting == 1,
-                    onChanged: (value) =>
-                        _controller.setMute(response.first.setting == 1),
-                  ),
+                trailing: DesignSwitch(
+                  compact: true,
+                  value: response.first.setting == 1,
+                  onChanged: (value) =>
+                      _controller.setMute(response.first.setting == 1),
                 ),
               )
             : const SizedBox.shrink(),

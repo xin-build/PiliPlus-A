@@ -11,6 +11,7 @@ import 'package:PiliPlus/models/model_hot_video_item.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/hot/controller.dart';
 import 'package:PiliPlus/pages/rank/view.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
@@ -30,7 +31,7 @@ class _HotPageState extends State<HotPage>
   @override
   void initState() {
     super.initState();
-    controller = RouteScope.putScoped(context, HotController.new);
+    controller = RouteScope.putOrFindScoped(context, HotController.new);
   }
 
   @override
@@ -70,6 +71,7 @@ class _HotPageState extends State<HotPage>
       key: controller.refreshKey,
       onRefresh: controller.onRefresh,
       child: CustomScrollView(
+        cacheExtent: 600,
         physics: const AlwaysScrollableScrollPhysics(),
         controller: controller.scrollController,
         slivers: [
@@ -95,7 +97,7 @@ class _HotPageState extends State<HotPage>
                             homeController.tabController.animateTo(index);
                           } else {
                             Navigator.of(context).push(
-                              MaterialPageRoute<void>(
+                              AppPageRoute<void>(
                                 builder: (_) => SimpleScaffold(
                                   appBar: AppBar(title: const Text('排行榜')),
                                   body: const ViewSafeArea(child: RankPage()),

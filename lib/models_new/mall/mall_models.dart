@@ -649,6 +649,8 @@ class MallOrderDetailData {
   final bool canConfirm;
   final bool canDelete;
   final bool canDelay;
+  final bool canRefund;
+  final String afterSalesUrl;
 
   const MallOrderDetailData({
     required this.orderId,
@@ -670,6 +672,8 @@ class MallOrderDetailData {
     this.canConfirm = false,
     this.canDelete = false,
     this.canDelay = false,
+    this.canRefund = false,
+    this.afterSalesUrl = '',
   });
 
   static Map<String, dynamic> _asDynamicMap(dynamic raw) {
@@ -861,6 +865,17 @@ class MallOrderDetailData {
           status == 4 ||
           status == 5,
       canDelay: opJson['canDelay'] == true || vo['canDelay'] == true,
+      canRefund:
+          opJson['canRefund'] == true ||
+          opJson['canAfterSale'] == true ||
+          vo['canRefund'] == true ||
+          status == 2 ||
+          status == 3 ||
+          status == 4,
+      afterSalesUrl:
+          (vo['afterSalesUrl'] ?? vo['refundUrl'] ?? '').toString().trim().isNotEmpty
+          ? (vo['afterSalesUrl'] ?? vo['refundUrl']).toString().trim()
+          : 'https://mall.bilibili.com/neul-next/index.html?page=mall-trade_refund&orderId=$resolvedOrderId',
     );
   }
 }
@@ -925,25 +940,24 @@ class MallOrderItem {
     final showMoneyCent = MallGoodsItem._asDouble(
       json['show_money'] ?? json['showMoney'],
     );
-    final rawPay = MallGoodsItem._asDouble(
-      json['pay_money'] ??
-          json['payMoney'] ??
-          json['total_money'] ??
-          json['totalMoney'],
-    );
-    // show.bilibili.com ordercenter/list 里 show_money 为分，pay_money 可能为元(double)或分
+    final rawPayObj =
+        json['pay_money'] ??
+        json['payMoney'] ??
+        json['total_money'] ??
+        json['totalMoney'];
+    final rawPay = MallGoodsItem._asDouble(rawPayObj);
+    // show_money/pay_money 整型统一按分处理；仅当明确为浮点数或小数字符串时按元解析
     final displayMoneyText = (json['showMoneyDesc'] ??
             json['total_desc'] ??
             '')
         .toString()
         .trim();
+    final isDecimalYuan =
+        rawPayObj is double ||
+        (rawPayObj is String && rawPayObj.contains('.'));
     final moneyYuan = showMoneyCent > 0
         ? (showMoneyCent / 100.0)
-        : (json['pay_money'] is double ||
-                  json['total_money'] is double ||
-                  (rawPay > 0 && rawPay < 10000 && json['pay_money'] != null && json['order_id'] != null)
-              ? rawPay
-              : (rawPay / 100.0));
+        : (isDecimalYuan ? rawPay : (rawPay / 100.0));
     final attachments = <MallFileAttachment>[];
     for (final r in (rows ?? const [])) {
       if (r is Map) {

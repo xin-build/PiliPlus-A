@@ -4,21 +4,29 @@ import 'package:PiliPlus/common/widgets/custom_arc.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
+import 'package:PiliPlus/models/common/video/cdn_type.dart';
 import 'package:PiliPlus/models_new/story/story_models.dart';
 import 'package:PiliPlus/pages/danmaku/view.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/pages/story/controller.dart';
 import 'package:PiliPlus/pages/story/widgets/story_reply_sheet.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/partition_utils.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -342,9 +350,8 @@ class _StoryPageState extends State<StoryPage> {
 
   void _showSpeedPicker(BuildContext context, ColorScheme cs) {
     const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-    showModalBottomSheet<void>(
+    showDesignBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -363,7 +370,7 @@ class _StoryPageState extends State<StoryPage> {
                   runSpacing: 10,
                   children: speeds
                       .map(
-                        (s) => ChoiceChip(
+                        (s) => DesignChoiceChip(
                           label: Text('${s}x'),
                           selected: (_ctr.playbackSpeed.value - s).abs() < 0.05,
                           onSelected: (_) {
@@ -385,9 +392,8 @@ class _StoryPageState extends State<StoryPage> {
   void _showQualityPicker(BuildContext context) {
     final formats = _ctr.availableQualities;
     if (formats.isEmpty) return;
-    showModalBottomSheet<void>(
+    showDesignBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -408,7 +414,7 @@ class _StoryPageState extends State<StoryPage> {
                         () => ListTile(
                           title: Text(q.desc),
                           trailing: _ctr.selectedQn.value == q.qn
-                              ? const Icon(Icons.check_rounded)
+                              ? const DesignThemeIcon(role: AppIconRole.check)
                               : null,
                           onTap: () {
                             Navigator.of(ctx).pop();
@@ -428,9 +434,10 @@ class _StoryPageState extends State<StoryPage> {
 
   Future<void> _showSendDanmakuDialog(BuildContext context) async {
     final dmCtr = TextEditingController();
-    final sent = await showDialog<bool>(
+    final sent = await showDesignDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.danmaku,
         title: const Text('发送弹幕'),
         content: TextField(
           controller: dmCtr,
@@ -463,9 +470,8 @@ class _StoryPageState extends State<StoryPage> {
   void _showMoreSettingsSheet(BuildContext context, ColorScheme cs) {
     final idx = _ctr.currentIndex.value;
     final item = _ctr.currentItem;
-    showModalBottomSheet<void>(
+    showDesignBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: Obx(() {
@@ -494,45 +500,77 @@ class _StoryPageState extends State<StoryPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    ActionChip(
-                      avatar: Icon(
-                        isAuto
-                            ? Icons.playlist_play_rounded
-                            : Icons.repeat_one_rounded,
-                        size: 18,
+                    DesignActionChip(
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              isAuto
+                                  ? Icons.playlist_play_rounded
+                                  : Icons.repeat_one_rounded,
+                              size: 16,
+                            ),
+                          ),
+                          Text(isAuto ? '播完自动下一条' : '单条循环播放'),
+                        ],
                       ),
-                      label: Text(isAuto ? '播完自动下一条' : '单条循环播放'),
                       onPressed: _ctr.toggleAutoPlayNext,
                     ),
-                    ActionChip(
-                      avatar: Icon(
-                        showDm ? CustomIcons.dm_on : CustomIcons.dm_off,
-                        size: 18,
+                    DesignActionChip(
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              showDm ? CustomIcons.dm_on : CustomIcons.dm_off,
+                              size: 16,
+                            ),
+                          ),
+                          Text(showDm ? '弹幕：开' : '弹幕：关'),
+                        ],
                       ),
-                      label: Text(showDm ? '弹幕：开' : '弹幕：关'),
                       onPressed: _ctr.toggleDanmaku,
                     ),
-                    ActionChip(
-                      avatar: Icon(
-                        audioOnly
-                            ? Icons.headphones_rounded
-                            : Icons.headphones_outlined,
-                        size: 18,
+                    DesignActionChip(
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              audioOnly
+                                  ? Icons.headphones_rounded
+                                  : Icons.headphones_outlined,
+                              size: 16,
+                            ),
+                          ),
+                          Text(audioOnly ? '关闭听视频' : '听视频模式'),
+                        ],
                       ),
-                      label: Text(audioOnly ? '关闭听视频' : '听视频模式'),
                       onPressed: () {
                         Navigator.of(ctx).pop();
                         _ctr.toggleOnlyAudio();
                       },
                     ),
-                    ActionChip(
-                      avatar: Icon(
-                        clean
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 18,
+                    DesignActionChip(
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          DesignThemeIcon.adapt(
+                            Icon(
+                              clean
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              size: 16,
+                            ),
+                          ),
+                          Text(clean ? '退出清屏' : '纯净清屏 (C)'),
+                        ],
                       ),
-                      label: Text(clean ? '退出清屏' : '纯净清屏 (C)'),
                       onPressed: () {
                         Navigator.of(ctx).pop();
                         _ctr.toggleCleanMode();
@@ -543,7 +581,9 @@ class _StoryPageState extends State<StoryPage> {
                 const SizedBox(height: 8),
                 const Divider(),
                 ListTile(
-                  leading: const Icon(Icons.open_in_full_rounded),
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(Icons.open_in_full_rounded),
+                  ),
                   title: const Text('切入完整视频详情页'),
                   subtitle: const Text('保留当前播放秒数继续看分P / 选集 / 评论'),
                   onTap: () {
@@ -552,7 +592,7 @@ class _StoryPageState extends State<StoryPage> {
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.speed_rounded),
+                  leading: DesignThemeIcon.adapt(const Icon(Icons.speed_rounded)),
                   title: const Text('播放倍速'),
                   trailing: Text('${speed}x'),
                   onTap: () {
@@ -562,7 +602,7 @@ class _StoryPageState extends State<StoryPage> {
                 ),
                 if (_ctr.availableQualities.isNotEmpty)
                   ListTile(
-                    leading: const Icon(Icons.hd_outlined),
+                    leading: DesignThemeIcon.adapt(const Icon(Icons.hd_outlined)),
                     title: const Text('切换画质 / 清晰度'),
                     trailing: Text(qDesc.isNotEmpty ? qDesc : '自动'),
                     onTap: () {
@@ -571,22 +611,28 @@ class _StoryPageState extends State<StoryPage> {
                     },
                   ),
                 ListTile(
-                  leading: const Icon(Icons.dns_outlined),
+                  leading: DesignThemeIcon.adapt(const Icon(Icons.dns_outlined)),
                   title: const Text('切换视频源 CDN 线路'),
                   subtitle: const Text('实时测速优选流畅节点'),
                   onTap: () async {
                     Navigator.of(ctx).pop();
-                    final changed = await showDialog<bool>(
+                    if (!mounted) return;
+                    final result = await showDesignDialog<CDNService>(
                       context: context,
                       builder: (_) => const CdnSelectDialog(),
                     );
-                    if (changed == true) {
+                    if (result != null) {
+                      VideoUtils.cdnService = result;
+                      GStorage.setting.put(SettingBoxKey.CDNService, result.name);
+                      SmartDialog.showToast('已设置为 ${result.desc}');
                       _ctr.reloadAfterCdnChange();
                     }
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.picture_in_picture_alt_rounded),
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(Icons.picture_in_picture_alt_rounded),
+                  ),
                   title: const Text('开启画中画 (P)'),
                   onTap: () {
                     Navigator.of(ctx).pop();
@@ -595,7 +641,7 @@ class _StoryPageState extends State<StoryPage> {
                 ),
                 if (item != null) ...[
                   ListTile(
-                    leading: const Icon(Icons.auto_awesome_outlined),
+                    leading: const DesignThemeIcon(role: AppIconRole.sparkle),
                     title: const Text('让 AI 智能体帮我看这段视频'),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -603,7 +649,9 @@ class _StoryPageState extends State<StoryPage> {
                     },
                   ),
                   ListTile(
-                    leading: const Icon(Icons.analytics_outlined),
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.analytics_outlined),
+                    ),
                     title: const Text('详细实时数据与热度榜单'),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -611,7 +659,10 @@ class _StoryPageState extends State<StoryPage> {
                     },
                   ),
                   ListTile(
-                    leading: const Icon(FontAwesomeIcons.download, size: 18),
+                    leading: const DesignThemeIcon(
+                      role: AppIconRole.download,
+                      size: 18,
+                    ),
                     title: const Text('加入离线缓存'),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -619,7 +670,7 @@ class _StoryPageState extends State<StoryPage> {
                     },
                   ),
                   ListTile(
-                    leading: const Icon(Icons.image_outlined),
+                    leading: const DesignThemeIcon(role: AppIconRole.image),
                     title: const Text('保存视频封面'),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -627,7 +678,9 @@ class _StoryPageState extends State<StoryPage> {
                     },
                   ),
                   ListTile(
-                    leading: const Icon(Icons.thumb_down_off_alt_outlined),
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.thumb_down_off_alt_outlined),
+                    ),
                     title: const Text('不感兴趣 / 减少此类推荐'),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -635,7 +688,7 @@ class _StoryPageState extends State<StoryPage> {
                     },
                   ),
                   ListTile(
-                    leading: const Icon(Icons.flag_outlined),
+                    leading: DesignThemeIcon.adapt(const Icon(Icons.flag_outlined)),
                     title: const Text('举报 / 申诉'),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -645,7 +698,9 @@ class _StoryPageState extends State<StoryPage> {
                 ],
                 if (MediaQuery.sizeOf(context).width >= 900)
                   ListTile(
-                    leading: const Icon(Icons.keyboard_outlined),
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.keyboard_outlined),
+                    ),
                     title: const Text('快捷键说明 (?)'),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -727,13 +782,24 @@ class _StoryPageState extends State<StoryPage> {
               final vc = player.rxVideoController.value;
               if (vc == null || _ctr.onlyAudioMode.value) {
                 return const Center(
-                  child: Icon(Icons.music_note, color: Colors.white70),
+                  child: DesignThemeIcon(
+                    role: AppIconRole.music,
+                    color: Colors.white70,
+                  ),
                 );
               }
-              return Video(
-                controller: vc,
-                fit: BoxFit.contain,
-                controls: NoVideoControls,
+              return Transform.flip(
+                flipX: player.flipX.value,
+                flipY: player.flipY.value,
+                child: RotatedBox(
+                  quarterTurns:
+                      ((player.videoRotation.value ~/ 90) % 4 + 4) % 4,
+                  child: Video(
+                    controller: vc,
+                    fit: BoxFit.contain,
+                    controls: NoVideoControls,
+                  ),
+                ),
               );
             }),
           ),
@@ -749,18 +815,22 @@ class _StoryPageState extends State<StoryPage> {
                     () => IconButton(
                       tooltip: _ctr.isPlaying.value ? '暂停' : '播放',
                       onPressed: _ctr.togglePlayPause,
-                      icon: Icon(
-                        _ctr.isPlaying.value ? Icons.pause : Icons.play_arrow,
-                        color: Colors.white,
+                      icon: DesignThemeIcon.adapt(
+                        Icon(
+                          _ctr.isPlaying.value ? Icons.pause : Icons.play_arrow,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ),
                   IconButton(
                     tooltip: '返回原窗口',
                     onPressed: player.exitDesktopPip,
-                    icon: const Icon(
-                      Icons.open_in_full_rounded,
-                      color: Colors.white,
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(
+                        Icons.open_in_full_rounded,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -790,9 +860,22 @@ class _StoryPageState extends State<StoryPage> {
         Column(
           children: [
             Obx(
-              () => _ctr.isCleanMode.value
-                  ? const SizedBox.shrink()
-                  : _buildDesktopTopBar(context, theme, cs),
+              () => AnimatedSwitcher(
+                duration: AppMotion.shortDuration,
+                switchInCurve: AppMotion.decelerateCurve,
+                switchOutCurve: AppMotion.crispExit,
+                transitionBuilder: (child, animation) => SizeTransition(
+                  sizeFactor: animation,
+                  axisAlignment: -1.0,
+                  child: FadeTransition(opacity: animation, child: child),
+                ),
+                child: _ctr.isCleanMode.value
+                    ? const SizedBox.shrink(key: ValueKey('clean_top'))
+                    : KeyedSubtree(
+                        key: const ValueKey('desktop_top'),
+                        child: _buildDesktopTopBar(context, theme, cs),
+                      ),
+              ),
             ),
             Expanded(
               child: Obx(() {
@@ -945,8 +1028,8 @@ class _StoryPageState extends State<StoryPage> {
             child: IconButton(
               visualDensity: VisualDensity.compact,
               onPressed: _ctr.loadInitial,
-              icon: const Icon(
-                Icons.refresh_rounded,
+              icon: const DesignThemeIcon(
+                role: AppIconRole.refresh,
                 color: Colors.white70,
                 size: 19,
               ),
@@ -1002,7 +1085,10 @@ class _StoryPageState extends State<StoryPage> {
             child: IconButton(
               visualDensity: VisualDensity.compact,
               onPressed: () => _showMoreSettingsSheet(context, cs),
-              icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
+              icon: const DesignThemeIcon(
+                role: AppIconRole.moreHoriz,
+                color: Colors.white,
+              ),
             ),
           ),
         ],
@@ -1040,7 +1126,7 @@ class _StoryPageState extends State<StoryPage> {
             ),
             child: Row(
               children: [
-                ChoiceChip(
+                DesignChoiceChip(
                   selected: tabIdx == 0,
                   label: Text('评论区$replyCountText'),
                   onSelected: (_) {
@@ -1049,7 +1135,7 @@ class _StoryPageState extends State<StoryPage> {
                   },
                 ),
                 const SizedBox(width: 8),
-                ChoiceChip(
+                DesignChoiceChip(
                   selected: tabIdx == 1,
                   label: Text('详情与队列 (${_ctr.items.length})'),
                   onSelected: (_) => _ctr.rightDrawerTab.value = 1,
@@ -1058,7 +1144,7 @@ class _StoryPageState extends State<StoryPage> {
                 IconButton(
                   tooltip: '关闭右侧栏 (R)',
                   onPressed: () => _ctr.isRightDrawerOpen.value = false,
-                  icon: const Icon(Icons.close_rounded, size: 20),
+                  icon: const DesignThemeIcon(role: AppIconRole.close, size: 20),
                 ),
               ],
             ),
@@ -1124,8 +1210,8 @@ class _StoryPageState extends State<StoryPage> {
                 if (item.ownerMid > 0)
                   FilledButton.tonalIcon(
                     onPressed: () => _ctr.toggleFollow(idx),
-                    icon: Icon(
-                      item.isFollowed ? Icons.check_rounded : Icons.add_rounded,
+                    icon: DesignThemeIcon(
+                      role: item.isFollowed ? AppIconRole.check : AppIconRole.add,
                       size: 16,
                     ),
                     label: Text(item.isFollowed ? '已关注' : '关注'),
@@ -1157,12 +1243,16 @@ class _StoryPageState extends State<StoryPage> {
                   ),
                 Chip(
                   visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.play_arrow_outlined, size: 15),
+                  avatar: DesignThemeIcon.adapt(
+                    const Icon(Icons.play_arrow_outlined, size: 15),
+                  ),
                   label: Text('${NumUtils.numFormat(item.view)} 播放'),
                 ),
                 Chip(
                   visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.subtitles_outlined, size: 15),
+                  avatar: DesignThemeIcon.adapt(
+                    const Icon(Icons.subtitles_outlined, size: 15),
+                  ),
                   label: Text('${NumUtils.numFormat(item.danmaku)} 弹幕'),
                 ),
                 if (item.pubdate > 0)
@@ -1196,7 +1286,9 @@ class _StoryPageState extends State<StoryPage> {
                 Expanded(
                   child: FilledButton.tonalIcon(
                     onPressed: () => _ctr.openStatsSheet(context, idx),
-                    icon: const Icon(Icons.analytics_outlined, size: 17),
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(Icons.analytics_outlined, size: 17),
+                    ),
                     label: const Text('详细实时数据'),
                   ),
                 ),
@@ -1204,7 +1296,10 @@ class _StoryPageState extends State<StoryPage> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _ctr.openCurrentInTraditionalDetail,
-                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.openExternal,
+                      size: 17,
+                    ),
                     label: const Text('传统详情页'),
                   ),
                 ),
@@ -1348,7 +1443,9 @@ class _StoryPageState extends State<StoryPage> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.keyboard_outlined, color: cs.primary),
+                  DesignThemeIcon.adapt(
+                    Icon(Icons.keyboard_outlined, color: cs.primary),
+                  ),
                   const SizedBox(width: 8),
                   const Text(
                     'PC 短视频剧院快捷键',
@@ -1357,7 +1454,7 @@ class _StoryPageState extends State<StoryPage> {
                   const Spacer(),
                   IconButton(
                     onPressed: () => _ctr.showShortcutsHelp.value = false,
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const DesignThemeIcon(role: AppIconRole.close),
                   ),
                 ],
               ),
@@ -1442,35 +1539,52 @@ class _StoryPageState extends State<StoryPage> {
                     ],
                   );
                 }
+                final compactTopBar = stageWidth < 420;
                 return Row(
                   children: [
                     _StoryTopPill(
                       icon: Icons.arrow_back_rounded,
-                      label: '切回传统页面',
+                      label: compactTopBar ? '返回' : '切回传统页面',
                       accent: cs.primary,
                       onTap: _ctr.switchBackToTraditional,
                     ),
-                    const Spacer(),
-                    _StoryTopPill(
-                      icon: Icons.headphones_rounded,
-                      label: _ctr.onlyAudioMode.value ? '切回画面' : '听视频',
-                      active: _ctr.onlyAudioMode.value,
-                      accent: cs.primary,
-                      onTap: _ctr.toggleOnlyAudio,
-                    ),
                     const SizedBox(width: 6),
-                    if (_ctr.activeQualityLabel.value.isNotEmpty) ...[
-                      _StoryTopPill(
-                        icon: Icons.hd_outlined,
-                        label: _ctr.activeQualityLabel.value,
-                        onTap: () => _showQualityPicker(context),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          reverse: true,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _StoryTopPill(
+                                icon: Icons.headphones_rounded,
+                                label: _ctr.onlyAudioMode.value
+                                    ? '切回画面'
+                                    : '听视频',
+                                active: _ctr.onlyAudioMode.value,
+                                accent: cs.primary,
+                                onTap: _ctr.toggleOnlyAudio,
+                              ),
+                              const SizedBox(width: 6),
+                              if (_ctr.activeQualityLabel.value.isNotEmpty) ...[
+                                _StoryTopPill(
+                                  icon: Icons.hd_outlined,
+                                  label: _ctr.activeQualityLabel.value,
+                                  onTap: () => _showQualityPicker(context),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              _StoryTopPill(
+                                icon: Icons.more_horiz_rounded,
+                                label: '更多',
+                                onTap: () => _showMoreSettingsSheet(context, cs),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      const SizedBox(width: 6),
-                    ],
-                    _StoryTopPill(
-                      icon: Icons.more_horiz_rounded,
-                      label: '更多',
-                      onTap: () => _showMoreSettingsSheet(context, cs),
                     ),
                   ],
                 );
@@ -1548,7 +1662,9 @@ class _StoryPageState extends State<StoryPage> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.smart_display_outlined, size: 52, color: cs.primary),
+          DesignThemeIcon.adapt(
+            Icon(Icons.smart_display_outlined, size: 52, color: cs.primary),
+          ),
           const SizedBox(height: 12),
           Text(
             _ctr.errorMsg.value ?? '暂无可播放短视频',
@@ -1558,13 +1674,13 @@ class _StoryPageState extends State<StoryPage> {
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: _ctr.loadInitial,
-            icon: const Icon(Icons.refresh),
+            icon: const DesignThemeIcon(role: AppIconRole.refresh),
             label: const Text('重试加载'),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: _ctr.switchBackToTraditional,
-            icon: const Icon(Icons.view_quilt_outlined),
+            icon: DesignThemeIcon.adapt(const Icon(Icons.view_quilt_outlined)),
             label: const Text('切回传统页面'),
           ),
         ],
@@ -1601,10 +1717,20 @@ class _StoryPageState extends State<StoryPage> {
             final vc = _ctr.player?.rxVideoController.value;
             if (audioOnly || vc == null) return const SizedBox.shrink();
             return Positioned.fill(
-              child: Video(
-                controller: vc,
-                fit: BoxFit.contain,
-                controls: NoVideoControls,
+              child: Transform.flip(
+                flipX: _ctr.player?.flipX.value ?? false,
+                flipY: _ctr.player?.flipY.value ?? false,
+                child: RotatedBox(
+                  quarterTurns:
+                      (((_ctr.player?.videoRotation.value ?? 0) ~/ 90) % 4 +
+                          4) %
+                      4,
+                  child: Video(
+                    controller: vc,
+                    fit: BoxFit.contain,
+                    controls: NoVideoControls,
+                  ),
+                ),
               ),
             );
           }),
@@ -1809,7 +1935,9 @@ class _StoryPageState extends State<StoryPage> {
                   ),
                   iconSize: 20,
                   onPressed: hasPrev ? _ctr.previousPage : null,
-                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                  icon: DesignThemeIcon.adapt(
+                    const Icon(Icons.keyboard_arrow_up_rounded),
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
@@ -1833,7 +1961,9 @@ class _StoryPageState extends State<StoryPage> {
                   ),
                   iconSize: 20,
                   onPressed: hasNext ? _ctr.nextPage : null,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  icon: DesignThemeIcon.adapt(
+                    const Icon(Icons.keyboard_arrow_down_rounded),
+                  ),
                 ),
               ),
               if (item != null) ...[
@@ -1982,7 +2112,11 @@ class _StoryRailAvatarBtn extends StatelessWidget {
                     color: accent,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.add, size: 12, color: Colors.white),
+                  child: const DesignThemeIcon(
+                    role: AppIconRole.add,
+                    size: 12,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
@@ -2024,7 +2158,9 @@ class _StoryTopPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: Colors.white),
+              DesignThemeIcon.adapt(
+                Icon(icon, size: 15, color: Colors.white),
+              ),
               const SizedBox(width: 4),
               Text(
                 label,
@@ -2173,8 +2309,8 @@ class _StorySlideOverlay extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.headphones_rounded,
+                          DesignThemeIcon(
+                            role: AppIconRole.headphones,
                             size: 14,
                             color: cs.primary,
                           ),
@@ -2224,8 +2360,8 @@ class _StorySlideOverlay extends StatelessWidget {
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.fast_forward_rounded,
+                        DesignThemeIcon(
+                          icon: Icons.fast_forward_rounded,
                           size: 15,
                           color: Colors.white,
                         ),
@@ -2256,8 +2392,8 @@ class _StorySlideOverlay extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        Icons.error_outline,
+                      const DesignThemeIcon(
+                        role: AppIconRole.error,
                         color: Colors.white70,
                         size: 32,
                       ),
@@ -2272,7 +2408,10 @@ class _StorySlideOverlay extends StatelessWidget {
                       const SizedBox(height: 10),
                       FilledButton.tonalIcon(
                         onPressed: ctr.retryCurrent,
-                        icon: const Icon(Icons.refresh, size: 16),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.refresh,
+                          size: 16,
+                        ),
                         label: const Text('重试播放'),
                       ),
                     ],
@@ -2297,8 +2436,9 @@ class _StorySlideOverlay extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
+                child: const DesignThemeIcon(
+                  role: AppIconRole.play,
+                  selected: true,
                   size: 48,
                   color: Colors.white,
                 ),
@@ -2336,8 +2476,19 @@ class _StorySlideOverlay extends StatelessWidget {
                 if (!isDesktop)
                   Positioned(
                     right: 12,
+                    top: 62,
                     bottom: 84,
-                    child: _buildMobileActionColumn(context),
+                    child: SafeArea(
+                      top: false,
+                      left: false,
+                      bottom: false,
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: SingleChildScrollView(
+                          child: _buildMobileActionColumn(context),
+                        ),
+                      ),
+                    ),
                   ),
                 Positioned(
                   left: 14,
@@ -2473,8 +2624,8 @@ class _StorySlideOverlay extends StatelessWidget {
                         color: cs.primary,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
-                        Icons.add,
+                      child: const DesignThemeIcon(
+                        role: AppIconRole.add,
                         size: 14,
                         color: Colors.white,
                       ),
@@ -2659,11 +2810,13 @@ class _StorySlideOverlay extends StatelessWidget {
           style: iconBtnStyle,
           iconSize: 19,
           onPressed: ctr.togglePlayPause,
-          icon: Icon(
-            ctr.isPausedByUser.value
-                ? Icons.play_arrow_rounded
-                : Icons.pause_rounded,
-            color: Colors.white,
+          icon: DesignThemeIcon.adapt(
+            Icon(
+              ctr.isPausedByUser.value
+                  ? Icons.play_arrow_rounded
+                  : Icons.pause_rounded,
+              color: Colors.white,
+            ),
           ),
         );
 
@@ -2673,11 +2826,13 @@ class _StorySlideOverlay extends StatelessWidget {
             style: iconBtnStyle,
             iconSize: 17,
             onPressed: ctr.toggleMute,
-            icon: Icon(
-              ctr.isMuted.value || vol <= 0.01
-                  ? Icons.volume_off_rounded
-                  : Icons.volume_up_rounded,
-              color: Colors.white,
+            icon: DesignThemeIcon.adapt(
+              Icon(
+                ctr.isMuted.value || vol <= 0.01
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
+                color: Colors.white,
+              ),
             ),
           ),
           SizedBox(
@@ -2710,9 +2865,11 @@ class _StorySlideOverlay extends StatelessWidget {
               style: iconBtnStyle,
               iconSize: 17,
               onPressed: onSendDanmaku,
-              icon: const Icon(
-                Icons.edit_note_rounded,
-                color: Colors.white,
+              icon: DesignThemeIcon.adapt(
+                const Icon(
+                  Icons.edit_note_rounded,
+                  color: Colors.white,
+                ),
               ),
             )
           else
@@ -2724,7 +2881,9 @@ class _StorySlideOverlay extends StatelessWidget {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: onSendDanmaku,
-              icon: const Icon(Icons.edit_note_rounded, size: 16),
+              icon: DesignThemeIcon.adapt(
+                const Icon(Icons.edit_note_rounded, size: 16),
+              ),
               label: const Text('发弹幕', style: TextStyle(fontSize: 11.5)),
             ),
           IconButton(
@@ -2732,11 +2891,13 @@ class _StorySlideOverlay extends StatelessWidget {
             style: iconBtnStyle,
             iconSize: 17,
             onPressed: ctr.toggleDanmaku,
-            icon: Icon(
-              ctr.showDanmaku.value
-                  ? Icons.subtitles_rounded
-                  : Icons.subtitles_off_outlined,
-              color: ctr.showDanmaku.value ? cs.primary : Colors.white60,
+            icon: DesignThemeIcon.adapt(
+              Icon(
+                ctr.showDanmaku.value
+                    ? Icons.subtitles_rounded
+                    : Icons.subtitles_off_outlined,
+                color: ctr.showDanmaku.value ? cs.primary : Colors.white60,
+              ),
             ),
           ),
           TextButton(
@@ -2774,9 +2935,11 @@ class _StorySlideOverlay extends StatelessWidget {
             style: iconBtnStyle,
             iconSize: 17,
             onPressed: () => ctr.openStatsSheet(context, index),
-            icon: const Icon(
-              Icons.analytics_outlined,
-              color: Colors.white70,
+            icon: DesignThemeIcon.adapt(
+              const Icon(
+                Icons.analytics_outlined,
+                color: Colors.white70,
+              ),
             ),
           ),
         ];
@@ -2864,7 +3027,10 @@ class _DoubleTapHeartOverlayState extends State<_DoubleTapHeartOverlay>
   @override
   Widget build(BuildContext context) {
     final global = widget.globalPosition;
-    final renderBox = context.findRenderObject() as RenderBox?;
+    final ownBox = context.findRenderObject() as RenderBox?;
+    final renderBox = (ownBox != null && ownBox.hasSize)
+        ? ownBox
+        : context.findAncestorRenderObjectOfType<RenderBox>();
     Offset? local;
     if (global != null && renderBox != null && renderBox.hasSize) {
       local = renderBox.globalToLocal(global);
@@ -2903,16 +3069,11 @@ class _DoubleTapHeartOverlayState extends State<_DoubleTapHeartOverlay>
                   angle: tilt,
                   child: Transform.scale(
                     scale: popScale,
-                    child: Icon(
-                      Icons.favorite_rounded,
+                    child: DesignThemeIcon(
+                      role: AppIconRole.heart,
+                      selected: true,
                       size: 86,
                       color: widget.color,
-                      shadows: [
-                        Shadow(
-                          color: widget.color.withValues(alpha: 0.45),
-                          blurRadius: 18,
-                        ),
-                      ],
                     ),
                   ),
                 ),
@@ -3170,7 +3331,7 @@ class _TripleBurstBadge extends StatelessWidget {
             BoxShadow(color: color.withValues(alpha: 0.4), blurRadius: 12),
           ],
         ),
-        child: Icon(icon, color: color, size: 22),
+        child: DesignThemeIcon.adapt(Icon(icon, color: color, size: 22)),
       ),
     );
   }
@@ -3278,8 +3439,8 @@ class _SpinningVinylDiscState extends State<_SpinningVinylDisc>
                         height: coreSize,
                         type: ImageType.avatar,
                       )
-                    : Icon(
-                        Icons.music_note_rounded,
+                    : DesignThemeIcon(
+                        role: AppIconRole.music,
                         size: coreSize * 0.6,
                         color: Colors.white70,
                       ),
@@ -3326,7 +3487,11 @@ class _AnimatedStoryActionBtnState extends State<_AnimatedStoryActionBtn>
     super.initState();
     _bounceCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
+      duration: AppMotion.scaleDuration(
+        const Duration(milliseconds: 240),
+        minMs: 90,
+        maxMs: 360,
+      ),
     );
     _scaleAnim = TweenSequence<double>([
       TweenSequenceItem(
@@ -3411,8 +3576,11 @@ class _AnimatedStoryActionBtnState extends State<_AnimatedStoryActionBtn>
                     ),
                   ),
                   child: Center(
-                    child: Icon(
-                      active ? (widget.activeIcon ?? widget.icon) : widget.icon,
+                    child: DesignThemeIcon(
+                      icon: active
+                          ? (widget.activeIcon ?? widget.icon)
+                          : widget.icon,
+                      selected: active,
                       size: iconSize,
                       color: color,
                     ),
@@ -3477,7 +3645,11 @@ class _StoryLikeTripleBtnState extends State<_StoryLikeTripleBtn>
     );
     _bounceCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 260),
+      duration: AppMotion.scaleDuration(
+        const Duration(milliseconds: 220),
+        minMs: 85,
+        maxMs: 320,
+      ),
     );
     _scaleAnim = TweenSequence<double>([
       TweenSequenceItem(tween: Tween(begin: 1.0, end: 1.24), weight: 45),
@@ -3582,10 +3754,9 @@ class _StoryLikeTripleBtnState extends State<_StoryLikeTripleBtn>
                           ),
                         ),
                         child: Center(
-                          child: Icon(
-                            active
-                                ? FontAwesomeIcons.solidThumbsUp
-                                : FontAwesomeIcons.thumbsUp,
+                          child: DesignThemeIcon(
+                            role: AppIconRole.thumbUp,
+                            selected: active,
                             size: iconSize,
                             color: color,
                           ),

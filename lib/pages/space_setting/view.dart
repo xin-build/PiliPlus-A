@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space_setting/privacy.dart';
 import 'package:PiliPlus/pages/space_setting/controller.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -119,13 +120,10 @@ class _SpaceSettingPageState extends State<SpaceSettingPage> {
             item.name,
             style: const TextStyle(fontSize: 14),
           ),
-          trailing: Transform.scale(
-            alignment: Alignment.centerRight,
-            scale: 0.8,
-            child: Switch(
-              value: item.boolVal,
-              onChanged: onChanged,
-            ),
+          trailing: DesignSwitch(
+            compact: true,
+            value: item.boolVal,
+            onChanged: onChanged,
           ),
         );
       },

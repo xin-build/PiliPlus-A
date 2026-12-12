@@ -317,5 +317,50 @@ void main() {
       expect(find.text('---'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    testWidgets(
+      'falls back to standard Web sample streams when in-video stream has only mcdn URLs',
+      (tester) async {
+        await tester.runAsync(
+          () => GStorage.setting.put(SettingBoxKey.cdnSpeedTest, true),
+        );
+        final mcdnOnlySample = VideoItem(
+          id: VideoQuality.high1080.code,
+          quality: VideoQuality.high1080,
+          baseUrl:
+              'https://123-45-67-89.mcdn.bilivideo.cn:4480/v1/resource/demo.m4s?os=mcdn',
+          backupUrl: const [],
+        );
+        final fallbackSample = VideoItem(
+          id: VideoQuality.high1080.code,
+          quality: VideoQuality.high1080,
+          baseUrl:
+              'https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/01/video.m4s',
+          backupUrl: const [
+            'https://upos-sz-mirrorali.bilivideo.com/upgcxcode/01/video.m4s',
+          ],
+        );
+
+        final adapter = _FakeCdnAdapter();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CdnSelectDialog(
+                sample: mcdnOnlySample,
+                sampleLoader: () async => [fallbackSample],
+                dioBuilder: () => Dio()..httpClientAdapter = adapter,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.textContaining('已自动切换标准流完成测速'), findsOneWidget);
+        expect(find.textContaining('选用最快：'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 }

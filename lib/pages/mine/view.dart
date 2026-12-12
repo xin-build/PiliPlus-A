@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:PiliPlus/common/assets.dart';
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -18,7 +17,9 @@ import 'package:PiliPlus/pages/mine/widgets/fav_item.dart';
 import 'package:PiliPlus/pages/mine/widgets/history_item.dart';
 import 'package:PiliPlus/pages/mine/widgets/later_item.dart';
 import 'package:PiliPlus/pages/mine/widgets/sub_item.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -48,8 +49,8 @@ class _MediaPageState extends CommonPageState<MinePage>
   bool get wantKeepAlive => true;
 
   bool get checkPage =>
-      _mainController.navigationBars[0] != NavigationBarType.mine &&
-      _mainController.selectedIndex.value == 0;
+      !widget.showBackBtn &&
+      _mainController.currentNav != NavigationBarType.mine;
 
   @override
   bool onNotificationType1(UserScrollNotification notification) {
@@ -113,14 +114,17 @@ class _MediaPageState extends CommonPageState<MinePage>
   }
 
   Widget _buildActions(Color primary) {
-    return Row(
+    final tokens = AppDesign.of(context);
+    final row = Row(
       mainAxisAlignment: .spaceEvenly,
       children: controller.list
           .map(
             (e) => Flexible(
-              child: InkWell(
+              child: DesignInteractive(
                 onTap: e.onTap,
-                borderRadius: Style.mdRadius,
+                borderRadius: BorderRadius.all(
+                  Radius.circular(tokens.controlRadius),
+                ),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 80),
                   child: AspectRatio(
@@ -130,10 +134,15 @@ class _MediaPageState extends CommonPageState<MinePage>
                       mainAxisSize: .min,
                       mainAxisAlignment: .center,
                       children: [
-                        Icon(e.icon, color: primary),
+                        DesignThemeIcon(icon: e.icon, color: primary),
                         Text(
                           e.title,
-                          style: const TextStyle(fontSize: 13),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: tokens.isMiuix
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
                         ),
                       ],
                     ),
@@ -144,17 +153,37 @@ class _MediaPageState extends CommonPageState<MinePage>
           )
           .toList(),
     );
+    if (tokens.isMaterial) return row;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      child: Container(
+        decoration: ShapeDecoration(
+          color: tokens.cardColor,
+          shape: tokens.cardShape(),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: row,
+        ),
+      ),
+    );
   }
 
   Widget get _buildHeaderActions {
-    const iconSize = 22.0;
-    const padding = EdgeInsets.all(8);
-    const style = ButtonStyle(tapTargetSize: .shrinkWrap);
+    const iconSize = 21.0;
+    final tokens = AppDesign.of(context);
     return PlayerBar(
       left: widget.showBackBtn
-          ? const Padding(
-              padding: EdgeInsets.only(left: 8),
-              child: BackButton(),
+          ? Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: tokens.isMaterial
+                  ? const BackButton()
+                  : DesignIconTile(
+                      tooltip: '返回',
+                      onTap: Get.back,
+                      icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                    ),
             )
           : const SizedBox.shrink(),
       right: Row(
@@ -162,65 +191,52 @@ class _MediaPageState extends CommonPageState<MinePage>
         mainAxisSize: .min,
         children: [
           if (!_mainController.hasHome) ...[
-            IconButton(
-              iconSize: iconSize,
-              padding: padding,
-              style: style,
+            DesignIconTile(
               tooltip: '搜索',
-              onPressed: () => Get.toNamed('/search'),
-              icon: const Icon(Icons.search),
+              onTap: () => Get.toNamed('/search'),
+              icon: const Icon(Icons.search, size: iconSize),
             ),
             msgBadge(_mainController),
           ],
           if (GStorage.reply != null)
-            IconButton(
-              iconSize: iconSize,
-              padding: padding,
-              style: style,
+            DesignIconTile(
               tooltip: '评论记录',
-              onPressed: () => Get.toNamed('/myReply'),
-              icon: const Icon(Icons.message_outlined),
+              onTap: () => Get.toNamed('/myReply'),
+              icon: const Icon(Icons.message_outlined, size: iconSize),
             ),
           Obx(
             () {
               final anonymity = MineController.anonymity.value;
-              return IconButton(
-                iconSize: iconSize,
-                padding: padding,
-                style: style,
+              return DesignIconTile(
                 tooltip: "${anonymity ? '退出' : '进入'}无痕模式",
-                onPressed: MineController.onChangeAnonymity,
-                icon: anonymity
-                    ? const Icon(MdiIcons.incognito)
-                    : const Icon(MdiIcons.incognitoOff),
+                filled: !tokens.isMaterial && anonymity,
+                onTap: MineController.onChangeAnonymity,
+                icon: Icon(
+                  anonymity ? MdiIcons.incognito : MdiIcons.incognitoOff,
+                  size: iconSize,
+                ),
               );
             },
           ),
-          IconButton(
-            iconSize: iconSize,
-            padding: padding,
-            style: style,
+          DesignIconTile(
             tooltip: '切换账号',
-            onPressed: () => LoginPageController.switchAccountDialog(context),
-            icon: const Icon(Icons.switch_account_outlined),
+            onTap: () => LoginPageController.switchAccountDialog(context),
+            icon: const Icon(Icons.switch_account_outlined, size: iconSize),
           ),
           Obx(
-            () => IconButton(
-              iconSize: iconSize,
-              padding: padding,
-              style: style,
+            () => DesignIconTile(
               tooltip: '切换至${controller.nextThemeType.label}主题',
-              onPressed: controller.onChangeTheme,
-              icon: controller.themeType.value.icon,
+              onTap: controller.onChangeTheme,
+              icon: DesignThemeIcon(
+                role: controller.themeType.value.iconRole,
+                size: iconSize,
+              ),
             ),
           ),
-          IconButton(
-            iconSize: iconSize,
-            padding: padding,
-            style: style,
+          DesignIconTile(
             tooltip: '设置',
-            onPressed: () => Get.toNamed('/setting', preventDuplicates: false),
-            icon: const Icon(Icons.settings_outlined),
+            onTap: () => Get.toNamed('/setting', preventDuplicates: false),
+            icon: const Icon(Icons.settings_outlined, size: iconSize),
           ),
           const SizedBox(width: 16),
         ],
@@ -251,7 +267,66 @@ class _MediaPageState extends CommonPageState<MinePage>
       final hasLevel = levelInfo != null;
       final isVip = userInfo.vipStatus != null && userInfo.vipStatus! > 0;
       final userStat = controller.userStat.value;
-      return Column(
+      final tokens = AppDesign.of(context);
+      Widget buildQuickService({
+        required IconData icon,
+        required String label,
+        required VoidCallback onTap,
+      }) {
+        if (tokens.isMaterial) {
+          return ActionChip(
+            avatar: DesignThemeIcon(icon: icon, size: 16),
+            label: Text(label),
+            onPressed: onTap,
+            visualDensity: VisualDensity.compact,
+          );
+        }
+        return DesignInteractive(
+          onTap: onTap,
+          shape: tokens.isFluent
+              ? RoundedRectangleBorder(
+                  borderRadius: const BorderRadius.all(Radius.circular(4)),
+                  side: BorderSide(color: tokens.hairlineColor),
+                )
+              : const RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                ),
+          backgroundColor: tokens.isFluent
+              ? tokens.cardColor
+              : tokens.elevatedFillColor,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: tokens.isFluent ? 10 : 12,
+              vertical: tokens.isFluent ? 6 : 7,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DesignThemeIcon(
+                  icon: icon,
+                  size: 15,
+                  color: tokens.isMiuix
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: tokens.isMiuix
+                        ? FontWeight.w600
+                        : FontWeight.w500,
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      final profileHeader = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           GestureDetector(
@@ -267,7 +342,7 @@ class _MediaPageState extends CommonPageState<MinePage>
             child: Row(
               mainAxisSize: .min,
               children: [
-                const SizedBox(width: 20),
+                SizedBox(width: tokens.isMaterial ? 20 : 14),
                 userInfo.face != null
                     ? Stack(
                         clipBehavior: .none,
@@ -314,6 +389,7 @@ class _MediaPageState extends CommonPageState<MinePage>
                               userInfo.uname ?? '点击登录',
                               style: theme.textTheme.titleMedium!.copyWith(
                                 height: 1,
+                                fontWeight: FontWeight.w700,
                                 color: isVip && userInfo.vipType == 2
                                     ? theme.colorScheme.vipColor
                                     : null,
@@ -360,12 +436,15 @@ class _MediaPageState extends CommonPageState<MinePage>
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 225),
                         child: LinearProgressIndicator(
-                          minHeight: 2.25,
+                          minHeight: tokens.isMiuix ? 3.5 : 2.5,
+                          borderRadius: BorderRadius.all(
+                            Radius.circular(tokens.isFluent ? 2 : 99),
+                          ),
                           value: hasLevel
                               ? levelInfo.currentExp! / levelInfo.nextExp!
                               : 0,
                           backgroundColor: theme.colorScheme.outline.withValues(
-                            alpha: 0.4,
+                            alpha: tokens.isMaterial ? 0.4 : 0.22,
                           ),
                           valueColor: AlwaysStoppedAnimation<Color>(secondary),
                           stopIndicatorColor: Colors.transparent,
@@ -374,7 +453,7 @@ class _MediaPageState extends CommonPageState<MinePage>
                     ],
                   ),
                 ),
-                const SizedBox(width: 20),
+                SizedBox(width: tokens.isMaterial ? 20 : 14),
               ],
             ),
           ),
@@ -405,6 +484,26 @@ class _MediaPageState extends CommonPageState<MinePage>
               ),
             ],
           ),
+        ],
+      );
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (tokens.isMaterial)
+            profileHeader
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: ShapeDecoration(
+                  color: tokens.cardColor,
+                  shape: tokens.cardShape(radius: tokens.isFluent ? 8 : 22),
+                ),
+                child: profileHeader,
+              ),
+            ),
           const SizedBox(height: 6),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -413,76 +512,67 @@ class _MediaPageState extends CommonPageState<MinePage>
               runSpacing: 6,
               alignment: WrapAlignment.center,
               children: [
-                ActionChip(
-                  avatar: const Icon(Icons.storefront_outlined, size: 16),
-                  label: const Text('工坊集市'),
-                  onPressed: () => Get.toNamed('/workshop'),
-                  visualDensity: VisualDensity.compact,
+                buildQuickService(
+                  icon: Icons.storefront_outlined,
+                  label: '工坊集市',
+                  onTap: () => Get.toNamed('/workshop'),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.shopping_bag_outlined, size: 16),
-                  label: const Text('会员购·小店'),
-                  onPressed: () => Get.toNamed('/mall'),
-                  visualDensity: VisualDensity.compact,
+                buildQuickService(
+                  icon: Icons.shopping_bag_outlined,
+                  label: '会员购·小店',
+                  onTap: () => Get.toNamed('/mall'),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.groups_outlined, size: 16),
-                  label: const Text('一起看'),
-                  onPressed: () => Get.toNamed('/mall?tab=4'),
-                  visualDensity: VisualDensity.compact,
+                buildQuickService(
+                  icon: Icons.groups_outlined,
+                  label: '一起看',
+                  onTap: () => Get.toNamed('/mall?tab=4'),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.auto_awesome_outlined, size: 16),
-                  label: const Text('AI Agent'),
-                  onPressed: () => Get.toNamed('/aiAgent'),
-                  visualDensity: VisualDensity.compact,
+                buildQuickService(
+                  icon: Icons.auto_awesome_outlined,
+                  label: 'AI Agent',
+                  onTap: () => Get.toNamed('/aiAgent'),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.bar_chart_rounded, size: 16),
-                  label: const Text('创作中心'),
-                  onPressed: () {
+                buildQuickService(
+                  icon: Icons.bar_chart_rounded,
+                  label: '创作中心',
+                  onTap: () {
                     if (controller.isLogin) {
                       Get.toNamed('/creator');
                     } else {
                       controller.onLogin();
                     }
                   },
-                  visualDensity: VisualDensity.compact,
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.video_call_outlined, size: 16),
-                  label: const Text('发布视频'),
-                  onPressed: () {
+                buildQuickService(
+                  icon: Icons.video_call_outlined,
+                  label: '发布视频',
+                  onTap: () {
                     if (controller.isLogin) {
                       Get.toNamed('/publishVideo');
                     } else {
                       controller.onLogin();
                     }
                   },
-                  visualDensity: VisualDensity.compact,
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.smart_display_outlined, size: 16),
-                  label: const Text('短视频模式'),
-                  onPressed: () => Get.toNamed('/story'),
-                  visualDensity: VisualDensity.compact,
+                buildQuickService(
+                  icon: Icons.smart_display_outlined,
+                  label: '短视频模式',
+                  onTap: () => Get.toNamed('/story'),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.podcasts_outlined, size: 16),
-                  label: const Text('听视频广场'),
-                  onPressed: () => Get.toNamed('/podcast'),
-                  visualDensity: VisualDensity.compact,
+                buildQuickService(
+                  icon: Icons.podcasts_outlined,
+                  label: '听视频广场',
+                  onTap: () => Get.toNamed('/podcast'),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.folder_open_rounded, size: 16),
-                  label: const Text('文件管家'),
-                  onPressed: () => Get.toNamed('/fileManager'),
-                  visualDensity: VisualDensity.compact,
+                buildQuickService(
+                  icon: Icons.folder_open_rounded,
+                  label: '文件管家',
+                  onTap: () => Get.toNamed('/fileManager'),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.checkroom_outlined, size: 16),
-                  label: const Text('空间装扮'),
-                  onPressed: () {
+                buildQuickService(
+                  icon: Icons.checkroom_outlined,
+                  label: '空间装扮',
+                  onTap: () {
                     final mid = userInfo.mid;
                     if (controller.isLogin && mid != null) {
                       Get.toNamed('/spaceGarb?mid=$mid');
@@ -490,7 +580,6 @@ class _MediaPageState extends CommonPageState<MinePage>
                       controller.onLogin();
                     }
                   },
-                  visualDensity: VisualDensity.compact,
                 ),
               ],
             ),
@@ -507,10 +596,12 @@ class _MediaPageState extends CommonPageState<MinePage>
     required TextStyle? labelStyle,
     required VoidCallback onTap,
   }) {
+    final tokens = AppDesign.of(context);
     return Flexible(
-      child: InkWell(
+      child: DesignInteractive(
         onTap: onTap,
-        borderRadius: Style.mdRadius,
+        borderRadius: BorderRadius.all(Radius.circular(tokens.controlRadius)),
+        enablePressScale: tokens.isMiuix,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 80),
           child: AspectRatio(
@@ -636,6 +727,87 @@ class _MediaPageState extends CommonPageState<MinePage>
         );
     }
     final secondary = theme.colorScheme.secondary;
+    final tokens = AppDesign.of(context);
+    if (!tokens.isMaterial) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          tokens.isFluent ? 16 : 14,
+          6,
+          tokens.isFluent ? 16 : 14,
+          6,
+        ),
+        child: Container(
+          decoration: ShapeDecoration(
+            color: tokens.cardColor,
+            shape: tokens.cardShape(radius: tokens.isFluent ? 6.0 : 20.0),
+          ),
+          clipBehavior: Clip.antiAlias,
+          padding: const EdgeInsets.only(top: 10, bottom: 12),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 10, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DesignInteractive(
+                        onTap: onPushDetail,
+                        borderRadius: BorderRadius.all(
+                          Radius.circular(tokens.controlRadius),
+                        ),
+                        enablePressScale: tokens.isMiuix,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                tab.label,
+                                style: TextStyle(
+                                  fontSize: tokens.isFluent ? 15 : 16.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (tabCtr.count != null) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${tabCtr.count}',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: secondary,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(width: 4),
+                              DesignThemeIcon(
+                                role: AppIconRole.chevronRight,
+                                size: 19,
+                                color: secondary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    DesignIconTile(
+                      tooltip: '刷新',
+                      onTap: tabCtr.onRefresh,
+                      icon: const Icon(Icons.refresh, size: 19),
+                    ),
+                  ],
+                ),
+              ),
+              child,
+            ],
+          ),
+        ),
+      );
+    }
+
     return Column(
       children: [
         Divider(
@@ -660,8 +832,8 @@ class _MediaPageState extends CommonPageState<MinePage>
                       style: TextStyle(color: secondary),
                     ),
                   WidgetSpan(
-                    child: Icon(
-                      Icons.arrow_forward_ios,
+                    child: DesignThemeIcon(
+                      role: AppIconRole.chevronRight,
                       size: 18,
                       color: secondary,
                     ),
@@ -670,10 +842,10 @@ class _MediaPageState extends CommonPageState<MinePage>
               ),
             ),
           ),
-          trailing: IconButton(
+          trailing: DesignIconTile(
             tooltip: '刷新',
-            onPressed: tabCtr.onRefresh,
-            icon: const Icon(Icons.refresh, size: 20),
+            onTap: tabCtr.onRefresh,
+            icon: const DesignThemeIcon(role: AppIconRole.refresh, size: 20),
           ),
         ),
         child,

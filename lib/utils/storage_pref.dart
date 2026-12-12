@@ -20,6 +20,7 @@ import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models/common/super_chat_type.dart';
 import 'package:PiliPlus/models/common/super_resolution_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
+import 'package:PiliPlus/models/common/theme/ui_design_style.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
 import 'package:PiliPlus/models/common/video/in_app_pip_position.dart';
@@ -1554,4 +1555,96 @@ abstract final class Pref {
 
   static bool get danmakuMergeEnablePinyin =>
       _asBool(_setting.get(SettingBoxKey.danmakuMergeEnablePinyin), true);
+
+  static bool get preferWebShareCard =>
+      _asBool(_setting.get(SettingBoxKey.preferWebShareCard), false);
+
+  static bool get autoClaimVipBenefits =>
+      _asBool(_setting.get(SettingBoxKey.autoClaimVipBenefits), false);
+
+  static String get vipBenefitLastClaimDay =>
+      _setting.get(SettingBoxKey.vipBenefitLastClaimDay)?.toString() ?? '';
+
+  static bool get disableLiveRoomSwipe =>
+      _asBool(_setting.get(SettingBoxKey.disableLiveRoomSwipe), false);
+
+  static bool get motionEnabled =>
+      _asBool(_setting.get(SettingBoxKey.motionEnabled), true);
+
+  static int get motionPreset =>
+      _asInt(_setting.get(SettingBoxKey.motionPreset), 0).clamp(0, 4);
+
+  static double get motionScale =>
+      _asDouble(_setting.get(SettingBoxKey.motionScale), 0.85).clamp(0.0, 2.0);
+
+  static int get pageTransitionDurationMs => _asInt(
+    _setting.get(SettingBoxKey.pageTransitionDurationMs),
+    220,
+  ).clamp(80, 600);
+
+  static int get motionRouteStyle =>
+      _asInt(_setting.get(SettingBoxKey.motionRouteStyle), 0).clamp(0, 2);
+
+  static bool get motionHeroEnabled =>
+      _asBool(_setting.get(SettingBoxKey.motionHeroEnabled), true);
+
+  static bool get motionNavTabTransition =>
+      _asBool(_setting.get(SettingBoxKey.motionNavTabTransition), true);
+
+  static bool get motionListAnimation =>
+      _asBool(_setting.get(SettingBoxKey.motionListAnimation), true);
+
+  static int get motionListStyle =>
+      _asInt(_setting.get(SettingBoxKey.motionListStyle), 0).clamp(0, 3);
+
+  static bool get motionMicroInteraction =>
+      _asBool(_setting.get(SettingBoxKey.motionMicroInteraction), true);
+
+  static int get motionDialogStyle =>
+      _asInt(_setting.get(SettingBoxKey.motionDialogStyle), 0).clamp(0, 3);
+
+  static int get motionImageFadeMs =>
+      _asInt(_setting.get(SettingBoxKey.motionImageFadeMs), 100).clamp(0, 400);
+
+  static bool get dynCompactMode =>
+      _asBool(_setting.get(SettingBoxKey.dynCompactMode), false);
+
+  static bool get dynHideRepost =>
+      _asBool(_setting.get(SettingBoxKey.dynHideRepost), false);
+
+  static bool get dynShowFilterBar =>
+      _asBool(_setting.get(SettingBoxKey.dynShowFilterBar), false);
+
+  static String? get customPlaybackDevices =>
+      _setting.get(SettingBoxKey.customPlaybackDevices)?.toString();
+
+  static String? get selectedPlaybackDeviceId =>
+      _setting.get(SettingBoxKey.selectedPlaybackDeviceId)?.toString();
+
+  static UiDesignStyle get uiDesignStyle {
+    try {
+      final idx = _asInt(
+        _setting.get(
+          SettingBoxKey.uiDesignStyle,
+          defaultValue: UiDesignStyle.material.index,
+        ),
+        UiDesignStyle.material.index,
+      );
+      return UiDesignStyle.values[idx.clamp(0, UiDesignStyle.values.length - 1)];
+    } catch (_) {
+      return UiDesignStyle.material;
+    }
+  }
+
+  static bool get linuxContainerEnabled =>
+      _asBool(_setting.get(SettingBoxKey.linuxContainerEnabled), false);
+
+  static String? get linuxContainerConfigRaw =>
+      _setting.get(SettingBoxKey.linuxContainerConfig)?.toString();
+
+  static bool get agentProxyEnabled =>
+      _asBool(_setting.get(SettingBoxKey.agentProxyEnabled), false);
+
+  static String? get agentProxyConfigRaw =>
+      _setting.get(SettingBoxKey.agentProxyConfig)?.toString();
 }

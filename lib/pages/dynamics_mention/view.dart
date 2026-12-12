@@ -12,6 +12,8 @@ import 'package:PiliPlus/models_new/dynamic/dyn_mention/item.dart';
 import 'package:PiliPlus/pages/dynamics_mention/controller.dart';
 import 'package:PiliPlus/pages/dynamics_mention/widgets/item.dart';
 import 'package:PiliPlus/pages/search/controller.dart' show DebounceStreamState;
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:get/get.dart';
@@ -204,7 +206,7 @@ class _DynMentionPanelState
                         ? .zero
                         : const Offset(0, 3),
                     duration: const Duration(milliseconds: 120),
-                    child: FloatingActionButton(
+                    child: DesignFab(
                       onPressed: () {
                         if (_controller.mentionList.isNullOrEmpty) {
                           _controller.showBtn.value = false;
@@ -213,7 +215,7 @@ class _DynMentionPanelState
                         Get.back(result: _controller.mentionList);
                         _controller.showBtn.value = false;
                       },
-                      child: const Icon(Icons.check),
+                      child: const DesignThemeIcon(role: AppIconRole.check),
                     ),
                   ),
                 ),

@@ -12,7 +12,8 @@ import 'package:PiliPlus/models_new/workshop/workshop_good.dart';
 import 'package:PiliPlus/pages/fav/workshop/controller.dart';
 import 'package:PiliPlus/pages/workshop/controller.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
-import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/grid.dart'
+    hide SliverGridDelegateWithMaxCrossAxisExtent;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -133,7 +134,17 @@ class _FavWorkshopPageState extends State<FavWorkshopPage>
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
-                gridDelegate: gridDelegate,
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 520,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  mainAxisExtent:
+                      122 *
+                      MediaQuery.textScalerOf(context).scale(1.0).clamp(
+                        1.0,
+                        1.35,
+                      ),
+                ),
                 itemBuilder: (context, index) {
                   if (index == response.length - 1) {
                     _controller.onLoadMore();
@@ -268,22 +279,22 @@ class _FavWorkshopCard extends StatelessWidget {
                               color: colorScheme.vipColor,
                             ),
                           ),
-                        if (onRemove != null)
-                          IconButton(
-                            tooltip: '取消收藏',
-                            onPressed: onRemove,
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 28,
-                              minHeight: 28,
+                          if (onRemove != null)
+                            IconButton(
+                              tooltip: '取消收藏',
+                              onPressed: onRemove,
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 36,
+                                minHeight: 36,
+                              ),
+                              icon: Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: colorScheme.outline,
+                              ),
                             ),
-                            icon: Icon(
-                              Icons.delete_outline,
-                              size: 18,
-                              color: colorScheme.outline,
-                            ),
-                          ),
                       ],
                     ),
                   ],

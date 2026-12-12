@@ -12,11 +12,17 @@ import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recogniz
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
 import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
+import 'package:PiliPlus/pages/dynamics_repost/view.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
+import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/models/common/live/live_contribution_rank_type.dart';
 import 'package:PiliPlus/models_new/live/live_room_info_h5/data.dart';
 import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
@@ -45,9 +51,9 @@ import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
-import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/max_screen_size.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
@@ -353,8 +359,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
           Positioned.fill(child: player),
           if (kDebugMode) ...[
             Positioned(
-              top: 50,
-              right: 0,
+              top: kToolbarHeight + 24,
+              right: 8,
               child: TextButton(
                 onPressed: () {
                   final item = SuperChatItem.random;
@@ -366,8 +372,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
               ),
             ),
             Positioned(
-              right: 0,
-              top: 90,
+              right: 8,
+              top: kToolbarHeight + 62,
               child: TextButton(
                 onPressed: () {
                   liveController.fsSC.value = null;
@@ -574,6 +580,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       if (liveController.onlineCount.value case final onlineCount?) {
         return Text(
           '高能观众($onlineCount)',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 12, color: Colors.white),
         );
       }
@@ -585,18 +593,19 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     if (liveController.ruid case final ruid?) {
       _onPushPopupRoute();
       final heightFactor = PlatformUtils.isMobile && !isPortrait ? 1.0 : 0.7;
-      showModalBottomSheet(
+      showDesignBottomSheet(
         context: context,
         useSafeArea: true,
-        clipBehavior: .hardEdge,
         isScrollControlled: true,
-        constraints: const BoxConstraints(maxWidth: 450),
-        builder: (context) => FractionallySizedBox(
-          widthFactor: 1.0,
-          heightFactor: heightFactor,
-          child: ContributionRankPanel(
-            ruid: ruid,
-            roomId: liveController.roomId,
+        builder: (context) => ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 450),
+          child: FractionallySizedBox(
+            widthFactor: 1.0,
+            heightFactor: heightFactor,
+            child: ContributionRankPanel(
+              ruid: ruid,
+              roomId: liveController.roomId,
+            ),
           ),
         ),
       ).whenComplete(_onPopPopupRoute);
@@ -645,18 +654,20 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                                 Flexible(
                                   child: Text(
                                     roomInfoH5.anchorInfo!.baseInfo!.uname!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 14,
                                       color: Colors.white,
                                     ),
                                   ),
                                 ),
-                                onlineWidget,
+                                Flexible(child: onlineWidget),
                               ],
                             ),
-                            Row(
+                            Wrap(
                               spacing: 10,
-                              mainAxisSize: .min,
+                              runSpacing: 2,
                               children: [
                                 liveController.watchedWidget,
                                 liveController.timeWidget,
@@ -671,13 +682,28 @@ class _LiveRoomPageState extends State<LiveRoomPage>
               },
             ),
       actions: [
-        // IconButton(
-        //   tooltip: '刷新',
-        //   onPressed: liveController.queryLiveUrl,
-        //   icon: const Icon(Icons.refresh, size: 20),
-        // ),
-        PopupMenuButton(
-          icon: const Icon(Icons.more_vert, size: 20),
+        IconButton(
+          tooltip: '刷新直播流',
+          onPressed: liveController.queryLiveUrl,
+          icon: const DesignThemeIcon(
+            role: AppIconRole.refresh,
+            icon: Icons.refresh_rounded,
+            size: 20,
+          ),
+        ),
+        MultitaskAppBarAction(
+          title:
+              liveController.roomInfoH5.value?.roomInfo?.title ??
+              '直播间 ${liveController.roomId}',
+          subtitle: liveController.roomInfoH5.value?.anchorInfo?.baseInfo?.uname,
+          icon: Icons.live_tv_rounded,
+        ),
+        DesignPopupMenuButton(
+          icon: const DesignThemeIcon(
+            role: AppIconRole.more,
+            icon: Icons.more_vert,
+            size: 20,
+          ),
           itemBuilder: (BuildContext context) {
             final liveUrl =
                 'https://live.bilibili.com/${liveController.roomId}';
@@ -707,7 +733,11 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                     spacing: 10,
                     mainAxisSize: .min,
                     children: [
-                      Icon(Icons.favorite_border, size: 19),
+                      DesignThemeIcon(
+                        role: AppIconRole.heart,
+                        icon: Icons.favorite_border,
+                        size: 19,
+                      ),
                       Text('粉丝团'),
                     ],
                   ),
@@ -727,6 +757,23 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                       coverUrl: roomInfo?.roomInfo?.cover ?? '',
                       url: liveUrl,
                       badgeLabel: 'Bilibili 直播',
+                      oid: liveController.roomId.toString(),
+                      shareOrigin: 'live',
+                      onRepostDynamic: Accounts.main.isLogin
+                          ? () {
+                              showDesignBottomSheet(
+                                context: this.context,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                builder: (_) => RepostPanel(
+                                  pic: roomInfo?.roomInfo?.cover,
+                                  title:
+                                      '正在看 ${roomInfo?.anchorInfo?.baseInfo?.uname ?? '主播'} 的直播「${roomInfo?.roomInfo?.title ?? liveController.roomId}」：$liveUrl',
+                                  uname: roomInfo?.anchorInfo?.baseInfo?.uname,
+                                ),
+                              );
+                            }
+                          : null,
                       pmContent: roomInfo != null
                           ? <String, dynamic>{
                               'cover': roomInfo.roomInfo?.cover ?? '',
@@ -748,7 +795,11 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                   spacing: 10,
                   mainAxisSize: .min,
                   children: [
-                    Icon(Icons.qr_code_2_rounded, size: 19),
+                    DesignThemeIcon(
+                      role: AppIconRole.qrCode,
+                      icon: Icons.qr_code_2_rounded,
+                      size: 19,
+                    ),
                     Text('分享海报与好友'),
                   ],
                 ),
@@ -759,11 +810,49 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                   spacing: 10,
                   mainAxisSize: .min,
                   children: [
-                    Icon(Icons.copy, size: 19),
+                    DesignThemeIcon(
+                      role: AppIconRole.copy,
+                      icon: Icons.copy,
+                      size: 19,
+                    ),
                     Text('复制链接'),
                   ],
                 ),
               ),
+              PopupMenuItem(
+                onTap: () => Utils.copyText(liveController.roomId.toString()),
+                child: const Row(
+                  spacing: 10,
+                  mainAxisSize: .min,
+                  children: [
+                    DesignThemeIcon(
+                      role: AppIconRole.tag,
+                      icon: Icons.tag_rounded,
+                      size: 19,
+                    ),
+                    Text('复制房间号'),
+                  ],
+                ),
+              ),
+              if (liveController.roomInfoH5.value?.roomInfo?.cover?.isNotEmpty ==
+                  true)
+                PopupMenuItem(
+                  onTap: () => ImageUtils.downloadImg([
+                    liveController.roomInfoH5.value!.roomInfo!.cover!,
+                  ]),
+                  child: const Row(
+                    spacing: 10,
+                    mainAxisSize: .min,
+                    children: [
+                      DesignThemeIcon(
+                        role: AppIconRole.image,
+                        icon: Icons.image_outlined,
+                        size: 19,
+                      ),
+                      Text('保存直播封面'),
+                    ],
+                  ),
+                ),
               if (PlatformUtils.isMobile)
                 PopupMenuItem(
                   onTap: () => ShareUtils.shareText(liveUrl),
@@ -771,7 +860,11 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                     spacing: 10,
                     mainAxisSize: .min,
                     children: [
-                      Icon(Icons.share, size: 19),
+                      DesignThemeIcon(
+                        role: AppIconRole.share,
+                        icon: Icons.share,
+                        size: 19,
+                      ),
                       Text('分享直播间'),
                     ],
                   ),
@@ -782,7 +875,11 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                   spacing: 10,
                   mainAxisSize: .min,
                   children: [
-                    Icon(Icons.open_in_browser, size: 19),
+                    DesignThemeIcon(
+                      role: AppIconRole.openExternal,
+                      icon: Icons.open_in_browser,
+                      size: 19,
+                    ),
                     Text('浏览器打开'),
                   ],
                 ),
@@ -810,12 +907,14 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                       SmartDialog.showToast(e.toString());
                     }
                   },
-                  child: const Row(
+                  child: Row(
                     spacing: 10,
                     mainAxisSize: .min,
                     children: [
-                      Icon(Icons.forward_to_inbox, size: 19),
-                      Text('分享至消息'),
+                      DesignThemeIcon.adapt(
+                        const Icon(Icons.forward_to_inbox, size: 19),
+                      ),
+                      const Text('分享至消息'),
                     ],
                   ),
                 ),
@@ -829,8 +928,12 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   Widget _buildBodyH(bool isFullScreen) {
     double videoWidth =
         clampDouble(maxHeight / maxWidth * 1.08, 0.56, 0.7) * maxWidth;
-    final rightWidth = min(400.0, maxWidth - videoWidth - padding.horizontal);
-    videoWidth = maxWidth - rightWidth - padding.horizontal;
+    final availH = max(0.0, maxWidth - padding.horizontal);
+    final rightWidth = max(
+      min(220.0, availH * 0.42),
+      min(400.0, availH - videoWidth),
+    );
+    videoWidth = max(0.0, availH - rightWidth);
     final videoHeight = maxHeight - padding.top - kToolbarHeight;
     final width = isFullScreen ? maxWidth : videoWidth;
     final height = isFullScreen
@@ -890,7 +993,9 @@ class _LiveRoomPageState extends State<LiveRoomPage>
           ? PageView(
               key: pageKey,
               controller: liveController.pageController,
-              physics: tabBarScrollPhysics,
+              physics: Pref.disableLiveRoomSwipe
+                  ? const NeverScrollableScrollPhysics()
+                  : tabBarScrollPhysics,
               onPageChanged: liveController.pageIndex.call,
               horizontalDragGestureRecognizer:
                   CustomHorizontalDragGestureRecognizer.new,
@@ -952,7 +1057,12 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                 ),
                 ?medalBtn,
                 const Expanded(
-                  child: Text('发送弹幕', style: TextStyle(color: baseWhite)),
+                  child: Text(
+                    '发送弹幕',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: baseWhite),
+                  ),
                 ),
                 Builder(
                   builder: (context) {
@@ -988,7 +1098,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                             ),
                           ),
                           Positioned(
-                            left: 30,
+                            right: -4,
                             top: -12,
                             child: Obx(() {
                               final likeClickTime =
@@ -997,7 +1107,9 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                                 return const SizedBox.shrink();
                               }
                               return AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 160),
+                                duration: AppMotion.shortDuration,
+                                switchInCurve: AppMotion.popCurve,
+                                switchOutCurve: AppMotion.crispExit,
                                 transitionBuilder: (child, animation) {
                                   return ScaleTransition(
                                     scale: animation,

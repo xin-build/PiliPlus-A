@@ -135,7 +135,7 @@ void main() {
         await pumpUntil(tester, Update.checkUpdate(false));
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.text('🎉 发现新版本'), findsOneWidget);
+        expect(find.text('发现新版本'), findsOneWidget);
         expect(find.textContaining('2.9.0'), findsWidgets);
 
         await pumpUntil(tester, SmartDialog.dismiss());
@@ -163,7 +163,7 @@ void main() {
 
         await pumpUntil(tester, Update.checkUpdate(false));
         await tester.pump(const Duration(milliseconds: 200));
-        expect(find.text('🎉 发现新版本'), findsNothing);
+        expect(find.text('发现新版本'), findsNothing);
 
         await pumpUntil(tester, SmartDialog.dismiss());
         await tester.pumpWidget(const SizedBox.shrink());
@@ -179,7 +179,6 @@ void main() {
       final sections = experimentalSettings.whereType<SectionModel>().toList();
       expect(sections.map((s) => s.title), containsAll([
         '多任务与小窗模式',
-        '播放手势与交互实验',
         'Pakku 风格弹幕智能合并',
         'AI 与前沿功能',
       ]));

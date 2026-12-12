@@ -290,6 +290,7 @@ abstract final class MallHttp {
       };
       final noahRes = await Request().post(
         _mallUrl('/mall/noah/search/category/v2'),
+        queryParameters: _signedMallQuery(),
         data: noahPayload,
         options: Options(
           contentType: Headers.jsonContentType,
@@ -798,6 +799,9 @@ abstract final class MallHttp {
     required int shopId,
     required int count,
   }) async {
+    if (cartId <= 0 && (itemsId <= 0 || skuId <= 0)) {
+      return const Error('缺少购物车商品标识');
+    }
     try {
       final res = await Request().post(
         _mallUrl('/mall-c/cart/page/list'),
@@ -855,10 +859,13 @@ abstract final class MallHttp {
     required List<MallCartLineItem> items,
     int addressId = 0,
     int buyerId = 0,
+    int couponId = 0,
+    String remark = '',
     bool isPresale = false,
     String source = 'cart',
   }) async {
     final firstShopId = items.isNotEmpty ? items.first.shopId : 0;
+    final trimmedRemark = remark.trim();
     final reqBody = <String, dynamic>{
       'from': source,
       'source': source,
@@ -871,6 +878,14 @@ abstract final class MallHttp {
       'buyerId': buyerId,
       'distId': addressId,
       if (addressId > 0) 'addressId': addressId,
+      if (couponId > 0) ...{
+        'couponId': couponId,
+        'couponUserId': couponId,
+      },
+      if (trimmedRemark.isNotEmpty) ...{
+        'remark': trimmedRemark,
+        'userRemark': trimmedRemark,
+      },
       'invoiceId': 0,
       'cartOrderType': isPresale ? 2 : 0,
       'items': [
@@ -954,6 +969,8 @@ abstract final class MallHttp {
     int cartId = 0,
     int addressId = 0,
     int buyerId = 0,
+    int couponId = 0,
+    String remark = '',
     bool isPresale = false,
   }) => getMultiOrderPreview(
     items: [
@@ -968,6 +985,8 @@ abstract final class MallHttp {
     ],
     addressId: addressId,
     buyerId: buyerId,
+    couponId: couponId,
+    remark: remark,
     isPresale: isPresale,
     source: 'detail',
   );
@@ -1128,13 +1147,25 @@ abstract final class MallHttp {
         return Success(parseOrders(fallback.data['data']));
       }
 
-      final code = res.data is Map ? res.data['code'] : null;
-      if (code == 80150300 || code == -101) {
+      final primaryCode = res.data is Map ? res.data['code'] : null;
+      final fallbackCode = fallback.data is Map ? fallback.data['code'] : null;
+      if (primaryCode == 80150300 ||
+          primaryCode == -101 ||
+          fallbackCode == 80150300 ||
+          fallbackCode == -101) {
         return const Error('登录状态失效，请重新登录查看订单');
       }
+      final fallbackMsg = fallback.data is Map
+          ? fallback.data['message']?.toString()
+          : null;
+      final primaryMsg = res.data is Map
+          ? res.data['message']?.toString()
+          : null;
       return Error(
-        res.data is Map
-            ? (res.data['message']?.toString() ?? '获取订单失败')
+        (fallbackMsg != null && fallbackMsg.isNotEmpty)
+            ? fallbackMsg
+            : (primaryMsg != null && primaryMsg.isNotEmpty)
+            ? primaryMsg
             : '获取订单失败',
       );
     } catch (e) {
@@ -1303,6 +1334,30 @@ abstract final class MallHttp {
     } catch (e) {
       return Error(e.toString());
     }
+  }
+
+  /// 最多轮询 3 次直到异步建单进入确定状态，避免单次瞬时态未落库
+  static Future<LoadingState<Map<String, dynamic>>> pollOrderResultUntilReady(
+    int orderId, {
+    int maxAttempts = 3,
+    Duration interval = const Duration(milliseconds: 450),
+  }) async {
+    LoadingState<Map<String, dynamic>> last = const Error('查询订单状态失败');
+    for (int i = 0; i < maxAttempts; i++) {
+      last = await pollOrderResult(orderId);
+      if (last case Success(:final response)) {
+        final status = response['status'] ?? response['orderStatus'];
+        final payUrl = response['payUrl']?.toString() ?? '';
+        if (payUrl.isNotEmpty ||
+            (status != null && status.toString() != '0')) {
+          return last;
+        }
+      }
+      if (i + 1 < maxAttempts) {
+        await Future<void>.delayed(interval);
+      }
+    }
+    return last;
   }
 
   /// 领取优惠券（APK `@POST /mall-marketing-c/coupon/receivecoupon`）
@@ -1582,7 +1637,7 @@ abstract final class MallHttp {
     try {
       final res = await Request().get(
         _mallUrl('/mall-c-search/short/link/get'),
-        queryParameters: {'originUrl': originUrl},
+        queryParameters: _signedMallQuery({'originUrl': originUrl}),
         options: Options(headers: _mallHeaders()),
       );
       if (res.data is Map && res.data['code'] == 0) {

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
 import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -108,8 +110,8 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
             children: [
               Row(
                 children: [
-                  Icon(
-                    Icons.science_outlined,
+                  DesignThemeIcon(
+                    role: AppIconRole.experiment,
                     color: cfg.sandboxDryRun ? Colors.amber.shade700 : cs.primary,
                   ),
                   const SizedBox(width: 8),
@@ -117,7 +119,10 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               '沙箱 Dry-Run 拦截队列',
@@ -125,8 +130,7 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            if (pendingCount > 0) ...[
-                              const SizedBox(width: 8),
+                            if (pendingCount > 0)
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 7,
@@ -144,7 +148,6 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                                   ),
                                 ),
                               ),
-                            ],
                           ],
                         ),
                         Text(
@@ -156,7 +159,7 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                       ],
                     ),
                   ),
-                  Switch.adaptive(
+                  DesignSwitch(
                     value: cfg.sandboxDryRun,
                     onChanged: (v) {
                       _ctr.updateAutonomousConfig(cfg.copyWith(sandboxDryRun: v));
@@ -180,14 +183,20 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                                 await _ctr.approveAllPendingSandboxActions();
                             SmartDialog.showToast('已核准并放行 $n 项沙箱操作');
                           },
-                    icon: const Icon(Icons.done_all_rounded, size: 16),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.checkCircle,
+                      size: 16,
+                    ),
                     label: Text('全部核准执行 ($pendingCount)'),
                   ),
                   TextButton.icon(
                     onPressed: queue.isEmpty
                         ? null
                         : _ctr.clearFinishedSandboxActions,
-                    icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.clean,
+                      size: 16,
+                    ),
                     label: const Text('清理已处理'),
                   ),
                 ],
@@ -231,8 +240,8 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                           children: [
                             Row(
                               children: [
-                                Icon(
-                                  Icons.terminal_rounded,
+                                DesignThemeIcon(
+                                  role: AppIconRole.terminal,
                                   size: 16,
                                   color: cs.primary,
                                 ),
@@ -245,9 +254,28 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                                     ),
                                   ),
                                 ),
-                                Chip(
-                                  label: Text(item.status.label),
-                                  visualDensity: VisualDensity.compact,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppDesign.of(context)
+                                        .elevatedFillColor,
+                                    borderRadius: BorderRadius.circular(
+                                      AppDesign.of(context).isMaterial
+                                          ? 8
+                                          : AppDesign.of(context).cardRadius,
+                                    ),
+                                    border: Border.all(
+                                      color:
+                                          AppDesign.of(context).hairlineColor,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    item.status.label,
+                                    style: theme.textTheme.labelSmall,
+                                  ),
                                 ),
                               ],
                             ),
@@ -274,15 +302,16 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                             ],
                             if (item.status == SandboxActionStatus.pending) ...[
                               const SizedBox(height: 8),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
+                              Wrap(
+                                alignment: WrapAlignment.end,
+                                spacing: 6,
+                                runSpacing: 6,
                                 children: [
                                   TextButton(
                                     onPressed: () =>
                                         _ctr.rejectSandboxAction(item.id),
                                     child: const Text('驳回丢弃'),
                                   ),
-                                  const SizedBox(width: 6),
                                   FilledButton.icon(
                                     onPressed: () async {
                                       await _ctr.approveSandboxAction(item.id);
@@ -290,8 +319,8 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                                         '已真实执行 ${item.toolName}',
                                       );
                                     },
-                                    icon: const Icon(
-                                      Icons.play_arrow_rounded,
+                                    icon: const DesignThemeIcon(
+                                      role: AppIconRole.play,
                                       size: 16,
                                     ),
                                     label: const Text('核准并真执行'),
@@ -323,7 +352,10 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.folder_copy_outlined, color: cs.primary),
+                  DesignThemeIcon(
+                    role: AppIconRole.folder,
+                    color: cs.primary,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -337,135 +369,193 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                     tooltip: '刷新工作区目录',
                     visualDensity: VisualDensity.compact,
                     onPressed: _reloadWorkspaceFiles,
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.refresh,
+                      size: 18,
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 10),
-              SizedBox(
-                height: 360,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: widget.isDesktop ? 210 : 145,
-                      child: ListView.builder(
-                        itemCount: _files.length,
-                        itemBuilder: (_, i) {
-                          final f = _files[i];
-                          final active = _selectedFile?.id == f.id;
-                          return ListTile(
-                            dense: true,
-                            selected: active,
-                            selectedTileColor:
-                                cs.primaryContainer.withValues(alpha: 0.55),
-                            shape: RoundedRectangleBorder(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final useSplit = constraints.maxWidth >= 560;
+                  Widget buildEditor() {
+                    if (_selectedFile == null) {
+                      return const Center(child: Text('选择一个工作区文件查看或编辑'));
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _selectedFile!.description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                            if (_selectedFile!.writable) ...[
+                              const SizedBox(width: 8),
+                              FilledButton.tonalIcon(
+                                onPressed: _dirty ? _saveCurrentFile : null,
+                                icon: const Icon(
+                                  Icons.save_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text('保存修改'),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (_selectedFile!.category == 'artifact' &&
+                            File(_selectedFile!.path).existsSync())
+                          Expanded(
+                            child: ClipRRect(
                               borderRadius: BorderRadius.circular(8),
+                              child: Image.file(
+                                File(_selectedFile!.path),
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Center(
+                                  child: Text(_fileEditorCtr.text),
+                                ),
+                              ),
                             ),
-                            leading: Icon(
-                              f.category == 'core'
-                                  ? Icons.description_outlined
-                                  : (f.category == 'skill'
-                                      ? Icons.auto_fix_high_outlined
-                                      : Icons.image_outlined),
-                              size: 16,
+                          )
+                        else if (_loadingFile)
+                          const Expanded(
+                            child: Center(
+                              child: CircularProgressIndicator(),
                             ),
-                            title: Text(
-                              f.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12.5),
+                          )
+                        else
+                          Expanded(
+                            child: TextField(
+                              controller: _fileEditorCtr,
+                              readOnly: !_selectedFile!.writable,
+                              maxLines: null,
+                              expands: true,
+                              onChanged: (_) {
+                                if (!_dirty) {
+                                  setState(() => _dirty = true);
+                                }
+                              },
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12.5,
+                                height: 1.4,
+                              ),
+                              decoration: InputDecoration(
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                filled: true,
+                                fillColor: cs.surface,
+                              ),
                             ),
-                            onTap: () => _openFile(f),
-                          );
-                        },
-                      ),
-                    ),
-                    const VerticalDivider(width: 16),
-                    Expanded(
-                      child: _selectedFile == null
-                          ? const Center(child: Text('选择一个工作区文件查看或编辑'))
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
+                          ),
+                      ],
+                    );
+                  }
+
+                  if (!useSplit) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          height: 44,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _files.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 6),
+                            itemBuilder: (_, i) {
+                              final f = _files[i];
+                              final active = _selectedFile?.id == f.id;
+                              return DesignChoiceChip(
+                                selected: active,
+                                label: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 5,
                                   children: [
-                                    Expanded(
-                                      child: Text(
-                                        _selectedFile!.description,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: cs.onSurfaceVariant,
-                                        ),
+                                    DesignThemeIcon.adapt(
+                                      Icon(
+                                        f.category == 'core'
+                                            ? Icons.description_outlined
+                                            : (f.category == 'skill'
+                                                  ? Icons.auto_fix_high_outlined
+                                                  : Icons.image_outlined),
+                                        size: 15,
                                       ),
                                     ),
-                                    if (_selectedFile!.writable)
-                                      FilledButton.tonalIcon(
-                                        onPressed:
-                                            _dirty ? _saveCurrentFile : null,
-                                        icon: const Icon(
-                                          Icons.save_outlined,
-                                          size: 15,
-                                        ),
-                                        label: const Text('保存修改'),
+                                    Flexible(
+                                      child: Text(
+                                        f.name,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
+                                    ),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
-                                if (_selectedFile!.category == 'artifact' &&
-                                    File(_selectedFile!.path).existsSync())
-                                  Expanded(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Image.file(
-                                        File(_selectedFile!.path),
-                                        fit: BoxFit.contain,
-                                        errorBuilder: (_, _, _) => Center(
-                                          child: Text(_fileEditorCtr.text),
-                                        ),
-                                      ),
+                                onSelected: (_) => _openFile(f),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(height: 300, child: buildEditor()),
+                      ],
+                    );
+                  }
+
+                  return SizedBox(
+                    height: 360,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: widget.isDesktop ? 210 : 170,
+                          child: SingleChildScrollView(
+                            child: DesignSlidingNavContainer(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: List.generate(_files.length, (i) {
+                                  final f = _files[i];
+                                  final active = _selectedFile?.id == f.id;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 3),
+                                    child: DesignAnimatedNavTile(
+                                      dense: true,
+                                      selected: active,
+                                      icon: f.category == 'core'
+                                          ? Icons.description_outlined
+                                          : (f.category == 'skill'
+                                                ? Icons.auto_fix_high_outlined
+                                                : Icons.image_outlined),
+                                      title: f.name,
+                                      onTap: () => _openFile(f),
                                     ),
-                                  )
-                                else if (_loadingFile)
-                                  const Expanded(
-                                    child: Center(
-                                      child: CircularProgressIndicator(),
-                                    ),
-                                  )
-                                else
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _fileEditorCtr,
-                                      readOnly: !_selectedFile!.writable,
-                                      maxLines: null,
-                                      expands: true,
-                                      onChanged: (_) {
-                                        if (!_dirty) {
-                                          setState(() => _dirty = true);
-                                        }
-                                      },
-                                      style: const TextStyle(
-                                        fontFamily: 'monospace',
-                                        fontSize: 12.5,
-                                        height: 1.4,
-                                      ),
-                                      decoration: InputDecoration(
-                                        border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(10),
-                                        ),
-                                        filled: true,
-                                        fillColor: cs.surface,
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                                  );
+                                }),
+                              ),
                             ),
+                          ),
+                        ),
+                        const VerticalDivider(width: 16),
+                        Expanded(
+                          child: DesignSplitContentSwitcher(
+                            childKey: ValueKey(_selectedFile?.id ?? 'none'),
+                            child: buildEditor(),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
             ],
           ),
@@ -473,7 +563,12 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
       );
 
       return ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          MediaQuery.viewPaddingOf(context).bottom + 24,
+        ),
         children: [
           sandboxPanel,
           const SizedBox(height: 14),

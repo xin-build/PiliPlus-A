@@ -10,6 +10,8 @@ import 'package:PiliPlus/models/user/danmaku_block.dart';
 import 'package:PiliPlus/models/user/danmaku_rule.dart';
 import 'package:PiliPlus/pages/danmaku_block/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter/services.dart';
@@ -59,14 +61,14 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
       appBar: AppBar(title: const Text('弹幕屏蔽')),
       body: Column(
         children: [
-          TabBar(
+          DesignTabBar(
             controller: _controller.tabController,
+            isScrollable: false,
+            padding: EdgeInsets.zero,
             tabs: DmBlockType.values
                 .map(
                   (e) => Obx(
-                    () => Tab(
-                      text: '${e.label}(${_controller.rules[e.index].length})',
-                    ),
+                    () => Text('${e.label}(${_controller.rules[e.index].length})'),
                   ),
                 )
                 .toList(),
@@ -93,12 +95,12 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
           right: kFloatingActionButtonMargin + padding.right,
           bottom: kFloatingActionButtonMargin + padding.bottom,
         ),
-        child: FloatingActionButton(
+        child: DesignFab(
           tooltip: '添加',
           onPressed: () => _showAddDialog(
             DmBlockType.values[_controller.tabController.index],
           ),
-          child: const Icon(Icons.add),
+          child: const DesignThemeIcon(role: AppIconRole.add),
         ),
       ),
     );

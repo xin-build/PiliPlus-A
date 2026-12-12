@@ -5,7 +5,9 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/fav_order_type.dart';
@@ -16,10 +18,11 @@ import 'package:PiliPlus/pages/common/page_order/page_order_btn_mixin.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/fav_detail/controller.dart';
 import 'package:PiliPlus/pages/fav_detail/widget/fav_video_card.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
-import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -112,7 +115,7 @@ class _FavDetailPageState extends State<FavDetailPage>
                               controller.setIsPlayAll(
                                 details.localPosition.dx < controller.dx,
                               ),
-                          child: FloatingActionButton.extended(
+                          child: DesignFab(
                             onPressed: () {
                               if (controller.isPlayAll.value) {
                                 controller.toViewPlayAll();
@@ -121,7 +124,9 @@ class _FavDetailPageState extends State<FavDetailPage>
                               }
                             },
                             label: const Text('播放全部'),
-                            icon: const Icon(Icons.playlist_play),
+                            child: const DesignThemeIcon(
+                              role: AppIconRole.publish,
+                            ),
                           ),
                         ),
                       )
@@ -213,7 +218,7 @@ class _FavDetailPageState extends State<FavDetailPage>
             '/favSearch',
             arguments: {
               'type': 0,
-              'mediaId': int.parse(mediaId),
+              'mediaId': int.tryParse(mediaId) ?? controller.mediaId,
               'title': folderInfo.title,
               'count': folderInfo.mediaCount,
               'isOwner': controller.isOwner,
@@ -229,17 +234,62 @@ class _FavDetailPageState extends State<FavDetailPage>
             : IconButton(
                 iconSize: 22,
                 tooltip: '分享',
-                onPressed: () => ShareUtils.shareText(
-                  'https://www.bilibili.com/medialist/detail/ml${controller.mediaId}',
+                onPressed: () {
+                  final folderInfo = controller.folderInfo.value;
+                  BiliShareSheet.show(
+                    context,
+                    payload: BiliSharePayload(
+                      type: BiliShareType.fav,
+                      title: folderInfo.title.isNotEmpty
+                          ? folderInfo.title
+                          : 'Bilibili 收藏夹',
+                      subtitle: folderInfo.upper?.name != null
+                          ? '@${folderInfo.upper!.name!}'
+                          : '',
+                      coverUrl: folderInfo.cover,
+                      url:
+                          'https://www.bilibili.com/medialist/detail/ml${controller.mediaId}',
+                      badgeLabel: 'Bilibili 收藏夹',
+                      oid: controller.mediaId.toString(),
+                      onRepostDynamic: controller.account.isLogin
+                          ? () {
+                              showDesignBottomSheet(
+                                context: context,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                builder: (_) => RepostPanel(
+                                  rid: controller.mediaId,
+                                  dynType: 4300,
+                                  pic: folderInfo.cover,
+                                  title: folderInfo.title,
+                                  uname: folderInfo.upper?.name,
+                                ),
+                              );
+                            }
+                          : null,
+                    ),
+                  );
+                },
+                icon: const DesignThemeIcon(
+                  role: AppIconRole.share,
+                  icon: Icons.share,
                 ),
-                icon: const Icon(Icons.share),
               );
       }),
       pageOrderBtn,
+      MultitaskAppBarAction(
+        title: controller.folderInfo.value.title.isNotEmpty
+            ? controller.folderInfo.value.title
+            : '收藏夹',
+        icon: Icons.star_rounded,
+      ),
       Obx(
         () {
-          return PopupMenuButton<FavOrderType>(
-            icon: const Icon(Icons.sort),
+          return DesignPopupMenuButton<FavOrderType>(
+            icon: const DesignThemeIcon(
+              role: AppIconRole.sort,
+              icon: Icons.sort,
+            ),
             initialValue: controller.order.value,
             tooltip: '排序方式',
             onSelected: (value) => controller
@@ -257,8 +307,11 @@ class _FavDetailPageState extends State<FavDetailPage>
         },
       ),
       if (controller.account.isLogin)
-        PopupMenuButton(
-          icon: const Icon(Icons.more_vert),
+        DesignPopupMenuButton(
+          icon: const DesignThemeIcon(
+            role: AppIconRole.more,
+            icon: Icons.more_vert,
+          ),
           itemBuilder: (context) {
             final isOwner = controller.isOwner;
             final folderInfo = controller.folderInfo.value;
@@ -287,7 +340,7 @@ class _FavDetailPageState extends State<FavDetailPage>
                 ),
               if (BiliUtils.isPublicFav(folderInfo.attr))
                 PopupMenuItem(
-                  onTap: () => showModalBottomSheet(
+                  onTap: () => showDesignBottomSheet(
                     context: context,
                     isScrollControlled: true,
                     useSafeArea: true,

@@ -58,6 +58,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -95,6 +96,26 @@ class VideoDetailController extends GetxController
   int? pgcType;
   late final String heroTag;
   late final RxString cover;
+  String _coverOwnerBvid = '';
+
+  String get coverOwnerBvid => _coverOwnerBvid;
+
+  /// 绑定封面到当前目标视频，避免跨视频切换时沿用上一个视频缓存的封面
+  void setCoverForVideo(String? url, {required String bvid}) {
+    final cleaned = url?.trim() ?? '';
+    _coverOwnerBvid = bvid;
+    if (cover.value != cleaned) {
+      cover.value = cleaned;
+    }
+  }
+
+  /// 切换视频时在目标封面未就绪前清空旧封面占位
+  void clearCoverForVideo(String bvid) {
+    if (_coverOwnerBvid != bvid) {
+      _coverOwnerBvid = bvid;
+      cover.value = '';
+    }
+  }
 
   // 视频类型 默认投稿视频
   late final VideoType videoType;
@@ -154,14 +175,16 @@ class VideoDetailController extends GetxController
   // 亮度
   double? brightness;
 
-  int? _rotate = PlatformUtils.isDesktop ? 0 : null;
-  int calcRotate(int value) => (_rotate! + value) % 360;
+  int _rotate = 0;
+  int calcRotate(int value) => (_rotate + value) % 360;
   set rotate(int value) {
-    if (_rotate == value) return;
-    final player = plPlayerController.videoPlayerController;
-    if (player == null) return;
-    _rotate = value;
-    player.setProperty('video-rotate', _rotate.toString());
+    final normalized = ((value % 360) + 360) % 360;
+    if (_rotate == normalized &&
+        plPlayerController.videoRotation.value == normalized) {
+      return;
+    }
+    _rotate = normalized;
+    plPlayerController.videoRotation.value = normalized;
   }
 
   late final headerCtrKey = GlobalKey<TimeBatteryMixin>();
@@ -428,6 +451,7 @@ class VideoDetailController extends GetxController
         RouteScope.scopeTagOf() ??
         'video_$bvid';
     cover = RxString(args['cover'] ?? '');
+    _coverOwnerBvid = bvid;
     isVertical = RxBool(args['isVertical'] ?? false);
 
     sourceType = args['sourceType'] ?? SourceType.normal;
@@ -444,6 +468,7 @@ class VideoDetailController extends GetxController
     tabCtr = TabController(
       length: 2,
       vsync: this,
+      animationDuration: AppMotion.tabDuration,
       initialIndex: Pref.defaultShowComment || args.containsKey(rootRpIdKey)
           ? 1
           : 0,
@@ -904,6 +929,10 @@ class VideoDetailController extends GetxController
     if (curLiveMs > 0 && (seek == null || curLiveMs > seek.inMilliseconds)) {
       seek = Duration(milliseconds: curLiveMs);
     }
+    if (plPlayerController.cid != cid.value ||
+        plPlayerController.bvidOrNull != bvid) {
+      _rotate = 0;
+    }
     await plPlayerController.setDataSource(
       isFileSource
           ? FileSource(
@@ -961,6 +990,7 @@ class VideoDetailController extends GetxController
   }
 
   bool isQuerying = false;
+  int _queryEpoch = 0;
 
   final languages = Rxn<List<LanguageItem>>();
   final currLang = Rxn<String>();
@@ -988,10 +1018,11 @@ class VideoDetailController extends GetxController
     );
   }
 
-  Future<void> _supplementVideoQualities() async {
+  Future<void> _supplementVideoQualities(int epoch) async {
     final quality = data.missingVideoQualityBelowHighest;
     if (quality == -1) return;
     final result = await _getVideoUrl(quality);
+    if (isClosed || epoch != _queryEpoch) return;
     if (result case Success(:final response)) {
       data.dash!.video!.merge(response.dash?.video);
     }
@@ -1008,46 +1039,55 @@ class VideoDetailController extends GetxController
     if (isFileSource) {
       return initPlayerIfNeeded(autoFullScreenFlag);
     }
-    if (isQuerying) {
-      return;
-    }
+    final epoch = ++_queryEpoch;
     isQuerying = true;
     try {
-      await _queryVideoUrl(fromReset, autoFullScreenFlag);
+      await _queryVideoUrl(fromReset, autoFullScreenFlag, epoch);
     } finally {
-      isQuerying = false;
+      if (epoch == _queryEpoch) {
+        isQuerying = false;
+      }
     }
   }
 
   @pragma('vm:prefer-inline')
-  Future<void> _queryVideoUrl(bool fromReset, bool autoFullScreenFlag) async {
-    if (cid.value == 0) {
-      if (bvid.isNotEmpty || aid != 0) {
+  Future<void> _queryVideoUrl(
+    bool fromReset,
+    bool autoFullScreenFlag,
+    int epoch,
+  ) async {
+    final reqBvid = bvid;
+    var reqCid = cid.value;
+    if (reqCid == 0) {
+      if (reqBvid.isNotEmpty || aid != 0) {
         final res = await SearchHttp.ab2cWithDimension(
           aid: aid != 0 ? aid : null,
-          bvid: bvid.isNotEmpty ? bvid : null,
+          bvid: reqBvid.isNotEmpty ? reqBvid : null,
         );
+        if (isClosed || epoch != _queryEpoch) return;
         if (res?.cid != null) {
-          cid.value = res!.cid;
-        } else if (bvid.isNotEmpty) {
-          final introRes = await VideoHttp.videoIntro(bvid: bvid);
+          reqCid = cid.value = res!.cid;
+        } else if (reqBvid.isNotEmpty) {
+          final introRes = await VideoHttp.videoIntro(bvid: reqBvid);
+          if (isClosed || epoch != _queryEpoch) return;
           if (introRes case Success(:final response)) {
             if (response.pages?.isNotEmpty == true &&
                 response.pages!.first.cid != null) {
-              cid.value = response.pages!.first.cid!;
+              reqCid = cid.value = response.pages!.first.cid!;
             }
           }
         }
       }
-      if (cid.value == 0) {
+      if (reqCid == 0) {
         return;
       }
     }
     if (plPlayerController.enableSponsorBlock && isBlock && !fromReset) {
-      querySponsorBlock(bvid: bvid, cid: cid.value);
+      querySponsorBlock(bvid: reqBvid, cid: reqCid);
     }
     if (PlatformUtils.isMobile || Platform.isLinux) {
       final isWiFi = await ConnectivityUtils.isWiFi;
+      if (isClosed || epoch != _queryEpoch) return;
       if (plPlayerController.cacheVideoQa == null) {
         plPlayerController
           ..cacheVideoQa = isWiFi
@@ -1061,10 +1101,16 @@ class VideoDetailController extends GetxController
     }
 
     final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
+    if (isClosed || epoch != _queryEpoch || bvid != reqBvid || cid.value != reqCid) {
+      return;
+    }
 
     if (result case Success(:final response)) {
       data = response;
-      if (data.dash != null) await _supplementVideoQualities();
+      if (data.dash != null) await _supplementVideoQualities(epoch);
+      if (isClosed || epoch != _queryEpoch || bvid != reqBvid || cid.value != reqCid) {
+        return;
+      }
 
       languages.value = data.language?.items;
       currLang.value = data.curLanguage;
@@ -1538,11 +1584,17 @@ class VideoDetailController extends GetxController
     super.onClose();
   }
 
-  void onReset({bool isStein = false}) {
+  void onReset({bool isStein = false, bool resetCover = false}) {
     if (isFileSource) {
       cacheLocalProgress();
     }
 
+    _queryEpoch++;
+    isQuerying = false;
+    videoState.value = false;
+    if (resetCover) {
+      cover.value = '';
+    }
     playedTime = null;
     defaultST = null;
     videoUrl = null;
@@ -1841,6 +1893,49 @@ class VideoDetailController extends GetxController
         ],
       ),
     );
+  }
+
+  /// 解析用于 DLNA / 自定义设备投屏的兼容媒体地址与标题。
+  Future<({String? url, String? title})?> resolveCastPayload({
+    bool showLoading = false,
+  }) async {
+    if (showLoading) SmartDialog.showLoading();
+    try {
+      final res = await VideoHttp.tvPlayUrl(
+        cid: cid.value,
+        objectId: epId ?? aid,
+        playurlType: epId != null ? 2 : 1,
+        qn: currentVideoQa.value?.code,
+      );
+      if (res case Success(:final response)) {
+        final first = response.durl?.firstOrNull;
+        if (first == null || first.playUrls.isEmpty) {
+          return (url: videoUrl, title: _resolveVideoTitle());
+        }
+        return (
+          url: VideoUtils.getCdnUrl(first.playUrls),
+          title: _resolveVideoTitle(),
+        );
+      }
+      return (url: videoUrl, title: _resolveVideoTitle());
+    } finally {
+      if (showLoading) SmartDialog.dismiss();
+    }
+  }
+
+  String? _resolveVideoTitle() {
+    try {
+      if (isUgc) {
+        return Get.find<UgcIntroController>(
+          tag: heroTag,
+        ).videoDetail.value.title;
+      }
+      return Get.find<PgcIntroController>(
+        tag: heroTag,
+      ).videoDetail.value.title;
+    } catch (_) {
+      return null;
+    }
   }
 
   @pragma('vm:notify-debugger-on-exception')

@@ -4,7 +4,7 @@
 > 参考源：  
 > - 原版 APK 反编译 (`Bili-v8.9.0-x1.24.1@bb_show.apk` -> `F:\piliplus\.cache\apk_decompile\`)  
 > - 开源 Agent 框架（已克隆至 `F:\piliplus\third_party\`，`.gitignore` 已忽略）：`rikkahub`、`opencode`、`hermes-agent`  
-> - 本项目现有代码：`F:\piliplus\lib\`（版本基准 `2.2.2+36`）
+> - 本项目现有代码：`F:\piliplus\lib\`（当前版本基准 `2.2.1+41`，详见 `pubspec.yaml`）
 
 ---
 
@@ -82,3 +82,18 @@
     2. *Coarse Pass（粗看）*：采集元信息 + 字幕/AI 总结/弹幕峰值 + 均匀分布低 FPS（默认 6-12 帧）拼图或分段帧；若连图片都不支持的纯文本备用模型，自动调用具备视觉能力的备用模型担任“Visual Eye Subagent”转录画面再交由主模型推理！
     3. *Adaptive Zoom-in Pass（模型驱动按需细看）*：暴露 `inspect_video_frames(source, start_sec, end_sec, fps, max_frames, focus_crop)` 与 `read_video_transcript` 工具，系统提示词明确指导模型“当画面文字看不清、动作转瞬即逝或细节不足时，主动指定起止秒数并提高采样率细看”。
   - **C 盘零污染开发工作流** 固化于文档 `04`（`PUB_CACHE`, `TEMP`, `TMP`, `GRADLE_USER_HOME` 全部映射至 `F:\piliplus\.cache\`）。
+
+---
+
+### Reflection Round 4（第 4 轮演进与修复同步：多主题UI/动效、容器与代理、多任务防崩溃、战报海报与单调版本校验）
+1. **主题图标差异化与全局轻量回弹动效**：
+   - 在 `lib/utils/app_theme_icons.dart`（`AppThemeIcons`）与 `lib/utils/design_style.dart` 为不同 UI 风格提供独立图标映射；在 `lib/common/widgets/motion_widgets.dart` 与 `lib/utils/motion_utils.dart` 统一采用 `AppMotion` 轻回弹曲线，并修复部分界面快速点击侧边选项卡偶发文字重叠。
+2. **后台等待任务挂起、详情页推荐自适应与封面缓存隔离**：
+   - 新增 `BackgroundTaskService`（`lib/services/background_task_service.dart`）支持下载/缓存/上传等耗时操作一键挂起、进度追踪与页面恢复；详情页相关推荐接入 `Grid.computeAdaptiveCrossAxisCount` 解决窄栏卡片拥堵，通过 `VideoDetailController` 按视频隔离封面加载，并移除多余的 `purifyShare` 选项。
+3. **数据战报海报重设计与多任务小窗/画中画加固**：
+   - 重写 `AnalyticsSharePoster`（`lib/common/widgets/share/analytics_share_poster.dart`）支持 4 套视觉风格（`PosterThemeStyle`）、可选封面/作者头、核心指标聚焦面板与透明条对比导出；
+   - 在 `MultitaskWindowManager` 与 `MultitaskOverlay`（`lib/common/widgets/multitask/multitask_overlay.dart`）中修复窗口调节尺寸时 `InheritedWidget` / `Overlay` 与几何边界越界导致的崩溃（`clampBoundsToViewport` / `clampPipBoundsToViewport`），完善 PC 右键菜单与滚轮缩放及移动端侧边半隐藏吸边手势。
+4. **虚拟 Debian Linux 容器与多内核代理（默认关闭）**：
+   - 新增 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）为移动端（Android / iOS）补足可自由下载、启停、联动 `AGY ACP` 的 Debian 容器环境；新增 `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）支持从 GitHub Releases 按需下载更新、多内核切换、订阅解析与节点白名单管理，二者默认均保持关闭且零内置内核体积占用。
+5. **版本检测与 `main` 测试编译规范**：
+   - 升级 `Update.isSameOrNewer`（`lib/utils/update.dart`）与 `lib/scripts/build.ps1`：以三段式 SemVer + 单调递增 `buildCode` 联动比对，并允许在 `main` 分支构建时回溯前缀一致的四段式祖先标签，彻底解决 `2.2.1+40` 对 `v2.2.1.1+40` 误弹窗复发问题；确认直接推送 `main` 仅产出 **GitHub Actions Artifacts** 测试包而不发布 Releases。

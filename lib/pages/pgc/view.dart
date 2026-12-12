@@ -20,6 +20,7 @@ import 'package:PiliPlus/pages/pgc/widgets/pgc_card_v_timeline.dart';
 import 'package:PiliPlus/pages/pgc_index/controller.dart';
 import 'package:PiliPlus/pages/pgc_index/view.dart';
 import 'package:PiliPlus/pages/pgc_index/widgets/pgc_card_v_pgc_index.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -107,50 +108,22 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                           ),
                           const SizedBox(width: 16),
                           Expanded(
-                            child: TabBar(
-                              isScrollable: true,
-                              tabAlignment: TabAlignment.start,
-                              dividerHeight: 0,
-                              overlayColor: const WidgetStatePropertyAll(
-                                Colors.transparent,
+                            child: Builder(
+                              builder: (tabCtx) => DesignTabBar(
+                                controller: DefaultTabController.of(tabCtx),
+                                padding: const EdgeInsets.only(right: 10),
+                                labels: response.map((item) {
+                                  return '${item.date} ${item.isToday == 1 ? '今天' : '周${const [
+                                          '一',
+                                          '二',
+                                          '三',
+                                          '四',
+                                          '五',
+                                          '六',
+                                          '日',
+                                        ][item.dayOfWeek! - 1]}'}';
+                                }).toList(),
                               ),
-                              splashFactory: NoSplash.splashFactory,
-                              padding: const EdgeInsets.only(right: 10),
-                              indicatorPadding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 10,
-                              ),
-                              indicator: BoxDecoration(
-                                color: theme.colorScheme.secondaryContainer,
-                                borderRadius: const BorderRadius.all(
-                                  Radius.circular(20),
-                                ),
-                              ),
-                              indicatorSize: TabBarIndicatorSize.tab,
-                              labelColor:
-                                  theme.colorScheme.onSecondaryContainer,
-                              labelStyle:
-                                  TabBarTheme.of(
-                                    context,
-                                  ).labelStyle?.copyWith(fontSize: 14) ??
-                                  const TextStyle(fontSize: 14),
-                              dividerColor: Colors.transparent,
-                              tabs: response.map(
-                                (item) {
-                                  return Tab(
-                                    text:
-                                        '${item.date} ${item.isToday == 1 ? '今天' : '周${const [
-                                                '一',
-                                                '二',
-                                                '三',
-                                                '四',
-                                                '五',
-                                                '六',
-                                                '日',
-                                              ][item.dayOfWeek! - 1]}'}',
-                                  );
-                                },
-                              ).toList(),
                             ),
                           ),
                         ],
@@ -259,10 +232,9 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                           return Column(
                             children: [
                               ViewSafeArea(
-                                child: TabBar(
-                                  tabs: titles
-                                      .map((title) => Tab(text: title))
-                                      .toList(),
+                                child: DesignTabBar(
+                                  controller: DefaultTabController.of(context),
+                                  labels: titles,
                                   onTap: (index) {
                                     try {
                                       if (!DefaultTabController.of(

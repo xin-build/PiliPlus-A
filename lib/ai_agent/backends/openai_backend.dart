@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:PiliPlus/ai_agent/core/error_and_failover.dart';
 import 'package:PiliPlus/ai_agent/core/reasoning_parser.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:dio/dio.dart';
 
 class AgentToolSchema {
@@ -21,7 +22,7 @@ class AgentToolSchema {
 /// OpenAI Chat Completions 兼容后端（支持流式 SSE、Tool Calls、Reasoning、Vision、Model 探测）
 class OpenAiCompatibleBackend {
   Dio _buildDio(AgentChannel channel, String apiKey) {
-    return Dio(
+    return AgentProxyService.instance.createProxiedDio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 25),
         receiveTimeout: Duration(seconds: channel.timeoutSeconds.clamp(15, 300)),

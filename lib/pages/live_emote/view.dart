@@ -10,6 +10,7 @@ import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/live/live_emote/datum.dart';
 import 'package:PiliPlus/models_new/live/live_emote/emoticon.dart';
 import 'package:PiliPlus/pages/live_emote/controller.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -133,16 +134,16 @@ class _LiveEmotePanelState extends State<LiveEmotePanel>
                     height: 1,
                     color: theme.dividerColor.withValues(alpha: 0.1),
                   ),
-                  TabBar(
-                    controller: _emotePanelController.tabController,
+                  DesignTabBar(
+                    controller: _emotePanelController.tabController!,
                     padding: const EdgeInsets.only(right: 60),
-                    dividerColor: Colors.transparent,
-                    dividerHeight: 0,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    height: 44,
                     isScrollable: true,
                     tabs: response
                         .map(
                           (item) => Padding(
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(6),
                             child: NetworkImgLayer(
                               width: 24,
                               height: 24,

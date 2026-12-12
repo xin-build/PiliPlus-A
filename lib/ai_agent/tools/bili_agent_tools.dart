@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:PiliPlus/ai_agent/backends/openai_backend.dart';
+import 'package:PiliPlus/ai_agent/container/debian_container_service.dart';
 import 'package:PiliPlus/ai_agent/mcp/mcp_client.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/ai_agent/tools/bilibili_extra_tools.dart';
 import 'package:PiliPlus/ai_agent/tools/bilibili_media_social_tools.dart';
 import 'package:PiliPlus/ai_agent/tools/workspace_file_tools.dart';
@@ -180,6 +182,8 @@ class BiliAgentTools {
     'memory_read',
     'memory_search',
     'check_subagent',
+    'linux_container_status',
+    'agent_proxy_status',
   };
 
   List<AgentToolSchema> getSchemas({
@@ -1534,6 +1538,36 @@ class BiliAgentTools {
       );
     }
 
+    list.addAll(const [
+      AgentToolSchema(
+        name: 'linux_container_status',
+        description: '查询虚拟 Debian Linux 容器与容器内 Antigravity ACP 启用/安装/运行状态（默认关闭）。',
+        parameters: {'type': 'object', 'properties': {}},
+      ),
+      AgentToolSchema(
+        name: 'agent_proxy_status',
+        description: '查询 AI Agent 内置多内核代理（Mihomo/sing-box/Xray/FlClash/NekoBox）状态、节点白名单与分流规则概要（默认关闭）。',
+        parameters: {'type': 'object', 'properties': {}},
+      ),
+    ]);
+
+    if (allowWrite) {
+      list.add(
+        const AgentToolSchema(
+          name: 'linux_exec',
+          description: '在已开启的虚拟 Debian Linux 容器内执行 Shell 命令（用于移动/桌面终端任务或测试 agy）。',
+          parameters: {
+            'type': 'object',
+            'properties': {
+              'command': {'type': 'string', 'description': '要执行的 Bash/sh 命令'},
+              'working_dir': {'type': 'string', 'description': '可选容器内工作目录'},
+            },
+            'required': ['command'],
+          },
+        ),
+      );
+    }
+
     if (includeMcp) {
       list.addAll(mcpManager.allToolSchemas);
     }
@@ -1676,6 +1710,65 @@ class BiliAgentTools {
               extraInstruction:
                   arguments['extra_instruction']?.toString() ?? '',
             ),
+          );
+
+        case 'linux_container_status':
+          final ctr = DebianContainerService.instance;
+          final c = ctr.config.value;
+          return AgentToolExecutionResult(
+            text: jsonEncode({
+              'enabled': c.enabled,
+              'lifecycle': ctr.lifecycle.value.name,
+              'suite': c.suite.codename,
+              'arch': c.effectiveArch.debArch,
+              'antigravity_installed': c.antigravityInstalled,
+              'antigravity_version': c.antigravityVersion,
+              'status_message': ctr.statusMessage.value,
+            }),
+          );
+
+        case 'agent_proxy_status':
+          final px = AgentProxyService.instance;
+          final pc = px.config.value;
+          return AgentToolExecutionResult(
+            text: jsonEncode({
+              'enabled': pc.enabled,
+              'running': px.isRunning.value,
+              'active_core': pc.activeCore.name,
+              'core_installed': pc.activeInstalledCore != null,
+              'routing_mode': pc.routingMode.name,
+              'transparent_proxy': pc.transparentProxy,
+              'only_whitelisted_nodes': pc.onlyWhitelistedNodes,
+              'node_count': pc.nodes.length,
+              'selectable_node_count': pc.effectiveSelectableNodes.length,
+              'active_node': pc.activeNode?.name,
+              'rule_count': pc.rules.length,
+              'status_message': px.statusMessage.value,
+            }),
+          );
+
+        case 'linux_exec':
+          final cmd = arguments['command']?.toString() ?? '';
+          final wd = arguments['working_dir']?.toString();
+          final res = await DebianContainerService.instance.exec(
+            cmd,
+            workingDir: wd,
+          );
+          callbacks.recordAudit(
+            action: 'linux_exec',
+            summary: '容器命令: ${_clip(cmd, 60)}',
+            detail: res.combinedOutput,
+            success: res.ok,
+          );
+          return AgentToolExecutionResult(
+            text: jsonEncode({
+              'exit_code': res.exitCode,
+              'backend': res.backendUsed,
+              'duration_ms': res.durationMs,
+              'stdout': res.stdout,
+              'stderr': res.stderr,
+            }),
+            isError: !res.ok,
           );
 
         case 'bili_get_my_profile_and_stats':

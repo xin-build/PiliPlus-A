@@ -14,6 +14,8 @@ import 'package:PiliPlus/pages/common/reply/reply_footer_mixin.dart';
 import 'package:PiliPlus/pages/main_reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
@@ -92,8 +94,7 @@ class _MainReplyPageState extends State<MainReplyPage>
             right: kFloatingActionButtonMargin + padding.right,
             bottom: kFloatingActionButtonMargin + padding.bottom,
           ),
-          child: FloatingActionButton(
-            heroTag: null,
+          child: DesignFab(
             onPressed: () {
               try {
                 feedBack();
@@ -105,7 +106,7 @@ class _MainReplyPageState extends State<MainReplyPage>
               } catch (_) {}
             },
             tooltip: '评论',
-            child: const Icon(Icons.reply),
+            child: const DesignThemeIcon(role: AppIconRole.reply),
           ),
         ),
       ),

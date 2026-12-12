@@ -27,6 +27,8 @@ import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/page.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -368,15 +370,18 @@ class _EpisodePanelState extends State<EpisodePanel>
     final child = Column(
       children: [
         _buildToolbar(),
-        if (_hasSections)
-          TabBar(
-            dividerHeight: 1,
-            isScrollable: true,
-            controller: _tabController,
+        if (_hasSections) ...[
+          DesignTabBar(
+            controller: _tabController!,
             padding: const .only(right: 60),
-            tabs: _sections.map((e) => Tab(text: e.title)).toList(),
-            dividerColor: colorScheme.outline.withValues(alpha: 0.1),
+            labels: _sections.map((e) => e.title ?? '').toList(),
           ),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: colorScheme.outline.withValues(alpha: 0.1),
+          ),
+        ],
         Expanded(child: enableSlide ? slideList() : buildList()),
       ],
     );
@@ -723,9 +728,10 @@ class _EpisodePanelState extends State<EpisodePanel>
     return iconButton(
       iconSize: 22,
       tooltip: isFav ? '取消订阅' : '订阅',
-      icon: isFav
-          ? const Icon(Icons.notifications_off_outlined)
-          : const Icon(Icons.notifications_active_outlined),
+      icon: DesignThemeIcon(
+        role: isFav ? AppIconRole.notificationsOff : AppIconRole.notifications,
+        selected: !isFav,
+      ),
       onPressed: () => _onFavSeason(isFav),
     );
   }
@@ -741,9 +747,12 @@ class _EpisodePanelState extends State<EpisodePanel>
     return iconButton(
       iconSize: 22,
       tooltip: isReversed ? '正序播放' : '倒序播放',
-      icon: isReversed
-          ? const Icon(MdiIcons.sortDescending)
-          : const Icon(MdiIcons.sortAscending),
+      icon: DesignThemeIcon(
+        icon: isReversed
+            ? MdiIcons.sortDescending
+            : MdiIcons.sortAscending,
+        selected: isReversed,
+      ),
       onPressed: () => {_popIfNeeded(), widget.onReverse!()},
     );
   });
@@ -755,9 +764,12 @@ class _EpisodePanelState extends State<EpisodePanel>
       return iconButton(
         iconSize: 22,
         tooltip: reversed ? '顺序' : '倒序',
-        icon: reversed
-            ? const Icon(MdiIcons.sortNumericDescending)
-            : const Icon(MdiIcons.sortNumericAscending),
+        icon: DesignThemeIcon(
+          icon: reversed
+              ? MdiIcons.sortNumericDescending
+              : MdiIcons.sortNumericAscending,
+          selected: reversed,
+        ),
         onPressed: () => setState(() => _setReverse(tabIndex, !reversed)),
       );
     },
@@ -782,19 +794,19 @@ class _EpisodePanelState extends State<EpisodePanel>
         iconButton(
           iconSize: 22,
           tooltip: '跳至顶部',
-          icon: const Icon(Icons.vertical_align_top),
+          icon: const DesignThemeIcon(role: AppIconRole.arrowUp),
           onPressed: _jumpToTop,
         ),
         iconButton(
           iconSize: 22,
           tooltip: '跳至底部',
-          icon: const Icon(Icons.vertical_align_bottom),
+          icon: const DesignThemeIcon(role: AppIconRole.arrowDown),
           onPressed: _jumpToBottom,
         ),
         iconButton(
           iconSize: 22,
           tooltip: '跳至当前',
-          icon: const Icon(Icons.my_location),
+          icon: const DesignThemeIcon(role: AppIconRole.location),
           onPressed: _jumpToCurrent,
         ),
         if (_isUgc) _buildDataReverseBtn,
@@ -804,7 +816,7 @@ class _EpisodePanelState extends State<EpisodePanel>
           iconButton(
             iconSize: 22,
             tooltip: '关闭',
-            icon: const Icon(Icons.close),
+            icon: const DesignThemeIcon(role: AppIconRole.close),
             onPressed: Get.back,
           ),
       ],

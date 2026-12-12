@@ -309,6 +309,30 @@ abstract final class PodcastLauncher {
   static void playPickArchive(PickCard card, PickArchive arc) {
     final item = arc.item;
     final hasPick = card.cardId > Int64.ZERO && card.pickId > Int64.ZERO;
+    List<DetailItem>? syntheticPlaylist;
+    if (!hasPick) {
+      syntheticPlaylist = [
+        for (final m in card.modules)
+          if (m.hasModuleArchive())
+            DetailItem(
+              item: m.moduleArchive.arc.item,
+              arc: BKArchive(
+                title: m.moduleArchive.arc.title,
+                cover: m.moduleArchive.arc.cover,
+                duration: m.moduleArchive.arc.duration,
+              ),
+              owner: Author(
+                mid: m.moduleArchive.arc.owner.mid,
+                name: m.moduleArchive.arc.owner.name,
+              ),
+              stat: BKStat(
+                view: m.moduleArchive.arc.statView.toInt(),
+                reply: m.moduleArchive.arc.statReply.toInt(),
+                viewVtText: m.moduleArchive.arc.statViewVtText,
+              ),
+            ),
+      ];
+    }
     AudioPage.toAudioPage(
       itemType: item.itemType == 0 ? 1 : item.itemType,
       id: hasPick ? card.cardId.toInt() : item.oid.toInt(),
@@ -316,6 +340,9 @@ abstract final class PodcastLauncher {
       subId: item.subId.map((e) => e.toInt()).toList(),
       from: hasPick ? PlaylistSource.PICK_CARD : PlaylistSource.UP_ARCHIVE,
       extraId: hasPick ? card.pickId.toInt() : null,
+      initialPlaylist: syntheticPlaylist != null && syntheticPlaylist.length > 1
+          ? syntheticPlaylist
+          : null,
     );
   }
 

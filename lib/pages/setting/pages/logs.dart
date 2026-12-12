@@ -6,6 +6,7 @@ import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/selection_text.dart';
 import 'package:PiliPlus/services/logger.dart';
+import 'package:PiliPlus/pages/setting/widgets/setting_ui_kit.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -158,31 +159,39 @@ class _LogsPageState extends State<LogsPage> {
         ],
       ),
       body: logsContent.isNotEmpty || _deviceInfo != null
-          ? Padding(
-              padding: EdgeInsets.only(
-                left: padding.left + 12,
-                right: padding.right + 12,
-              ),
-              child: CustomScrollView(
-                slivers: [
-                  if (_deviceInfo != null)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const .only(bottom: 12),
-                        child: _InfoCard(info: _deviceInfo!),
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                final hPad = SettingUiStyle.responsiveHorizontalPadding(
+                  constraints.maxWidth,
+                  viewPadding: padding,
+                );
+                return Padding(
+                  padding: EdgeInsets.only(left: hPad.left, right: hPad.right),
+                  child: CustomScrollView(
+                    slivers: [
+                      if (_deviceInfo != null)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const .only(top: 8, bottom: 12),
+                            child: _InfoCard(info: _deviceInfo!),
+                          ),
+                        ),
+                      SliverPadding(
+                        padding: EdgeInsets.only(
+                          top: _deviceInfo == null ? 8 : 0,
+                          bottom: padding.bottom + 100,
+                        ),
+                        sliver: SliverList.separated(
+                          itemCount: logsContent.length,
+                          itemBuilder: (context, index) =>
+                              _ReportCard(report: logsContent[index]),
+                          separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        ),
                       ),
-                    ),
-                  SliverPadding(
-                    padding: EdgeInsets.only(bottom: padding.bottom + 100),
-                    sliver: SliverList.separated(
-                      itemCount: logsContent.length,
-                      itemBuilder: (context, index) =>
-                          _ReportCard(report: logsContent[index]),
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             )
           : scrollableError,
     );
@@ -443,14 +452,24 @@ class _ReportCard extends StatelessWidget {
 }
 
 Widget _card(List<Widget> contents) {
-  return Card(
-    child: Padding(
-      padding: const .all(12),
-      child: Column(
-        crossAxisAlignment: .stretch,
-        children: contents,
-      ),
-    ),
+  return Builder(
+    builder: (context) {
+      final cs = ColorScheme.of(context);
+      return Card(
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        color: cs.surfaceContainerLow,
+        shape: SettingUiStyle.cardShape(cs),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const .all(14),
+          child: Column(
+            crossAxisAlignment: .stretch,
+            children: contents,
+          ),
+        ),
+      );
+    },
   );
 }
 

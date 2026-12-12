@@ -1,4 +1,5 @@
 import 'package:PiliPlus/models/common/enum_with_label.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +17,12 @@ enum ThemeType implements EnumWithLabel {
     ThemeType.light => ThemeMode.light,
     ThemeType.dark => ThemeMode.dark,
     ThemeType.system => ThemeMode.system,
+  };
+
+  AppIconRole get iconRole => switch (this) {
+    ThemeType.light => AppIconRole.themeLight,
+    ThemeType.dark => AppIconRole.themeDark,
+    ThemeType.system => AppIconRole.themeSystem,
   };
 
   Icon get icon => switch (this) {

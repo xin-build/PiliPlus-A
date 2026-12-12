@@ -1,18 +1,23 @@
+import 'dart:async' show unawaited;
 import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:io' show File, Platform, Process;
 
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/http/creator.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/creator/creator_models.dart';
-import 'package:PiliPlus/services/upload/upos_upload_service.dart';
+import 'package:PiliPlus/services/background_task_service.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/partition_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
-import 'package:dio/dio.dart';
+import 'package:collection/collection.dart' show IterableExtension;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -30,11 +35,11 @@ class PublishEditVideoPage extends StatefulWidget {
 class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
   static const _draftCacheKey = 'creator_video_publish_draft_v1';
 
-  int? get _aid =>
-      widget.editAid ??
-      ((RouteScope.argumentsOf(context) is Map
-          ? RouteScope.argumentsOf(context)['aid']
-          : null) as int?);
+  int? _resolvedAid;
+  String? _initialUploadTaskId;
+  bool _routeArgsInitialized = false;
+
+  int? get _aid => widget.editAid ?? _resolvedAid;
   bool get isEditMode => (_aid ?? 0) > 0;
 
   final _titleController = TextEditingController();
@@ -197,22 +202,108 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
 
   final List<ArchiveVideoPart> _videos = [];
   String? _pendingVideoFilePath;
-  UposUploadProgress? _uploadProgress;
-  CancelToken? _uploadCancelToken;
+  BackgroundTaskEntry? _uploadTask;
+  Worker? _uploadStatusWorker;
 
   @override
   void initState() {
     super.initState();
     _titleController.addListener(_refreshPartitionSuggestions);
     _descController.addListener(_refreshPartitionSuggestions);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_routeArgsInitialized) return;
+    _routeArgsInitialized = true;
+    final args = RouteScope.argumentsOf(context);
+    if (args is Map) {
+      final rawAid = args['aid'];
+      _resolvedAid = rawAid is int
+          ? rawAid
+          : int.tryParse(rawAid?.toString() ?? '');
+      _initialUploadTaskId = args['uploadTaskId']?.toString();
+    }
     _initData();
+    _restoreAttachedUploadIfAny();
+  }
+
+  void _restoreAttachedUploadIfAny() {
+    final bg = BackgroundTaskService.maybeInstance;
+    if (bg == null) return;
+    BackgroundTaskEntry? candidate = bg.findTaskById(_initialUploadTaskId);
+    candidate ??= bg.allTasks.firstWhereOrNull(
+      (t) =>
+          t.kind == BackgroundTaskKind.videoUpload &&
+          t.status.value.isActive,
+    );
+    if (candidate != null) {
+      _attachUploadTask(candidate);
+    }
+  }
+
+  void _attachUploadTask(BackgroundTaskEntry entry) {
+    _uploadStatusWorker?.dispose();
+    _uploadStatusWorker = null;
+    if (entry.status.value == BackgroundTaskStatus.completed) {
+      _applyCompletedUpload(entry, showToast: false);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _uploadTask = entry;
+      _pendingVideoFilePath ??= entry.sourceFilePath;
+    });
+    _uploadStatusWorker = ever<BackgroundTaskStatus>(entry.status, (st) {
+      if (!mounted) return;
+      if (st == BackgroundTaskStatus.completed) {
+        _applyCompletedUpload(entry, showToast: true);
+      } else if (st == BackgroundTaskStatus.failed) {
+        setState(() => _uploadTask = null);
+        SmartDialog.showToast(
+          '上传失败：${entry.errorMessage.value ?? entry.detailText.value}',
+        );
+      } else if (st == BackgroundTaskStatus.cancelled) {
+        setState(() => _uploadTask = null);
+      }
+    });
+  }
+
+  void _applyCompletedUpload(
+    BackgroundTaskEntry entry, {
+    required bool showToast,
+  }) {
+    final completedPart = entry.completedVideoPart;
+    if (!mounted) return;
+    setState(() {
+      if (completedPart != null &&
+          _videos.every((v) => v.filename != completedPart.filename)) {
+        _videos.add(
+          ArchiveVideoPart(
+            cid: completedPart.cid,
+            filename: completedPart.filename,
+            title: completedPart.title,
+            desc: completedPart.desc,
+            index: _videos.length + 1,
+          ),
+        );
+      }
+      if (_uploadTask?.id == entry.id) {
+        _uploadTask = null;
+      }
+    });
+    unawaited(_saveDraft(silent: true));
+    if (showToast && completedPart != null && !entry.isSuspended.value) {
+      SmartDialog.showToast('分 P 上传完成 (${completedPart.filename})');
+    }
   }
 
   @override
   void dispose() {
     _titleController.removeListener(_refreshPartitionSuggestions);
     _descController.removeListener(_refreshPartitionSuggestions);
-    _uploadCancelToken?.cancel();
+    _uploadStatusWorker?.dispose();
     _titleController.dispose();
     _descController.dispose();
     _dynamicController.dispose();
@@ -346,10 +437,33 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
           ..clear()
           ..addAll(savedTags.map((e) => e.toString()));
       }
+      _copyright = (map['copyright'] as num?)?.toInt() ?? 1;
+      _sourceController.text = map['source']?.toString() ?? '';
+      _noReprint = map['noReprint'] == true;
+      _upCloseDanmu = map['upCloseDanmu'] == true;
+      _upCloseReply = map['upCloseReply'] == true;
+      _upSelectionReply = map['upSelectionReply'] == true;
+      final schedMs = (map['scheduledTimeMs'] as num?)?.toInt();
+      if (schedMs != null && schedMs > 0) {
+        _scheduledTime = DateTime.fromMillisecondsSinceEpoch(schedMs);
+      }
+      _coverUrl = map['cover']?.toString() ?? '';
+      _localCoverPreviewPath = map['localCoverPath']?.toString();
+      _pendingVideoFilePath = map['pendingVideoPath']?.toString();
+      final savedVideos = map['videos'];
+      if (savedVideos is List && _videos.isEmpty) {
+        for (final item in savedVideos) {
+          if (item is Map) {
+            _videos.add(
+              ArchiveVideoPart.fromJson(Map<String, dynamic>.from(item)),
+            );
+          }
+        }
+      }
     } catch (_) {}
   }
 
-  Future<void> _saveDraft() async {
+  Future<void> _saveDraft({bool silent = false}) async {
     if (isEditMode) return;
     await GStorage.localCache.put(
       _draftCacheKey,
@@ -359,9 +473,35 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
         'dynamic': _dynamicController.text.trim(),
         'tid': _selectedTid,
         'tags': _tags,
+        'copyright': _copyright,
+        'source': _sourceController.text.trim(),
+        'noReprint': _noReprint,
+        'upCloseDanmu': _upCloseDanmu,
+        'upCloseReply': _upCloseReply,
+        'upSelectionReply': _upSelectionReply,
+        if (_scheduledTime != null)
+          'scheduledTimeMs': _scheduledTime!.millisecondsSinceEpoch,
+        'cover': _coverUrl,
+        if (_localCoverPreviewPath != null)
+          'localCoverPath': _localCoverPreviewPath,
+        if (_pendingVideoFilePath != null)
+          'pendingVideoPath': _pendingVideoFilePath,
+        'videos': _videos
+            .map(
+              (v) => {
+                'cid': v.cid,
+                'filename': v.filename,
+                'title': v.title,
+                'desc': v.desc,
+                'index': v.index,
+              },
+            )
+            .toList(growable: false),
       }),
     );
-    SmartDialog.showToast('已保存本地草稿');
+    if (!silent) {
+      SmartDialog.showToast('已保存本地草稿');
+    }
   }
 
   Future<void> _pickAndUploadVideoPart() async {
@@ -382,50 +522,24 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
       _titleController.text = p.basenameWithoutExtension(filePath);
     }
 
-    final cancelToken = CancelToken();
-    _uploadCancelToken = cancelToken;
-    setState(() {
-      _uploadProgress = UposUploadProgress(
-        phase: UposUploadPhase.preupload,
-        uploadedBytes: 0,
-        totalBytes: file.lengthSync(),
-        currentChunk: 0,
-        totalChunks: 1,
-      );
-    });
+    final partTitle = _videos.isEmpty
+        ? (_titleController.text.trim().isNotEmpty
+            ? _titleController.text.trim()
+            : p.basenameWithoutExtension(filePath))
+        : p.basenameWithoutExtension(filePath);
 
-    try {
-      final uploader = UposUploadService();
-      final result = await uploader.uploadVideoFile(
-        file,
-        cancelToken: cancelToken,
-        onProgress: (prog) {
-          if (mounted) {
-            setState(() => _uploadProgress = prog);
-          }
-        },
-      );
-      if (!mounted) return;
-      setState(() {
-        _videos.add(
-          ArchiveVideoPart(
-            filename: result.filename,
-            title: _videos.isEmpty
-                ? (_titleController.text.trim().isNotEmpty
-                    ? _titleController.text.trim()
-                    : p.basenameWithoutExtension(filePath))
-                : p.basenameWithoutExtension(filePath),
-            index: _videos.length + 1,
-          ),
-        );
-        _uploadCancelToken = null;
-      });
-      SmartDialog.showToast('分 P 上传完成 (${result.filename})');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _uploadProgress = null);
-      SmartDialog.showToast('上传失败：$e');
-    }
+    await _saveDraft(silent: true);
+
+    final entry = BackgroundTaskService.to.startVideoUploadTask(
+      file: file,
+      partTitle: partTitle,
+      partIndex: _videos.length + 1,
+      returnRoute: isEditMode ? '/editVideo' : '/publishVideo',
+      returnArguments: {
+        if (_aid != null) 'aid': _aid,
+      },
+    );
+    _attachUploadTask(entry);
   }
 
   Future<void> _pickAndUploadCover() async {
@@ -512,7 +626,7 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
       return;
     }
     var query = '';
-    await showModalBottomSheet<void>(
+    await showDesignBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -571,7 +685,11 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                                 SmartDialog.showToast('已刷新线上实时分区目录');
                               }
                             },
-                            icon: const Icon(Icons.sync, size: 16),
+                            icon: const DesignThemeIcon(
+                              role: AppIconRole.sync,
+                              icon: Icons.sync,
+                              size: 16,
+                            ),
                             label: const Text('实时同步'),
                           ),
                         ],
@@ -581,7 +699,11 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                         autofocus: false,
                         decoration: InputDecoration(
                           hintText: '搜索分区名称（如 计算机、数码、翻唱、单机...）',
-                          prefixIcon: const Icon(Icons.search, size: 18),
+                          prefixIcon: const DesignThemeIcon(
+                            role: AppIconRole.search,
+                            icon: Icons.search,
+                            size: 18,
+                          ),
                           isDense: true,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
@@ -610,9 +732,19 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                           runSpacing: 6,
                           children: [
                             for (final s in _partitionSuggestions)
-                              ActionChip(
-                                avatar: const Icon(Icons.auto_awesome, size: 14),
-                                label: Text('${s.displayLabel} (匹配:${s.matchedHint})'),
+                              DesignActionChip(
+                                label: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 5,
+                                  children: [
+                                    const DesignThemeIcon(
+                                      role: AppIconRole.sparkle,
+                                      icon: Icons.auto_awesome,
+                                      size: 14,
+                                    ),
+                                    Text('${s.displayLabel} (匹配:${s.matchedHint})'),
+                                  ],
+                                ),
                                 onPressed: () {
                                   setState(() {
                                     _selectedTid = s.tid;
@@ -639,7 +771,7 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                           runSpacing: 6,
                           children: [
                             if (parent.children.isEmpty)
-                              ChoiceChip(
+                              DesignChoiceChip(
                                 label: Text(parent.name),
                                 selected: _selectedTid == parent.id,
                                 onSelected: (_) {
@@ -651,7 +783,7 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                                 },
                               ),
                             for (final child in parent.children)
-                              ChoiceChip(
+                              DesignChoiceChip(
                                 label: Text(child.name),
                                 selected: _selectedTid == child.id,
                                 onSelected: (_) {
@@ -778,14 +910,17 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                 ? '提交中…'
                 : (isEditMode ? '保存修改' : '立即投稿')),
           ),
-          const SizedBox(width: 12),
+          const MultitaskAppBarAction(),
+          const SizedBox(width: 6),
         ],
       ),
-      body: _loadingMeta
-          ? const Center(child: CircularProgressIndicator())
-          : _loadError != null
-              ? Center(child: Text('加载失败：$_loadError'))
-              : ListView(
+      body: SafeArea(
+        top: false,
+        child: _loadingMeta
+            ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+                ? Center(child: Text('加载失败：$_loadError'))
+                : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
                   children: [
                     if (_usingFallbackPartitions) ...[
@@ -799,7 +934,12 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.info_outline, size: 18, color: cs.onSecondaryContainer),
+                              DesignThemeIcon(
+                                role: AppIconRole.about,
+                                icon: Icons.info_outline,
+                                size: 18,
+                                color: cs.onSecondaryContainer,
+                              ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
@@ -836,14 +976,19 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                         borderRadius: BorderRadius.circular(12),
                         side: BorderSide(color: cs.outlineVariant),
                       ),
-                      leading: const Icon(Icons.category_outlined),
+                      leading: DesignThemeIcon.adapt(
+                        const Icon(Icons.category_outlined),
+                      ),
                       title: const Text('投稿分区 *'),
                       subtitle: Text(
                         _selectedTid > 0
                             ? '$_selectedTypeName (tid: $_selectedTid)'
                             : _selectedTypeName,
                       ),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: const DesignThemeIcon(
+                        role: AppIconRole.chevronRight,
+                        icon: Icons.chevron_right,
+                      ),
                       onTap: _showPartitionPicker,
                     ),
                     if (_partitionSuggestions.isNotEmpty) ...[
@@ -853,7 +998,12 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Icon(Icons.auto_awesome, size: 15, color: cs.primary),
+                          DesignThemeIcon(
+                            role: AppIconRole.sparkle,
+                            icon: Icons.auto_awesome,
+                            size: 15,
+                            color: cs.primary,
+                          ),
                           Text(
                             '分区智能识别：',
                             style: theme.textTheme.labelMedium?.copyWith(
@@ -862,12 +1012,21 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                             ),
                           ),
                           for (final s in _partitionSuggestions)
-                            ActionChip(
-                              visualDensity: VisualDensity.compact,
-                              avatar: _selectedTid == s.tid
-                                  ? Icon(Icons.check, size: 14, color: cs.primary)
-                                  : null,
-                              label: Text('${s.displayLabel} #${s.tid}'),
+                            DesignActionChip(
+                              label: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 5,
+                                children: [
+                                  if (_selectedTid == s.tid)
+                                    DesignThemeIcon(
+                                      role: AppIconRole.check,
+                                      icon: Icons.check,
+                                      size: 14,
+                                      color: cs.primary,
+                                    ),
+                                  Text('${s.displayLabel} #${s.tid}'),
+                                ],
+                              ),
                               onPressed: () {
                                 setState(() {
                                   _selectedTid = s.tid;
@@ -906,11 +1065,12 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                     _buildAdvancedSwitches(),
                   ],
                 ),
+      ),
     );
   }
 
   Widget _buildVideoUploadSection(ThemeData theme, ColorScheme cs) {
-    final prog = _uploadProgress;
+    final task = _uploadTask;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -922,45 +1082,89 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
         children: [
           Row(
             children: [
-              Text(
-                '视频文件分 P (${_videos.length})',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Text(
+                  '视频文件分 P (${_videos.length})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               FilledButton.tonalIcon(
-                onPressed: _uploadCancelToken != null ? null : _pickAndUploadVideoPart,
-                icon: const Icon(Icons.file_upload_outlined, size: 18),
+                onPressed: task != null ? null : _pickAndUploadVideoPart,
+                icon: const DesignThemeIcon(
+                  role: AppIconRole.upload,
+                  icon: Icons.file_upload_outlined,
+                  size: 18,
+                ),
                 label: Text(_videos.isEmpty ? '选择视频并上传' : '追加分 P'),
               ),
             ],
           ),
-          if (prog != null && prog.phase != UposUploadPhase.completed) ...[
-            const SizedBox(height: 10),
-            LinearProgressIndicator(value: prog.fraction.clamp(0.0, 1.0)),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Text(
-                  '${prog.phase.name} · 分片 ${prog.currentChunk}/${prog.totalChunks} · ${(prog.fraction * 100).toStringAsFixed(1)}%'
-                  '${prog.speedBytesPerSec > 0 ? ' (${(prog.speedBytesPerSec / 1048576).toStringAsFixed(2)} MB/s)' : ''}',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () {
-                    _uploadCancelToken?.cancel('手动取消');
-                    setState(() {
-                      _uploadCancelToken = null;
-                      _uploadProgress = null;
-                    });
-                  },
-                  child: const Text('取消'),
-                ),
-              ],
-            ),
-          ],
+          if (task != null)
+            Obx(() {
+              if (task.status.value.isFinished) {
+                return const SizedBox.shrink();
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: task.clampedProgress,
+                      minHeight: 5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${task.detailText.value} · ${task.percentLabel}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      TextButton.icon(
+                        onPressed: () {
+                          unawaited(_saveDraft(silent: true));
+                          BackgroundTaskService.to.suspendTask(
+                            task.id,
+                            returnRoute:
+                                isEditMode ? '/editVideo' : '/publishVideo',
+                            returnArguments: {
+                              if (_aid != null) 'aid': _aid,
+                              'uploadTaskId': task.id,
+                            },
+                          );
+                          Navigator.of(context).maybePop();
+                        },
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.pip,
+                          icon: Icons.picture_in_picture_alt_outlined,
+                          size: 15,
+                        ),
+                        label: const Text('挂起后台'),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          BackgroundTaskService.to.cancelTask(task.id);
+                          setState(() => _uploadTask = null);
+                        },
+                        child: const Text('取消'),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            }),
           for (var i = 0; i < _videos.length; i++) ...[
             const SizedBox(height: 8),
             Container(
@@ -973,6 +1177,7 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                 children: [
                   Text('P${i + 1} '),
                   Expanded(
+                    flex: 3,
                     child: TextFormField(
                       initialValue: _videos[i].title,
                       decoration: const InputDecoration(
@@ -983,9 +1188,15 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                       onChanged: (v) => _videos[i].title = v,
                     ),
                   ),
-                  Text(
-                    _videos[i].filename,
-                    style: theme.textTheme.labelSmall?.copyWith(color: cs.outline),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 2,
+                    child: Text(
+                      _videos[i].filename,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(color: cs.outline),
+                    ),
                   ),
                 ],
               ),
@@ -1003,58 +1214,85 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
         color: cs.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Row(
-        children: [
-          ClipRRect(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 360;
+          final coverPreview = ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: _localCoverPreviewPath != null
                 ? Image.file(
                     File(_localCoverPreviewPath!),
-                    width: 128,
-                    height: 80,
+                    width: isNarrow ? 160 : 128,
+                    height: isNarrow ? 100 : 80,
                     fit: BoxFit.cover,
                   )
                 : _coverUrl.isNotEmpty
-                    ? NetworkImgLayer(width: 128, height: 80, src: _coverUrl)
+                    ? NetworkImgLayer(
+                        width: isNarrow ? 160 : 128,
+                        height: isNarrow ? 100 : 80,
+                        src: _coverUrl,
+                      )
                     : Container(
-                        width: 128,
-                        height: 80,
+                        width: isNarrow ? 160 : 128,
+                        height: isNarrow ? 100 : 80,
                         color: cs.surfaceContainerHighest,
-                        child: const Icon(Icons.image_outlined, size: 32),
+                        child: const DesignThemeIcon(
+                          role: AppIconRole.image,
+                          icon: Icons.image_outlined,
+                          size: 32,
+                        ),
                       ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
+          );
+          final coverActions = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _uploadingCover
+                    ? '封面上传中…'
+                    : (_coverUrl.isNotEmpty ? '封面已就绪' : '暂未设置封面'),
+                style: theme.textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _uploadingCover ? null : _pickAndUploadCover,
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(Icons.photo_library_outlined, size: 16),
+                    ),
+                    label: const Text('选图上传'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _uploadingCover ? null : _extractCoverWithFfmpeg,
+                    icon: DesignThemeIcon.adapt(
+                      const Icon(Icons.movie_filter_outlined, size: 16),
+                    ),
+                    label: const Text('视频抽帧作封面'),
+                  ),
+                ],
+              ),
+            ],
+          );
+          if (isNarrow) {
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  _uploadingCover
-                      ? '封面上传中…'
-                      : (_coverUrl.isNotEmpty ? '封面已就绪' : '暂未设置封面'),
-                  style: theme.textTheme.titleSmall,
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: _uploadingCover ? null : _pickAndUploadCover,
-                      icon: const Icon(Icons.photo_library_outlined, size: 16),
-                      label: const Text('选图上传'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _uploadingCover ? null : _extractCoverWithFfmpeg,
-                      icon: const Icon(Icons.movie_filter_outlined, size: 16),
-                      label: const Text('视频抽帧作封面'),
-                    ),
-                  ],
-                ),
+                coverPreview,
+                const SizedBox(height: 10),
+                coverActions,
               ],
-            ),
-          ),
-        ],
+            );
+          }
+          return Row(
+            children: [
+              coverPreview,
+              const SizedBox(width: 12),
+              Expanded(child: coverActions),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1063,13 +1301,15 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(value: 1, label: Text('自制')),
-            ButtonSegment(value: 2, label: Text('转载')),
+        DesignSegmented<int>(
+          expand: false,
+          compact: true,
+          value: _copyright,
+          onChanged: (v) => setState(() => _copyright = v),
+          options: const [
+            DesignSegmentedOption(value: 1, label: '自制'),
+            DesignSegmentedOption(value: 2, label: '转载'),
           ],
-          selected: {_copyright},
-          onSelectionChanged: (val) => setState(() => _copyright = val.first),
         ),
         if (_copyright == 2) ...[
           const SizedBox(height: 10),
@@ -1081,7 +1321,7 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
             ),
           ),
         ] else
-          SwitchListTile(
+          DesignSwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('未经作者授权禁止转载'),
             value: _noReprint,
@@ -1095,30 +1335,48 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _tagInputController,
-                decoration: const InputDecoration(
-                  labelText: '添加标签 (回车或点添加)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-                onSubmitted: (v) => _addTag(v),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final field = TextField(
+              controller: _tagInputController,
+              decoration: const InputDecoration(
+                labelText: '添加标签 (回车或点添加)',
+                isDense: true,
+                border: OutlineInputBorder(),
               ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonal(
+              onSubmitted: (v) => _addTag(v),
+            );
+            final addBtn = FilledButton.tonal(
               onPressed: () => _addTag(_tagInputController.text),
               child: const Text('添加'),
-            ),
-            const SizedBox(width: 6),
-            TextButton(
+            );
+            final recBtn = TextButton(
               onPressed: _fetchRecommendedTags,
               child: const Text('智能推荐'),
-            ),
-          ],
+            );
+            if (constraints.maxWidth < 360) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  field,
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [recBtn, const SizedBox(width: 6), addBtn],
+                  ),
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: field),
+                const SizedBox(width: 8),
+                addBtn,
+                const SizedBox(width: 6),
+                recBtn,
+              ],
+            );
+          },
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -1127,6 +1385,12 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
           children: [
             for (final t in _tags)
               InputChip(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    AppDesign.of(context).cardRadius,
+                  ),
+                  side: BorderSide(color: AppDesign.of(context).hairlineColor),
+                ),
                 label: Text(t),
                 onDeleted: () => setState(() => _tags.remove(t)),
               ),
@@ -1138,7 +1402,7 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
             spacing: 6,
             children: [
               for (final rec in _recommendedTags.where((e) => !_tags.contains(e)))
-                ActionChip(
+                DesignActionChip(
                   label: Text('+ $rec'),
                   onPressed: () => _addTag(rec),
                 ),
@@ -1168,19 +1432,19 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
   Widget _buildAdvancedSwitches() {
     return Column(
       children: [
-        SwitchListTile(
+        DesignSwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('关闭弹幕'),
           value: _upCloseDanmu,
           onChanged: (v) => setState(() => _upCloseDanmu = v),
         ),
-        SwitchListTile(
+        DesignSwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('关闭评论'),
           value: _upCloseReply,
           onChanged: (v) => setState(() => _upCloseReply = v),
         ),
-        SwitchListTile(
+        DesignSwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('开启精选评论'),
           value: _upSelectionReply,
@@ -1188,7 +1452,10 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
         ),
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.schedule),
+          leading: const DesignThemeIcon(
+            role: AppIconRole.timer,
+            icon: Icons.schedule,
+          ),
           title: const Text('定时发布'),
           subtitle: Text(
             _scheduledTime == null
@@ -1198,7 +1465,10 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
           trailing: _scheduledTime != null
               ? IconButton(
                   onPressed: () => setState(() => _scheduledTime = null),
-                  icon: const Icon(Icons.clear),
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.close,
+                    icon: Icons.clear,
+                  ),
                 )
               : null,
           onTap: () async {

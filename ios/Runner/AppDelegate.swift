@@ -16,5 +16,11 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PipPlugin") {
       PipPlugin.register(with: registrar)
     }
+    if let linuxRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "LinuxContainerPlugin") {
+      LinuxContainerPlugin.register(with: linuxRegistrar)
+    }
+    if let proxyRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "AgentProxyPlugin") {
+      AgentProxyPlugin.register(with: proxyRegistrar)
+    }
   }
 }

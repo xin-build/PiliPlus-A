@@ -29,7 +29,11 @@ class DisabledIcon extends SingleChildRenderObjectWidget {
     return RenderMaskedIcon(
       disable: disable,
       iconSize: iconSize ?? icon?.size ?? iconTheme.size ?? 24.0,
-      color: color ?? icon?.color ?? iconTheme.color!,
+      color:
+          color ??
+          icon?.color ??
+          iconTheme.color ??
+          ColorScheme.of(context).onSurfaceVariant,
       strokeCap: strokeCap,
       lineLengthScale: lineLengthScale,
     );
@@ -42,7 +46,11 @@ class DisabledIcon extends SingleChildRenderObjectWidget {
     renderObject
       ..disable = disable
       ..iconSize = iconSize ?? icon?.size ?? iconTheme.size ?? 24.0
-      ..color = color ?? icon?.color ?? iconTheme.color!
+      ..color =
+          color ??
+          icon?.color ??
+          iconTheme.color ??
+          ColorScheme.of(context).onSurfaceVariant
       ..strokeCap = strokeCap
       ..lineLengthScale = lineLengthScale;
   }

@@ -191,6 +191,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
       onRefresh: controller.onRefresh,
       isClampingScrollPhysics: widget.isNested,
       child: CustomScrollView(
+        cacheExtent: 600,
         key: ValueKey(scrollController.hashCode),
         controller: scrollController,
         physics: const AlwaysScrollableScrollPhysics(),

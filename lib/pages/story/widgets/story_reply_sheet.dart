@@ -15,7 +15,9 @@ import 'package:PiliPlus/pages/common/reply/vote/reply_vote_mixin.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -250,11 +252,10 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
       _ctr.activeSubReplyTargetId.value = secondId;
       return;
     }
-    showModalBottomSheet<void>(
+    showDesignBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.82,
         child: VideoReplyReplyPanel(
@@ -310,7 +311,10 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
                       _ctr.activeSubReplyRoot.value = null;
                       _ctr.activeSubReplyTargetId.value = null;
                     },
-                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                    icon: const DesignThemeIcon(
+                      role: AppIconRole.back,
+                      size: 20,
+                    ),
                   ),
                   Text(
                     '回复详情 (${subRoot.count})',
@@ -323,7 +327,10 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
                     IconButton(
                       tooltip: '关闭面板',
                       onPressed: widget.onClose,
-                      icon: const Icon(Icons.close_rounded, size: 20),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.close,
+                        size: 20,
+                      ),
                     ),
                 ],
               ),
@@ -390,12 +397,22 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
               ),
             ),
             const SizedBox(width: 8),
-            ActionChip(
-              visualDensity: VisualDensity.compact,
-              avatar: Icon(Icons.sort_rounded, size: 15, color: cs.primary),
-              label: Text(
-                sort == ReplySortType.time ? '按最新' : '按热度',
-                style: const TextStyle(fontSize: 12),
+            DesignActionChip(
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  DesignThemeIcon(
+                    role: AppIconRole.sort,
+                    icon: Icons.sort_rounded,
+                    size: 15,
+                    color: cs.primary,
+                  ),
+                  Text(
+                    sort == ReplySortType.time ? '按最新' : '按热度',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
               ),
               onPressed: _ctr.queryBySort,
             ),
@@ -407,20 +424,22 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
                 feedBack();
                 _ctr.openRichComposer(null);
               },
-              icon: const Icon(Icons.add_comment_outlined, size: 19),
+              icon: DesignThemeIcon.adapt(
+                const Icon(Icons.add_comment_outlined, size: 19),
+              ),
             ),
             IconButton(
               tooltip: '刷新评论',
               visualDensity: VisualDensity.compact,
               onPressed: _ctr.onRefresh,
-              icon: const Icon(Icons.refresh_rounded, size: 19),
+              icon: const DesignThemeIcon(role: AppIconRole.refresh, size: 19),
             ),
             if (widget.onClose != null)
               IconButton(
                 tooltip: '收起',
                 visualDensity: VisualDensity.compact,
                 onPressed: widget.onClose,
-                icon: const Icon(Icons.close_rounded, size: 20),
+                icon: const DesignThemeIcon(role: AppIconRole.close, size: 20),
               ),
           ],
         );
@@ -529,7 +548,7 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
       child: Center(
         child: TextButton.icon(
           onPressed: _ctr.onLoadMore,
-          icon: const Icon(Icons.expand_more_rounded, size: 18),
+          icon: const DesignThemeIcon(role: AppIconRole.chevronDown, size: 18),
           label: const Text('加载更多评论', style: TextStyle(fontSize: 12)),
         ),
       ),
@@ -578,7 +597,10 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
                   ),
                   GestureDetector(
                     onTap: () => _ctr.inlineReplyTarget.value = null,
-                    child: const Icon(Icons.close_rounded, size: 16),
+                    child: const DesignThemeIcon(
+                      role: AppIconRole.close,
+                      size: 16,
+                    ),
                   ),
                 ],
               ),
@@ -591,8 +613,8 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
                 visualDensity: VisualDensity.compact,
                 onPressed: () =>
                     _ctr.openRichComposer(_ctr.inlineReplyTarget.value),
-                icon: Icon(
-                  Icons.emoji_emotions_outlined,
+                icon: DesignThemeIcon(
+                  role: AppIconRole.emoji,
                   color: cs.onSurfaceVariant,
                   size: 20,
                 ),
@@ -633,7 +655,7 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.send_rounded, size: 18),
+                      : const DesignThemeIcon(role: AppIconRole.send, size: 18),
                 );
               }),
             ],
@@ -665,11 +687,10 @@ class StoryReplySheet {
       tag: tag,
     );
     try {
-      await showModalBottomSheet<void>(
+      await showDesignBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        showDragHandle: true,
         builder: (_) => FractionallySizedBox(
           heightFactor: 0.78,
           child: StoryReplyPanel(

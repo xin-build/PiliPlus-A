@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
@@ -81,19 +82,13 @@ class _FavPanelState extends State<FavPanel> {
                   return ListTile(
                     onTap: isFull ? null : onTap,
                     dense: true,
-                    leading: BiliUtils.isPublicFav(item.attr)
-                        ? isFull
-                              ? Icon(
-                                  Icons.folder_outlined,
-                                  color: colorScheme.outline,
-                                )
-                              : const Icon(Icons.folder_outlined)
-                        : isFull
-                        ? Icon(
-                            Icons.lock_outline,
-                            color: colorScheme.outline,
-                          )
-                        : const Icon(Icons.lock_outline),
+                    leading: DesignThemeIcon(
+                      role: BiliUtils.isPublicFav(item.attr)
+                          ? AppIconRole.folder
+                          : AppIconRole.lock,
+                      selected: isChecked,
+                      color: isFull ? colorScheme.outline : null,
+                    ),
                     minLeadingWidth: 0,
                     title: Text(item.title),
                     subtitle: Text(
@@ -103,10 +98,10 @@ class _FavPanelState extends State<FavPanel> {
                     trailing: isFull
                         ? Padding(
                             padding: const .only(right: 8),
-                            child: Icon(
+                            child: DesignThemeIcon(
+                              role: AppIconRole.minus,
                               size: 21.6,
                               color: colorScheme.outline,
-                              Icons.indeterminate_check_box_outlined,
                             ),
                           )
                         : Transform.scale(
@@ -142,7 +137,7 @@ class _FavPanelState extends State<FavPanel> {
           leading: IconButton(
             tooltip: '关闭',
             onPressed: Get.back,
-            icon: const Icon(Icons.close_outlined),
+            icon: const DesignThemeIcon(role: AppIconRole.close),
           ),
           title: const Text('添加到收藏夹'),
           actions: [
@@ -158,7 +153,10 @@ class _FavPanelState extends State<FavPanel> {
                   setState(() {});
                 }
               }),
-              icon: Icon(Icons.add, color: colorScheme.primary),
+              icon: DesignThemeIcon(
+                role: AppIconRole.add,
+                color: colorScheme.primary,
+              ),
               label: const Text('新建收藏夹'),
               style: const ButtonStyle(
                 visualDensity: .compact,

@@ -9,6 +9,8 @@ import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/emote/emote.dart';
 import 'package:PiliPlus/models_new/emote/package.dart';
 import 'package:PiliPlus/pages/emote/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:get/get.dart';
@@ -152,20 +154,20 @@ class _EmotePanelState extends State<EmotePanel>
                                   'https://www.bilibili.com/h5/mall/emoji-package/home?navhide=1&${ThemeUtils.themeUrl(theme.isDark)}',
                             },
                           ),
-                          icon: const Icon(Icons.settings),
+                          icon: const DesignThemeIcon(role: AppIconRole.settings),
                         ),
                       ),
                       Expanded(
-                        child: TabBar(
-                          controller: _emotePanelController.tabController,
+                        child: DesignTabBar(
+                          controller: _emotePanelController.tabController!,
                           padding: const EdgeInsets.only(right: 60),
-                          dividerColor: Colors.transparent,
-                          dividerHeight: 0,
+                          labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                          height: 44,
                           isScrollable: true,
                           tabs: response
                               .map(
                                 (e) => Padding(
-                                  padding: const EdgeInsets.all(8),
+                                  padding: const EdgeInsets.all(6),
                                   child: NetworkImgLayer(
                                     width: 24,
                                     height: 24,

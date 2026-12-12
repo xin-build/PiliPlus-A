@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// https://github.com/qq326646683/interactiveviewer_gallery
@@ -23,7 +24,10 @@ class HeroDialogRoute<T> extends PageRoute<T> {
   String? get barrierLabel => null;
 
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 300);
+  Duration get transitionDuration => AppMotion.scaleDuration(
+    const Duration(milliseconds: 240),
+    minMs: 70,
+  );
 
   @override
   bool get maintainState => true;

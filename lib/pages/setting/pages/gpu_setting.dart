@@ -2,8 +2,11 @@ import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/pages/setting/widgets/setting_ui_kit.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/services/gpu/gpu_device_manager.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -119,7 +122,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
         title: const Text('渲染 GPU 与硬件性能配置'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
+            icon: const DesignThemeIcon(role: AppIconRole.refresh),
             tooltip: '重新探测与硬件校验',
             onPressed: () => _loadGpus(force: true),
           ),
@@ -127,22 +130,21 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
       ),
       body: _isLoading && _manager.adapters.isEmpty
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          : SettingResponsiveBody(
               children: [
                 if (!isDesktop) ...[
                   _buildMobilePlatformCard(theme, colorScheme),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                 ] else ...[
                   _buildModeSelector(theme, colorScheme),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   _buildGpuList(theme, colorScheme),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   _buildVerificationCard(theme, colorScheme),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   if (isWindows) ...[
                     _buildPerformanceOptimizationCard(theme, colorScheme),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                   ],
                 ],
               ],
@@ -151,43 +153,11 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
   }
 
   Widget _buildMobilePlatformCard(ThemeData theme, ColorScheme colorScheme) {
-    return Card(
-      elevation: 0,
-      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.4),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.phone_android, color: colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  '移动端统一硬件调度已启用',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '当前运行在 ${Platform.operatingSystem} 平台。移动端由芯片底层的硬件图形子系统 (Vulkan / OpenGL ES / Metal) 配合 MediaCodec / VideoToolbox 自动完成零拷贝硬件解码与画面呈现，已全局处于最佳低功耗与高性能状态，无需手动指定物理显卡。',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SettingBannerCard(
+      icon: Icons.phone_android,
+      title: '移动端统一硬件调度已启用',
+      subtitle:
+          '当前运行在 ${Platform.operatingSystem} 平台。移动端由芯片底层的硬件图形子系统 (Vulkan / OpenGL ES / Metal) 配合 MediaCodec / VideoToolbox 自动完成零拷贝硬件解码与画面呈现，已全局处于最佳低功耗与高性能状态，无需手动指定物理显卡。',
     );
   }
 
@@ -207,47 +177,38 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
       {'key': 'custom', 'label': '手动指定', 'desc': '锁定指定显卡'},
     ];
 
-    return Card(
-      elevation: 0,
-      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.tune, color: colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  'GPU 渲染调度策略',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+    return DesignSurfaceCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const SettingIconBadge(icon: Icons.tune, size: 32, iconSize: 18),
+              const SizedBox(width: 10),
+              Text(
+                'GPU 渲染调度策略',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: modes.map((m) {
-                final isSelected = _currentMode == m['key'];
-                return ChoiceChip(
-                  label: Text(m['label']!),
-                  selected: isSelected,
-                  onSelected: (selected) {
-                    if (selected) _changeMode(m['key']!);
-                  },
-                );
-              }).toList(),
-            ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: modes.map((m) {
+              final isSelected = _currentMode == m['key'];
+              return DesignChoiceChip(
+                label: Text(m['label']!),
+                selected: isSelected,
+                onSelected: (selected) {
+                  if (selected) _changeMode(m['key']!);
+                },
+              );
+            }).toList(),
+          ),
             const SizedBox(height: 10),
             Text(
               _getModeDescription(_currentMode),
@@ -257,7 +218,6 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -312,13 +272,11 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
         ),
         const SizedBox(height: 8),
         if (adapters.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '暂未探测到物理显卡，请点击右上角刷新重试。',
-                style: TextStyle(color: colorScheme.outline),
-              ),
+          DesignSurfaceCard(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              '暂未探测到物理显卡，请点击右上角刷新重试。',
+              style: TextStyle(color: colorScheme.outline),
             ),
           )
         else
@@ -331,28 +289,14 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: InkWell(
+              child: DesignSurfaceCard(
                 onTap: () => _selectGpu(adapter),
-                borderRadius: BorderRadius.circular(16),
-                child: Card(
-                  elevation: isCurrentTarget ? 2 : 0,
-                  color: isCurrentTarget
-                      ? colorScheme.primaryContainer.withValues(alpha: 0.25)
-                      : colorScheme.surfaceContainerHighest.withValues(
-                          alpha: 0.3,
-                        ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                      color: isCurrentTarget
-                          ? colorScheme.primary
-                          : colorScheme.outlineVariant.withValues(alpha: 0.4),
-                      width: isCurrentTarget ? 2 : 1,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
+                color: isCurrentTarget
+                    ? colorScheme.primaryContainer.withValues(alpha: 0.28)
+                    : null,
+                borderColor: isCurrentTarget ? colorScheme.primary : null,
+                padding: const EdgeInsets.all(14),
+                child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
@@ -410,8 +354,9 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                             if (isCurrentTarget)
                               Row(
                                 children: [
-                                  Icon(
-                                    Icons.check_circle,
+                                  DesignThemeIcon(
+                                    role: AppIconRole.checkCircle,
+                                    selected: true,
                                     size: 16,
                                     color: colorScheme.primary,
                                   ),
@@ -438,8 +383,6 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                         ),
                       ],
                     ),
-                  ),
-                ),
               ),
             );
           }),
@@ -468,7 +411,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
         icon = Icons.memory;
         color = colorScheme.primary;
     }
-    return Icon(icon, color: color, size: 22);
+    return DesignThemeIcon(icon: icon, color: color, size: 22);
   }
 
   Widget _buildTypeBadge(GpuAdapterInfo adapter, ColorScheme colorScheme) {
@@ -500,28 +443,24 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
   Widget _buildVerificationCard(ThemeData theme, ColorScheme colorScheme) {
     final verification = _manager.verifyWithHardware();
 
-    return Card(
-      elevation: 0,
+    return DesignSurfaceCard(
       color: verification.verified
           ? Colors.green.withValues(alpha: 0.08)
           : Colors.amber.withValues(alpha: 0.08),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: verification.verified
-              ? Colors.green.withValues(alpha: 0.4)
-              : Colors.amber.withValues(alpha: 0.4),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+      borderColor: verification.verified
+          ? Colors.green.withValues(alpha: 0.38)
+          : Colors.amber.withValues(alpha: 0.38),
+      padding: const EdgeInsets.all(16),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(
-                  verification.verified ? Icons.verified : Icons.warning_amber,
+                DesignThemeIcon(
+                  role: verification.verified
+                      ? AppIconRole.verified
+                      : AppIconRole.warning,
+                  selected: verification.verified,
                   color: verification.verified ? Colors.green : Colors.amber,
                 ),
                 const SizedBox(width: 8),
@@ -542,7 +481,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
                 ),
                 TextButton.icon(
                   onPressed: () => _loadGpus(force: true),
-                  icon: const Icon(Icons.sync, size: 16),
+                  icon: const DesignThemeIcon(role: AppIconRole.sync, size: 16),
                   label: const Text('重新比对'),
                 ),
               ],
@@ -579,7 +518,6 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
             ],
           ],
         ),
-      ),
     );
   }
 
@@ -587,89 +525,83 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
     ThemeData theme,
     ColorScheme colorScheme,
   ) {
-    return Card(
-      elevation: 0,
-      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.speed, color: colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  'PC 深度渲染与性能调优',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+    return DesignSurfaceCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const SettingIconBadge(icon: Icons.speed, size: 32, iconSize: 18),
+              const SizedBox(width: 10),
+              Text(
+                'PC 深度渲染与性能调优',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          DesignSwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Direct3D 11 Flip 翻转呈现模型'),
+            subtitle: const Text(
+              '利用 DXGI 翻转交换链递交画面，降低窗口化和双显卡切换时的微掉帧（推荐开启）。修改后从下次播放开始生效。',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: _d3d11FlipModel,
+            onChanged: (val) async {
+              setState(() => _d3d11FlipModel = val);
+              await GStorage.setting.put(SettingBoxKey.d3d11FlipModel, val);
+              await PlPlayerController.instance?.applyGpuSettings();
+              SmartDialog.showToast(
+                val ? '已开启 Flip 呈现，下次播放时生效' : '已关闭 Flip 呈现，下次播放时生效',
+              );
+            },
+          ),
+          const Divider(height: 16),
+          DesignSwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('显存预算自适应 (Adaptive VRAM)'),
+            subtitle: const Text(
+              '仅在核显、虚拟显卡或显存低于 2GB 时限制前向缓存，避免挤占共享内存。独立显卡保持你设置的缓冲大小。下次播放时生效。',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: _adaptiveGpuVram,
+            onChanged: (val) async {
+              setState(() => _adaptiveGpuVram = val);
+              await GStorage.setting.put(SettingBoxKey.adaptiveGpuVram, val);
+              await PlPlayerController.instance?.applyGpuSettings();
+              SmartDialog.showToast(
+                val
+                    ? '已开启显存预算自适应，下次播放时生效'
+                    : '已关闭显存预算自适应，下次播放时生效',
+              );
+            },
+          ),
+          const Divider(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DesignThemeIcon(
+                role: AppIconRole.aiAgent,
+                size: 16,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '同卡零拷贝硬解协同：当选择特定 GPU 时，MPV D3D11VA 解码器与渲染器自动强制绑定到同一物理设备，彻底消除跨 PCIe 总线内存搬运延迟。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.primary,
+                    fontSize: 11,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Direct3D 11 Flip 翻转呈现模型'),
-              subtitle: const Text(
-                '利用 DXGI 翻转交换链递交画面，降低窗口化和双显卡切换时的微掉帧（推荐开启）。修改后从下次播放开始生效。',
-                style: TextStyle(fontSize: 12),
               ),
-              value: _d3d11FlipModel,
-              onChanged: (val) async {
-                setState(() => _d3d11FlipModel = val);
-                await GStorage.setting.put(SettingBoxKey.d3d11FlipModel, val);
-                await PlPlayerController.instance?.applyGpuSettings();
-                SmartDialog.showToast(
-                  val ? '已开启 Flip 呈现，下次播放时生效' : '已关闭 Flip 呈现，下次播放时生效',
-                );
-              },
-            ),
-            const Divider(height: 16),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('显存预算自适应 (Adaptive VRAM)'),
-              subtitle: const Text(
-                '仅在核显、虚拟显卡或显存低于 2GB 时限制前向缓存，避免挤占共享内存。独立显卡保持你设置的缓冲大小。下次播放时生效。',
-                style: TextStyle(fontSize: 12),
-              ),
-              value: _adaptiveGpuVram,
-              onChanged: (val) async {
-                setState(() => _adaptiveGpuVram = val);
-                await GStorage.setting.put(SettingBoxKey.adaptiveGpuVram, val);
-                await PlPlayerController.instance?.applyGpuSettings();
-                SmartDialog.showToast(
-                  val
-                      ? '已开启显存预算自适应，下次播放时生效'
-                      : '已关闭显存预算自适应，下次播放时生效',
-                );
-              },
-            ),
-            const Divider(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.auto_awesome, size: 16, color: colorScheme.primary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    '同卡零拷贝硬解协同：当选择特定 GPU 时，MPV D3D11VA 解码器与渲染器自动强制绑定到同一物理设备，彻底消除跨 PCIe 总线内存搬运延迟。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.primary,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }

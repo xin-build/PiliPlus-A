@@ -4,6 +4,8 @@ import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/models/common/reply/reply_search_type.dart';
 import 'package:PiliPlus/pages/video/reply_search_item/child/view.dart';
 import 'package:PiliPlus/pages/video/reply_search_item/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,7 +44,7 @@ class _ReplySearchPageState extends State<ReplySearchPage> {
           IconButton(
             tooltip: '搜索',
             onPressed: _controller.submit,
-            icon: const Icon(Icons.search, size: 22),
+            icon: const DesignThemeIcon(role: AppIconRole.search, size: 22),
           ),
           const SizedBox(width: 10),
         ],
@@ -58,7 +60,7 @@ class _ReplySearchPageState extends State<ReplySearchPage> {
             border: InputBorder.none,
             suffixIcon: IconButton(
               tooltip: '清空',
-              icon: const Icon(Icons.clear, size: 22),
+              icon: const DesignThemeIcon(role: AppIconRole.close, size: 22),
               onPressed: _controller.onClear,
             ),
           ),
@@ -68,19 +70,16 @@ class _ReplySearchPageState extends State<ReplySearchPage> {
       body: ViewSafeArea(
         child: Column(
           children: [
-            TabBar(
+            DesignTabBar(
               controller: _controller.tabController,
-              tabs: const [
-                Tab(text: '视频'),
-                Tab(text: '专栏'),
-              ],
-              onTap: (index) {
-                if (!_controller.tabController.indexIsChanging) {
-                  if (index == 0) {
-                    _controller.videoCtr.animateToTop();
-                  } else {
-                    _controller.articleCtr.animateToTop();
-                  }
+              isScrollable: false,
+              padding: EdgeInsets.zero,
+              labels: const ['视频', '专栏'],
+              onSameTabTap: (index) {
+                if (index == 0) {
+                  _controller.videoCtr.animateToTop();
+                } else {
+                  _controller.articleCtr.animateToTop();
                 }
               },
             ),

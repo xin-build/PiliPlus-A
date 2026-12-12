@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -36,6 +37,29 @@ abstract final class ShareUtils {
       );
     } catch (e) {
       SmartDialog.showToast(e.toString());
+    }
+  }
+
+  /// 调用系统原生分享面板直接分享 PNG 海报字节（桌面端降级复制到剪贴板提示）
+  static Future<void> shareImageBytes(
+    Uint8List bytes, {
+    String fileName = 'piliplus_share.png',
+    String? text,
+  }) async {
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(bytes, mimeType: 'image/png', name: fileName)],
+          text: text,
+          sharePositionOrigin: await sharePositionOrigin,
+        ),
+      );
+    } catch (e) {
+      if (text != null && text.isNotEmpty) {
+        Utils.copyText(text);
+      } else {
+        SmartDialog.showToast(e.toString());
+      }
     }
   }
 }

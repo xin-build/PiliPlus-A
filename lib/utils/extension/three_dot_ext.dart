@@ -4,38 +4,40 @@ import 'package:PiliPlus/grpc/bilibili/app/im/v1.pb.dart'
 import 'package:PiliPlus/pages/common/common_whisper_controller.dart';
 import 'package:PiliPlus/pages/contact/view.dart';
 import 'package:PiliPlus/pages/whisper_settings/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 extension ThreeDotItemTypeExt on ThreeDotItemType {
-  Icon get icon => switch (this) {
-    ThreeDotItemType.THREE_DOT_ITEM_TYPE_MSG_SETTING => const Icon(
-      Icons.settings,
+  Widget get icon => switch (this) {
+    ThreeDotItemType.THREE_DOT_ITEM_TYPE_MSG_SETTING => const DesignThemeIcon(
+      role: AppIconRole.settings,
       size: 20,
     ),
-    ThreeDotItemType.THREE_DOT_ITEM_TYPE_READ_ALL => const Icon(
-      Icons.cleaning_services,
+    ThreeDotItemType.THREE_DOT_ITEM_TYPE_READ_ALL => const DesignThemeIcon(
+      role: AppIconRole.clean,
       size: 20,
     ),
-    ThreeDotItemType.THREE_DOT_ITEM_TYPE_CLEAR_LIST => const Icon(
-      Icons.delete_forever_outlined,
+    ThreeDotItemType.THREE_DOT_ITEM_TYPE_CLEAR_LIST => const DesignThemeIcon(
+      role: AppIconRole.delete,
       size: 20,
     ),
-    ThreeDotItemType.THREE_DOT_ITEM_TYPE_UP_HELPER => const Icon(
-      Icons.live_tv,
+    ThreeDotItemType.THREE_DOT_ITEM_TYPE_UP_HELPER => const DesignThemeIcon(
+      role: AppIconRole.live,
       size: 20,
     ),
-    ThreeDotItemType.THREE_DOT_ITEM_TYPE_CONTACTS => const Icon(
-      Icons.account_box_outlined,
+    ThreeDotItemType.THREE_DOT_ITEM_TYPE_CONTACTS => const DesignThemeIcon(
+      role: AppIconRole.mine,
       size: 20,
     ),
-    ThreeDotItemType.THREE_DOT_ITEM_TYPE_FANS_GROUP_HELPER => const Icon(
-      Icons.notifications_none,
-      size: 20,
-    ),
-    _ => const Icon(MdiIcons.circleMedium, size: 20),
+    ThreeDotItemType.THREE_DOT_ITEM_TYPE_FANS_GROUP_HELPER =>
+      const DesignThemeIcon(
+        role: AppIconRole.notifications,
+        size: 20,
+      ),
+    _ => const DesignThemeIcon(icon: MdiIcons.circleMedium, size: 20),
   };
 
   void action({

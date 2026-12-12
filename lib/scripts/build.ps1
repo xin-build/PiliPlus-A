@@ -11,9 +11,28 @@ try {
 
     # Detect release version from tag if available (e.g. v2.1.4.1 or release-2.1.4.1)
     $tagVersion = $null
+    $ancestorTagVersion = $null
     $targetTag = if ($env:tag) { $env:tag } elseif ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { $null }
     if ($targetTag -and ($targetTag -match 'v?(\d+\.\d+\.\d+(\.\d+)?)')) {
         $tagVersion = $matches[1]
+    }
+    if (-not $tagVersion) {
+        $exactTag = (git describe --tags --exact-match HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $exactTag) {
+            $exactStr = ($exactTag | Out-String).Trim()
+            if ($exactStr -match 'v?(\d+\.\d+\.\d+(\.\d+)?)') {
+                $tagVersion = $matches[1]
+            }
+        }
+    }
+    if (-not $tagVersion) {
+        $ancestorTag = (git describe --tags --abbrev=0 HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $ancestorTag) {
+            $ancestorStr = ($ancestorTag | Out-String).Trim()
+            if ($ancestorStr -match 'v?(\d+\.\d+\.\d+\.\d+)') {
+                $ancestorTagVersion = $matches[1]
+            }
+        }
     }
 
     $updatedContent = foreach ($line in (Get-Content -Path 'pubspec.yaml' -Encoding UTF8)) {
@@ -24,7 +43,13 @@ try {
             } else {
                 $semverPubVersion = $rawPubVersion
             }
-            $baseVersionName = if ($tagVersion) { $tagVersion } else { $semverPubVersion }
+            $baseVersionName = if ($tagVersion) {
+                $tagVersion
+            } elseif ($ancestorTagVersion -and $ancestorTagVersion.StartsWith("$semverPubVersion.")) {
+                $ancestorTagVersion
+            } else {
+                $semverPubVersion
+            }
             $versionName = $baseVersionName
             if ($Arg -eq 'android') {
                 $versionName += '-' + $commitHash.Substring(0, 9)

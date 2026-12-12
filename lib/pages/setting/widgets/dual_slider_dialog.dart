@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,62 +45,84 @@ class _DualSliderDialogState extends State<DualSliderDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    final cs = Theme.of(context).colorScheme;
+    return DesignAlertDialog(
       title: widget.title,
       contentPadding: const EdgeInsets.only(
-        top: 20,
-        left: 8,
-        right: 8,
-        bottom: 8,
+        top: 12,
+        left: 16,
+        right: 16,
+        bottom: 10,
       ),
-      content: Column(
-        mainAxisSize: .min,
-        children: [
-          widget.description1,
-          Builder(
-            builder: (context) {
-              return Slider(
-                value: _tempValue1,
-                min: widget.min,
-                max: widget.max,
-                divisions: widget.divisions,
-                label:
-                    '${_tempValue1.toStringAsFixed(widget.precise)}${widget.suffix}',
-                onChanged: (double value) {
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: .min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: widget.description1),
+                Text(
+                  '${_tempValue1.toStringAsFixed(widget.precise)}${widget.suffix}',
+                  style: TextStyle(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            Slider(
+              value: _tempValue1.clamp(widget.min, widget.max),
+              min: widget.min,
+              max: widget.max,
+              divisions: widget.divisions,
+              label:
+                  '${_tempValue1.toStringAsFixed(widget.precise)}${widget.suffix}',
+              onChanged: (double value) {
+                setState(() {
                   _tempValue1 = value.toPrecision(widget.precise);
-                  (context as Element).markNeedsBuild();
-                },
-              );
-            },
-          ),
-          widget.description2,
-          Builder(
-            builder: (context) {
-              return Slider(
-                value: _tempValue2,
-                min: widget.min,
-                max: widget.max,
-                divisions: widget.divisions,
-                label:
-                    '${_tempValue2.toStringAsFixed(widget.precise)}${widget.suffix}',
-                onChanged: (double value) {
+                });
+              },
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: widget.description2),
+                Text(
+                  '${_tempValue2.toStringAsFixed(widget.precise)}${widget.suffix}',
+                  style: TextStyle(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            Slider(
+              value: _tempValue2.clamp(widget.min, widget.max),
+              min: widget.min,
+              max: widget.max,
+              divisions: widget.divisions,
+              label:
+                  '${_tempValue2.toStringAsFixed(widget.precise)}${widget.suffix}',
+              onChanged: (double value) {
+                setState(() {
                   _tempValue2 = value.toPrecision(widget.precise);
-                  (context as Element).markNeedsBuild();
-                },
-              );
-            },
-          ),
-        ],
+                });
+              },
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(
           onPressed: Navigator.of(context).pop,
           child: Text(
             '取消',
-            style: TextStyle(color: Theme.of(context).colorScheme.outline),
+            style: TextStyle(color: cs.outline),
           ),
         ),
-        TextButton(
+        FilledButton.tonal(
           onPressed: () => Navigator.pop(context, (_tempValue1, _tempValue2)),
           child: const Text('确定'),
         ),

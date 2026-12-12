@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/pages/fav/pgc/child_view.dart';
 import 'package:PiliPlus/pages/fav/pgc/controller.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -39,51 +40,23 @@ class _FavPgcPageState extends State<FavPgcPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Expanded(
-              child: TabBar(
-                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-                splashFactory: NoSplash.splashFactory,
+              child: DesignTabBar(
                 isScrollable: true,
-                tabAlignment: TabAlignment.start,
                 controller: _tabController,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
-                dividerHeight: 0,
-                indicatorWeight: 0,
-                indicatorPadding: const EdgeInsets.symmetric(
-                  horizontal: 3,
-                  vertical: 8,
-                ),
-                indicator: BoxDecoration(
-                  color: theme.colorScheme.secondaryContainer,
-                  borderRadius: const BorderRadius.all(Radius.circular(20)),
-                ),
-                indicatorSize: TabBarIndicatorSize.tab,
-                labelStyle:
-                    TabBarTheme.of(
-                      context,
-                    ).labelStyle?.copyWith(fontSize: 14) ??
-                    const TextStyle(fontSize: 14),
-                labelColor: theme.colorScheme.onSecondaryContainer,
-                unselectedLabelColor: theme.colorScheme.outline,
-                tabs: const [
-                  Tab(text: '想看'),
-                  Tab(text: '在看'),
-                  Tab(text: '看过'),
-                ],
-                onTap: (index) {
+                labels: const ['想看', '在看', '看过'],
+                onSameTabTap: (index) {
                   try {
-                    if (!_tabController.indexIsChanging) {
-                      RouteScope.findScoped<FavPgcController>(
-                        context,
-                        '${widget.type}${index + 1}',
-                      ).scrollController.animToTop();
-                    }
+                    RouteScope.findScoped<FavPgcController>(
+                      context,
+                      '${widget.type}${index + 1}',
+                    ).scrollController.animToTop();
                   } catch (_) {}
                 },
               ),

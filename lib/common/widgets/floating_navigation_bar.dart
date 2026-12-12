@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
 const double _kMaxLabelTextScaleFactor = 1.3;
@@ -377,18 +378,24 @@ class NavigationIndicator extends StatelessWidget {
   final double height;
 
   static final _anim = Tween<double>(
-    begin: .5,
+    begin: .72,
     end: 1.0,
-  ).chain(CurveTween(curve: Curves.easeInOutCubicEmphasized));
+  );
 
   @override
   Widget build(BuildContext context) {
+    final fadeDuration = AppMotion.scaleDuration(
+      const Duration(milliseconds: 65),
+      minMs: 25,
+      maxMs: 110,
+    );
     return AnimatedBuilder(
       animation: animation,
       builder: (context, child) {
-        final double scale = animation.isDismissed
-            ? 0.0
-            : _anim.evaluate(animation);
+        final t = AppMotion.popCurve.transform(
+          animation.value.clamp(0.0, 1.0),
+        );
+        final double scale = animation.isDismissed ? 0.0 : _anim.transform(t);
 
         return Transform(
           alignment: Alignment.center,
@@ -402,7 +409,7 @@ class NavigationIndicator extends StatelessWidget {
         builder: (context, child) {
           return _SelectableAnimatedBuilder(
             isSelected: animation.isForwardOrCompleted,
-            duration: const Duration(milliseconds: 100),
+            duration: fadeDuration,
             alwaysDoFullAnimation: true,
             builder: (context, fadeAnimation) {
               return FadeTransition(
@@ -481,8 +488,8 @@ class _DestinationLayoutAnimationBuilder extends StatelessWidget {
       case NavigationDestinationLabelBehavior.onlyShowSelected:
         return _CurvedAnimationBuilder(
           animation: info.selectedAnimation,
-          curve: Curves.easeInOutCubicEmphasized,
-          reverseCurve: Curves.easeInOutCubicEmphasized.flipped,
+          curve: AppMotion.decelerateCurve,
+          reverseCurve: Curves.easeOutCubic,
           builder: builder,
         );
     }

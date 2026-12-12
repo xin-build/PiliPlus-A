@@ -10,6 +10,7 @@ import 'package:PiliPlus/models_new/live/live_contribution_rank/item.dart';
 import 'package:PiliPlus/pages/live_room/contribution_rank/controller.dart';
 import 'package:PiliPlus/pages/member/widget/medal_widget.dart';
 import 'package:PiliPlus/utils/color_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -55,21 +56,18 @@ class _ContributionRankPanelState extends State<ContributionRankPanel>
       children: [
         SizedBox(
           height: 45,
-          child: TabBar(
+          child: DesignTabBar(
             controller: _tabController,
-            tabs: LiveContributionRankType.values
-                .map((e) => Tab(text: e.title))
+            isScrollable: false,
+            padding: EdgeInsets.zero,
+            labels: LiveContributionRankType.values
+                .map((e) => e.title)
                 .toList(),
-            dividerColor: Theme.of(
-              context,
-            ).colorScheme.outline.withValues(alpha: 0.3),
-            onTap: (index) {
-              if (!_tabController.indexIsChanging) {
-                Get.find<ContributionRankController>(
-                  tag:
-                      '${widget.roomId}${LiveContributionRankType.values[index].name}',
-                ).scrollController.animToTop();
-              }
+            onSameTabTap: (index) {
+              Get.find<ContributionRankController>(
+                tag:
+                    '${widget.roomId}${LiveContributionRankType.values[index].name}',
+              ).scrollController.animToTop();
             },
           ),
         ),

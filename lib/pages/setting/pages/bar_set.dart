@@ -2,6 +2,9 @@ import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/reorder_mixin.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models/common/enum_with_label.dart';
+import 'package:PiliPlus/pages/setting/widgets/setting_ui_kit.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -18,7 +21,6 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
   late final String key;
   late final String title;
   late final List<Pair<EnumWithLabel, bool>> list;
-  late EdgeInsets padding;
 
   @override
   void initState() {
@@ -37,13 +39,6 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
         if (!savedIndices.contains(bar.index))
           Pair(first: bar, second: selected.isEmpty),
     ];
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final viewPad = MediaQuery.viewPaddingOf(context);
-    padding = .only(top: 10, right: viewPad.right + 34, bottom: viewPad.bottom);
   }
 
   Future<void> saveEdit() async {
@@ -70,39 +65,62 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
 
   @override
   Widget build(BuildContext context) {
+    final viewPad = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
       appBar: AppBar(
         title: Text('$title编辑'),
         actions: [
           TextButton(onPressed: onReset, child: const Text('重置')),
-          TextButton(onPressed: saveEdit, child: const Text('保存')),
+          FilledButton.tonal(
+            onPressed: saveEdit,
+            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+            child: const Text('保存'),
+          ),
           const SizedBox(width: 12),
         ],
       ),
-      body: ReorderableListView(
-        onReorderItem: onReorderItem,
-        proxyDecorator: proxyDecorator,
-        footer: Padding(
-          padding: padding,
-          child: const Align(
-            alignment: Alignment.centerRight,
-            child: Text('*长按拖动排序'),
-          ),
-        ),
-        children: list
-            .map(
-              (e) => CheckboxListTile(
-                key: ValueKey(e.first),
-                value: e.second,
-                onChanged: (bool? value) {
-                  e.second = value!;
-                  setState(() {});
-                },
-                title: Text(e.first.label),
-                secondary: const Icon(Icons.drag_indicator_rounded),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final hPad = SettingUiStyle.responsiveHorizontalPadding(
+            constraints.maxWidth,
+            viewPadding: viewPad,
+          );
+          return Padding(
+            padding: EdgeInsets.only(left: hPad.left, right: hPad.right),
+            child: ReorderableListView(
+              padding: EdgeInsets.only(top: 10, bottom: viewPad.bottom + 36),
+              onReorderItem: onReorderItem,
+              proxyDecorator: proxyDecorator,
+              header: const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: SettingBannerCard(
+                  icon: Icons.reorder_rounded,
+                  title: '自定义导航显示与排列顺序',
+                  subtitle: '勾选需要保留的标签，长按右侧手柄上下拖拽调整先后顺序；至少保留一项。',
+                ),
               ),
-            )
-            .toList(),
+              children: list
+                  .map(
+                    (e) => DesignSurfaceCard(
+                      key: ValueKey(e.first),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: CheckboxListTile(
+                        value: e.second,
+                        onChanged: (bool? value) {
+                          e.second = value!;
+                          setState(() {});
+                        },
+                        title: Text(e.first.label),
+                        secondary: const DesignThemeIcon(
+                          role: AppIconRole.dragHandle,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          );
+        },
       ),
     );
   }

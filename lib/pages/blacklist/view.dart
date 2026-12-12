@@ -15,7 +15,9 @@ import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/blacklist/list.dart';
 import 'package:PiliPlus/pages/blacklist/controller.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -73,9 +75,11 @@ class _BlackListPageState extends State<BlackListPage>
       appBar: AppBar(title: const Text('黑名单管理')),
       body: Column(
         children: [
-          TabBar(
+          DesignTabBar(
             controller: _tabController,
-            tabs: _BlockType.values.map((e) => Tab(text: e.label)).toList(),
+            isScrollable: false,
+            padding: EdgeInsets.zero,
+            labels: _BlockType.values.map((e) => e.label).toList(),
           ),
           Expanded(
             child: tabBarView(
@@ -176,15 +180,15 @@ class _BlackListPageState extends State<BlackListPage>
           spacing: kFloatingActionButtonMargin,
           mainAxisSize: .min,
           children: [
-            FloatingActionButton(
+            DesignFab(
               tooltip: '导入/导出',
               onPressed: _showImportExportDialog,
-              child: const Icon(Icons.swap_vert, size: 26),
+              child: const DesignThemeIcon(role: AppIconRole.sort, size: 24),
             ),
-            FloatingActionButton(
+            DesignFab(
               tooltip: '添加',
               onPressed: _showAddMidDialog,
-              child: const Icon(Icons.add),
+              child: const DesignThemeIcon(role: AppIconRole.add),
             ),
           ],
         ),

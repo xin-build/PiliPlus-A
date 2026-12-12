@@ -3,6 +3,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,28 +15,30 @@ class NetworkImgLayer extends StatelessWidget {
     required this.width,
     required this.height,
     this.type = .def,
-    this.fadeOutDuration = const Duration(milliseconds: 120),
-    this.fadeInDuration = const Duration(milliseconds: 120),
+    this.fadeOutDuration,
+    this.fadeInDuration,
     this.quality = 1,
     this.borderRadius = Style.mdRadius,
     this.getPlaceHolder,
     this.fit = .cover,
     this.alignment = .center,
     this.cacheWidth,
+    this.gaplessPlayback = false,
   });
 
   final String? src;
   final double width;
   final double height;
   final ImageType type;
-  final Duration fadeOutDuration;
-  final Duration fadeInDuration;
+  final Duration? fadeOutDuration;
+  final Duration? fadeInDuration;
   final int quality;
   final BorderRadius borderRadius;
   final ValueGetter<Widget>? getPlaceHolder;
   final BoxFit fit;
   final Alignment alignment;
   final bool? cacheWidth;
+  final bool gaplessPlayback;
 
   static Color? reduceLuxColor = Pref.reduceLuxColor;
   static bool reduce = false;
@@ -70,8 +73,12 @@ class NetworkImgLayer extends StatelessWidget {
     } else {
       memCacheHeight = height.cacheSize(context);
     }
+    if (memCacheWidth == null && memCacheHeight == null) {
+      memCacheWidth = width.cacheSize(context);
+      memCacheHeight = height.cacheSize(context);
+    }
     return CachedNetworkImage(
-      gaplessPlayback: true,
+      gaplessPlayback: gaplessPlayback,
       imageUrl: ImageUtils.thumbnailUrl(src, quality),
       width: width,
       height: height,
@@ -79,8 +86,8 @@ class NetworkImgLayer extends StatelessWidget {
       memCacheHeight: memCacheHeight,
       fit: fit,
       alignment: alignment,
-      fadeOutDuration: fadeOutDuration,
-      fadeInDuration: fadeInDuration,
+      fadeOutDuration: fadeOutDuration ?? AppMotion.imageFadeDuration,
+      fadeInDuration: fadeInDuration ?? AppMotion.imageFadeDuration,
       filterQuality: FilterQuality.low,
       placeholder: (_, _) =>
           getPlaceHolder?.call() ??

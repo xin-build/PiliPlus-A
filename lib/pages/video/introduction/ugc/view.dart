@@ -29,6 +29,7 @@ import 'package:PiliPlus/pages/video/introduction/ugc/widgets/page.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/season.dart';
 import 'package:PiliPlus/pages/video/widgets/video_detailed_stats_sheet.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_colors.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
@@ -173,7 +174,9 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                         ? const SizedBox.shrink()
                         : Center(
                             child: TextButton.icon(
-                              icon: const Icon(Icons.refresh),
+                              icon: const DesignThemeIcon(
+                                role: AppIconRole.refresh,
+                              ),
                               onPressed: () {
                                 introController
                                   ..status.value = true
@@ -236,9 +239,9 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
             alignment: .middle,
             child: Padding(
               padding: const .only(right: 2),
-              child: Icon(
+              child: DesignThemeIcon(
+                role: AppIconRole.about,
                 size: 13,
-                Icons.error_outline,
                 color: colorScheme.outline,
               ),
             ),
@@ -381,14 +384,14 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                       clipBehavior: .none,
                       alignment: Alignment.center,
                       children: [
-                        Icon(
-                          Icons.shield_outlined,
+                        DesignThemeIcon(
+                          role: AppIconRole.privacy,
                           size: 16,
                           color: colorScheme.onSecondaryContainer,
                         ),
-                        Icon(
-                          Icons.play_arrow_rounded,
-                          size: 12,
+                        DesignThemeIcon(
+                          role: AppIconRole.play,
+                          size: 10,
                           color: colorScheme.onSecondaryContainer,
                         ),
                       ],
@@ -849,17 +852,14 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                       shape: .circle,
                       color: colorScheme.surface,
                     ),
-                    child: item.official?.type == 0
-                        ? const Icon(
-                            Icons.offline_bolt,
-                            color: BiliColors.yellow,
-                            size: 14,
-                          )
-                        : const Icon(
-                            Icons.offline_bolt,
-                            color: Colors.lightBlueAccent,
-                            size: 14,
-                          ),
+                    child: DesignThemeIcon(
+                      role: AppIconRole.bolt,
+                      selected: true,
+                      color: item.official?.type == 0
+                          ? BiliColors.yellow
+                          : Colors.lightBlueAccent,
+                      size: 14,
+                    ),
                   ),
                 ),
               Positioned(

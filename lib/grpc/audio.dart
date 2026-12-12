@@ -288,4 +288,22 @@ abstract final class AudioGrpc {
       PlayHistoryResp.fromBuffer,
     );
   }
+
+  static Future<LoadingState<EventResp>> playHistoryAdd({
+    required PlayItem item,
+    Int64? progress,
+    Int64? duration,
+    int playStyle = 0,
+  }) {
+    return GrpcReq.request(
+      GrpcUrl.audioPlayHistoryAdd,
+      PlayHistoryAddReq(
+        item: item,
+        progress: progress,
+        duration: duration,
+        playStyle: playStyle,
+      ),
+      EventResp.fromBuffer,
+    );
+  }
 }

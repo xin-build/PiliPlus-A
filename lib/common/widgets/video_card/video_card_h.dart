@@ -9,6 +9,7 @@ import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/horizontal_video_model.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/partition_utils.dart';
@@ -39,111 +40,166 @@ class VideoCardH extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      type: .transparency,
-      child: Stack(
-        clipBehavior: .none,
-        children: [
-          InkWell(
-            onLongPress: onLongPress,
-            onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-            onTap: onTap ?? () => pushVideoH(videoItem),
-            child: Padding(
-              padding: const .symmetric(
-                horizontal: Style.safeSpace,
+    final tokens = AppDesign.of(context);
+    final Widget card = LayoutBuilder(
+      builder: (context, cardConstraints) {
+        final availW = cardConstraints.maxWidth.isFinite
+            ? cardConstraints.maxWidth
+            : 400.0;
+        final isCompactTile = availW < 330.0;
+        final EdgeInsets innerPad = tokens.isMaterial
+            ? EdgeInsets.symmetric(
+                horizontal: isCompactTile ? 8.0 : Style.safeSpace,
                 vertical: 5,
-              ),
-              child: Row(
-                crossAxisAlignment: .start,
-                children: [
-                  AspectRatio(
-                    aspectRatio: Style.aspectRatio,
-                    child: LayoutBuilder(
-                      builder: (context, boxConstraints) {
-                        final double maxWidth = boxConstraints.maxWidth;
-                        final double maxHeight = boxConstraints.maxHeight;
+              )
+            : EdgeInsets.all(isCompactTile ? 6.0 : 8.0);
+        final double outerMarginH =
+            tokens.isMaterial ? 0.0 : (isCompactTile ? 8.0 : Style.safeSpace);
+        final double gap = isCompactTile ? 8.0 : 10.0;
 
-                        final progress = videoItem.progress;
+        Widget buildThumb() => LayoutBuilder(
+          builder: (context, boxConstraints) {
+            final double maxWidth = boxConstraints.maxWidth;
+            final double maxHeight = boxConstraints.maxHeight;
 
-                        return Stack(
-                          clipBehavior: .none,
-                          children: [
-                            NetworkImgLayer(
-                              src: videoItem.cover,
-                              width: maxWidth,
-                              height: maxHeight,
-                            ),
-                            if (videoItem.badge case final badge?)
-                              PBadge(
-                                text: badge,
-                                top: 6.0,
-                                right: 6.0,
-                                type: switch (badge) {
-                                  '充电专属' => .error,
-                                  _ => .primary,
-                                },
-                              ),
-                            if (progress != null && progress != 0) ...[
-                              PBadge(
-                                text: progress == -1
-                                    ? '已看完'
-                                    : '${DurationUtils.formatDuration(progress)}/${DurationUtils.formatDuration(videoItem.duration)}',
-                                right: 6,
-                                bottom: 8,
-                                type: .gray,
-                              ),
-                              Positioned(
-                                left: 0,
-                                bottom: 0,
-                                right: 0,
-                                child: VideoProgressIndicator(
-                                  color: theme.colorScheme.primary,
-                                  backgroundColor:
-                                      theme.colorScheme.secondaryContainer,
-                                  progress: progress == -1
-                                      ? 1
-                                      : progress / videoItem.duration,
-                                ),
-                              ),
-                            ] else if (videoItem.duration > 0)
-                              PBadge(
-                                text: DurationUtils.formatDuration(
-                                  videoItem.duration,
-                                ),
-                                right: 6.0,
-                                bottom: 6.0,
-                                type: .gray,
-                              ),
-                          ],
-                        );
-                      },
+            final progress = videoItem.progress;
+
+            return Stack(
+              clipBehavior: .none,
+              children: [
+                NetworkImgLayer(
+                  key: ValueKey('vch_${videoItem.bvid}_${videoItem.cover}'),
+                  src: videoItem.cover,
+                  width: maxWidth,
+                  height: maxHeight,
+                  borderRadius: tokens.isMaterial
+                      ? Style.mdRadius
+                      : BorderRadius.all(
+                          Radius.circular(tokens.isFluent ? 4.0 : 12.0),
+                        ),
+                ),
+                if (videoItem.badge case final badge?)
+                  PBadge(
+                    text: badge,
+                    top: 6.0,
+                    right: 6.0,
+                    type: switch (badge) {
+                      '充电专属' => .error,
+                      _ => .primary,
+                    },
+                  ),
+                if (progress != null && progress != 0) ...[
+                  PBadge(
+                    text: progress == -1
+                        ? '已看完'
+                        : '${DurationUtils.formatDuration(progress)}/${DurationUtils.formatDuration(videoItem.duration)}',
+                    right: 6,
+                    bottom: 8,
+                    type: .gray,
+                  ),
+                  Positioned(
+                    left: 0,
+                    bottom: 0,
+                    right: 0,
+                    child: VideoProgressIndicator(
+                      color: theme.colorScheme.primary,
+                      backgroundColor: theme.colorScheme.secondaryContainer,
+                      progress: progress == -1
+                          ? 1
+                          : progress / videoItem.duration,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  content(theme),
-                ],
+                ] else if (videoItem.duration > 0)
+                  PBadge(
+                    text: DurationUtils.formatDuration(videoItem.duration),
+                    right: 6.0,
+                    bottom: 6.0,
+                    type: .gray,
+                  ),
+              ],
+            );
+          },
+        );
+
+        // 当容器极窄时，限制封面最大宽度比例（<= 42%），确保标题与元数据区拥有可读空间
+        final Widget thumbSlot = isCompactTile
+            ? SizedBox(
+                width: (availW - outerMarginH * 2 - innerPad.horizontal - gap)
+                    .clamp(120.0, 400.0) *
+                    0.41,
+                child: AspectRatio(
+                  aspectRatio: Style.aspectRatio,
+                  child: buildThumb(),
+                ),
+              )
+            : AspectRatio(
+                aspectRatio: Style.aspectRatio,
+                child: buildThumb(),
+              );
+
+        final inner = Stack(
+          clipBehavior: .none,
+          children: [
+            DesignInteractive(
+              borderRadius: tokens.isMaterial
+                  ? null
+                  : BorderRadius.all(
+                      Radius.circular(tokens.isFluent ? 8.0 : 18.0),
+                    ),
+              onLongPress: onLongPress,
+              onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
+              onTap: onTap ?? () => pushVideoH(videoItem),
+              child: Padding(
+                padding: innerPad,
+                child: Row(
+                  crossAxisAlignment: .start,
+                  children: [
+                    thumbSlot,
+                    SizedBox(width: gap),
+                    content(theme, compact: isCompactTile),
+                  ],
+                ),
               ),
             ),
-          ),
-          Positioned(
-            bottom: 0,
-            right: 12,
-            width: 29,
-            height: 29,
-            child: VideoPopupMenu(
-              iconSize: 17,
-              videoItem: videoItem,
-              onRemove: onRemove,
+            Positioned(
+              bottom: 0,
+              right: isCompactTile ? 6 : 12,
+              width: 29,
+              height: 29,
+              child: VideoPopupMenu(
+                iconSize: 17,
+                videoItem: videoItem,
+                onRemove: onRemove,
+              ),
             ),
+          ],
+        );
+
+        if (tokens.isMaterial) {
+          return Material(type: .transparency, child: inner);
+        }
+        return Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: outerMarginH,
+            vertical: 4,
           ),
-        ],
-      ),
+          child: Card(
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            color: tokens.cardColor,
+            shape: tokens.cardShape(radius: tokens.isFluent ? 8.0 : 18.0),
+            clipBehavior: Clip.antiAlias,
+            child: inner,
+          ),
+        );
+      },
     );
+    return card;
   }
 
-  Widget content(ThemeData theme) {
+  Widget content(ThemeData theme, {bool compact = false}) {
     String pubdate = DateFormatUtils.dateFormat(videoItem.pubdate!);
-    if (pubdate != '') pubdate += '  ';
+    if (pubdate != '') pubdate += compact ? ' ' : '  ';
     return Expanded(
       child: Column(
         crossAxisAlignment: .start,
@@ -159,9 +215,11 @@ class VideoCardH extends StatelessWidget {
                         (e) => TextSpan(
                           text: e.text,
                           style: TextStyle(
-                            fontSize: theme.textTheme.bodyMedium!.fontSize,
-                            height: 1.42,
-                            letterSpacing: 0.3,
+                            fontSize: compact
+                                ? 13
+                                : theme.textTheme.bodyMedium!.fontSize,
+                            height: compact ? 1.32 : 1.42,
+                            letterSpacing: compact ? 0.1 : 0.3,
                             color: e.isEm
                                 ? theme.colorScheme.primary
                                 : theme.colorScheme.onSurface,
@@ -178,9 +236,11 @@ class VideoCardH extends StatelessWidget {
                 videoItem.title,
                 textAlign: .start,
                 style: TextStyle(
-                  fontSize: theme.textTheme.bodyMedium!.fontSize,
-                  height: 1.42,
-                  letterSpacing: 0.3,
+                  fontSize: compact
+                      ? 13
+                      : theme.textTheme.bodyMedium!.fontSize,
+                  height: compact ? 1.32 : 1.42,
+                  letterSpacing: compact ? 0.1 : 0.3,
                 ),
                 maxLines: 2,
                 overflow: .ellipsis,
@@ -190,7 +250,7 @@ class VideoCardH extends StatelessWidget {
             "$pubdate${videoItem.owner.name}",
             maxLines: 1,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: compact ? 11.5 : 12,
               height: 1,
               color: theme.colorScheme.outline,
               overflow: .ellipsis,
@@ -204,12 +264,13 @@ class VideoCardH extends StatelessWidget {
                   type: .play,
                   value: videoItem.stat.view,
                 ),
-                const SizedBox(width: 8),
+                SizedBox(width: compact ? 6 : 8),
                 StatWidget(
                   type: .danmaku,
                   value: videoItem.stat.danmu,
                 ),
-                if (Pref.showCardPartitionBadge &&
+                if (!compact &&
+                    Pref.showCardPartitionBadge &&
                     (videoItem.resolvedTname?.isNotEmpty ?? false)) ...[
                   const SizedBox(width: 6),
                   Flexible(
@@ -220,7 +281,7 @@ class VideoCardH extends StatelessWidget {
                     ),
                   ),
                 ],
-                const SizedBox(width: 24),
+                SizedBox(width: compact ? 20 : 24),
               ],
             ),
           ],

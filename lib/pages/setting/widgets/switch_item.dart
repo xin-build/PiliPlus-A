@@ -1,5 +1,7 @@
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -86,53 +88,165 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final titleStyle =
         widget.titleStyle ??
         theme.textTheme.titleMedium!.copyWith(
-          color: widget.onTap != null && !val
-              ? theme.colorScheme.outline
-              : null,
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          color: widget.onTap != null && !val ? cs.outline : null,
         );
     final subTitleStyle = theme.textTheme.labelMedium!.copyWith(
-      color: theme.colorScheme.outline,
+      color: cs.outline,
     );
 
-    final switchBtn = Transform.scale(
-      scale: 0.8,
-      alignment: .centerRight,
-      child: Switch(
-        value: val,
-        onChanged: switchChange,
-      ),
+    final IconData? leadingData = widget.leading == null
+        ? null
+        : DesignThemeIcon.extractIconData(widget.leading!);
+    final leadingIcon = widget.leading == null
+        ? null
+        : SizedBox(
+            width: 28,
+            child: Center(
+              child: IconTheme(
+                data: IconThemeData(
+                  size: 21,
+                  color: val ? cs.primary : cs.onSurfaceVariant,
+                ),
+                child: DesignThemeIcon.adapt(widget.leading!, selected: val),
+              ),
+            ),
+          );
+
+    final tokens = AppDesign.of(context);
+    final switchBtn = DesignSwitch(
+      value: val,
+      onChanged: switchChange,
+      compact: true,
     );
 
     final subtitle = widget.getSubtitle?.call() ?? widget.subtitle;
+    final hasSubAction = widget.onTap != null;
 
-    Widget child(Widget? trailing) => ListTile(
-      contentPadding: widget.contentPadding,
-      enabled: widget.onTap == null ? true : val,
-      onTap: widget.onTap == null ? switchChange : () => widget.onTap!(context),
-      title: Text(widget.title, style: titleStyle),
-      subtitle: subtitle != null
-          ? Text(subtitle, style: subTitleStyle)
-          : null,
-      leading: widget.leading,
-      trailing: trailing,
-    );
+    Widget child(Widget? trailing) {
+      if (!tokens.isMaterial) {
+        final effectiveTrailing =
+            trailing ??
+            (widget.isSplit && hasSubAction
+                ? DesignThemeIcon(
+                    role: AppIconRole.tune,
+                    size: tokens.isFluent ? 16 : 18,
+                    color: val ? cs.primary : cs.outline,
+                  )
+                : null);
+        final Widget? styledLeading = widget.leading == null
+            ? null
+            : (leadingData != null
+                  ? DesignSettingIconBadge(
+                      icon: leadingData,
+                      active: val,
+                    )
+                  : SizedBox(
+                      width: tokens.isMiuix ? 30 : 24,
+                      child: Center(
+                        child: IconTheme(
+                          data: IconThemeData(
+                            size: tokens.isFluent ? 18 : 20,
+                            color: val ? cs.primary : cs.onSurfaceVariant,
+                          ),
+                          child: DesignThemeIcon.adapt(
+                            widget.leading!,
+                            selected: val,
+                          ),
+                        ),
+                      ),
+                    ));
+        return DesignInteractive(
+          onTap: hasSubAction ? () => widget.onTap!(context) : switchChange,
+          borderRadius: BorderRadius.all(
+            Radius.circular(tokens.controlRadius),
+          ),
+          enablePressScale: true,
+          child: Padding(
+            padding:
+                widget.contentPadding ??
+                EdgeInsets.symmetric(
+                  horizontal: tokens.isMiuix ? 18 : 16,
+                  vertical: tokens.isMiuix ? 12 : 10,
+                ),
+            child: Row(
+              children: [
+                if (styledLeading != null) ...[
+                  styledLeading,
+                  SizedBox(width: tokens.isMiuix ? 14 : 12),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.title,
+                        style: titleStyle.copyWith(
+                          fontSize: tokens.isMiuix
+                              ? 15.5
+                              : (tokens.isFluent ? 14 : 15),
+                        ),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle, style: subTitleStyle),
+                      ],
+                    ],
+                  ),
+                ),
+                if (effectiveTrailing != null) ...[
+                  const SizedBox(width: 10),
+                  effectiveTrailing,
+                ],
+              ],
+            ),
+          ),
+        );
+      }
+
+      return ListTile(
+        contentPadding:
+            widget.contentPadding ??
+            const EdgeInsets.symmetric(horizontal: 16),
+        enabled: true,
+        onTap: hasSubAction ? () => widget.onTap!(context) : switchChange,
+        title: Text(widget.title, style: titleStyle),
+        subtitle: subtitle != null
+            ? Text(subtitle, style: subTitleStyle)
+            : null,
+        leading: leadingIcon,
+        trailing:
+            trailing ??
+            (widget.isSplit && hasSubAction
+                ? DesignThemeIcon(
+                    role: AppIconRole.tune,
+                    selected: val,
+                    size: 18,
+                    color: val ? cs.primary : cs.outline,
+                  )
+                : null),
+      );
+    }
 
     if (widget.isSplit) {
       return Row(
         children: [
           Expanded(child: child(null)),
           SizedBox(
-            height: 25,
+            height: 28,
             child: VerticalDivider(
               width: 1,
-              color: theme.colorScheme.outline.withValues(alpha: .3),
+              color: cs.outline.withValues(alpha: .3),
             ),
           ),
           Padding(
-            padding: const .only(left: 4, right: 24),
+            padding: const .only(left: 10, right: 14),
             child: switchBtn,
           ),
         ],

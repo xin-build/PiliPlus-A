@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:PiliPlus/common/assets.dart';
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
@@ -14,11 +13,14 @@ import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
+import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/save_panel/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/color_utils.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
@@ -151,7 +153,9 @@ class AuthorPanel extends StatelessWidget {
                 padding: WidgetStatePropertyAll(EdgeInsets.zero),
               ),
               onPressed: () => morePanel(context),
-              icon: const Icon(Icons.more_vert_outlined, size: 18),
+              icon: DesignThemeIcon.adapt(
+                const Icon(Icons.more_vert_outlined, size: 18),
+              ),
             ),
           );
     final moduleTagText = !isDetail ? item.modules.moduleTag?.text : null;
@@ -260,69 +264,60 @@ class AuthorPanel extends StatelessWidget {
     } catch (_) {}
     final commentType = item.basic!.commentType;
 
-    showModalBottomSheet(
+    showDesignBottomSheet(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-      ),
       builder: (context1) {
         final theme = Theme.of(context);
         final moduleAuthor = item.modules.moduleAuthor!;
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewPaddingOf(context1).bottom,
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: min(640, MediaQuery.shortestSideOf(context)),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkWell(
-                onTap: Get.back,
-                borderRadius: Style.bottomSheetRadius,
-                child: SizedBox(
-                  height: 35,
-                  child: Center(
-                    child: Container(
-                      width: 32,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.outline,
-                        borderRadius: const .all(.circular(1.5)),
-                      ),
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewPaddingOf(context1).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (bvid != null)
+                  ListTile(
+                    onTap: () {
+                      Get.back();
+                      UserHttp.toViewLater(bvid: bvid);
+                    },
+                    minLeadingWidth: 0,
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.watch_later_outlined, size: 19),
+                    ),
+                    title: Text(
+                      '稍后再看',
+                      style: theme.textTheme.titleSmall,
                     ),
                   ),
-                ),
-              ),
-              if (bvid != null)
                 ListTile(
                   onTap: () {
                     Get.back();
-                    UserHttp.toViewLater(bvid: bvid);
+                    SavePanel.toSavePanel(item: item);
                   },
                   minLeadingWidth: 0,
-                  leading: const Icon(Icons.watch_later_outlined, size: 19),
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(Icons.save_alt, size: 19),
+                  ),
+                  title: Text('保存动态', style: theme.textTheme.titleSmall!),
+                ),
+                ListTile(
                   title: Text(
-                    '稍后再看',
+                    '分享动态',
                     style: theme.textTheme.titleSmall,
                   ),
-                ),
-              ListTile(
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(Icons.share_outlined, size: 19),
+                  ),
                 onTap: () {
-                  Get.back();
-                  SavePanel.toSavePanel(item: item);
-                },
-                minLeadingWidth: 0,
-                leading: const Icon(Icons.save_alt, size: 19),
-                title: Text('保存动态', style: theme.textTheme.titleSmall!),
-              ),
-              ListTile(
-                title: Text(
-                  '分享动态',
-                  style: theme.textTheme.titleSmall,
-                ),
-                leading: const Icon(Icons.share_outlined, size: 19),
-                onTap: () {
+                  final hostContext = Get.context ?? context;
                   Get.back();
                   final dynModule = item.modules.moduleDynamic;
                   final dynTitle = dynModule?.desc?.text ??
@@ -351,8 +346,15 @@ class AuthorPanel extends StatelessWidget {
                       'author_id': moduleAuthor.mid.toString(),
                     };
                   }
+                  final replyOid = item.basic?.commentIdStr != null
+                      ? int.tryParse(item.basic!.commentIdStr!)
+                      : null;
+                  final replyType = item.basic?.commentType;
+                  final replyInfo = (replyOid != null && replyType != null)
+                      ? (oid: replyOid, replyType: replyType)
+                      : null;
                   BiliShareSheet.show(
-                    context,
+                    hostContext,
                     payload: BiliSharePayload(
                       type: BiliShareType.dynamicPost,
                       title: dynTitle,
@@ -360,7 +362,24 @@ class AuthorPanel extends StatelessWidget {
                       coverUrl: dynCover,
                       url: '${HttpString.opusBaseUrl}/${item.idStr}',
                       badgeLabel: 'Bilibili 动态',
+                      oid: item.idStr,
+                      shareOrigin: 'dynamic',
                       pmContent: pm,
+                      onRepostDynamic: Accounts.main.isLogin
+                          ? () {
+                              showDesignBottomSheet(
+                                context: hostContext,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                wrapInDesignSheet: false,
+                                builder: (_) => RepostPanel(
+                                  item: item,
+                                  replyInfo: replyInfo,
+                                  mentionItem: moduleAuthor.mentionItem,
+                                ),
+                              );
+                            }
+                          : null,
                     ),
                   );
                 },
@@ -370,27 +389,35 @@ class AuthorPanel extends StatelessWidget {
                   item.modules.moduleDynamic?.major?.blocked == null)
                 ListTile(
                   title: Text('分享至消息', style: theme.textTheme.titleSmall),
-                  leading: const Icon(Icons.forward_to_inbox, size: 19),
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(Icons.forward_to_inbox, size: 19),
+                  ),
                   onTap: () {
+                    final hostContext = Get.context ?? context;
                     Get.back();
                     try {
                       final isDyn = commentType == 17;
-                      final id = isDyn ? item.idStr : item.basic!.ridStr!;
+                      final id = isDyn
+                          ? item.idStr
+                          : (item.basic?.ridStr ?? item.idStr);
                       final source = switch (commentType) {
                         11 => 2,
                         12 => 6,
                         17 => 11,
                         _ => throw UnsupportedError(commentType.toString()),
                       };
-                      final moduleDynamic = item.modules.moduleDynamic!;
+                      final moduleDynamic = item.modules.moduleDynamic;
                       final title =
-                          moduleDynamic.desc?.text ??
-                          moduleDynamic.major!.opus!.summary!.text!;
+                          moduleDynamic?.desc?.text ??
+                          moduleDynamic?.major?.opus?.summary?.text ??
+                          moduleDynamic?.major?.opus?.title ??
+                          '${moduleAuthor.name ?? ''} 的动态';
                       final thumb = isDyn
                           ? moduleAuthor.face
-                          : moduleDynamic.major?.opus?.pics?.firstOrNull?.url;
+                          : (moduleDynamic?.major?.opus?.pics?.firstOrNull?.url ??
+                                moduleAuthor.face);
                       PageUtils.pmShare(
-                        context,
+                        hostContext,
                         content: {
                           "id": id,
                           "title": title,
@@ -407,12 +434,33 @@ class AuthorPanel extends StatelessWidget {
                   },
                   minLeadingWidth: 0,
                 ),
+              if (moduleAuthor.mid != null &&
+                  Get.isRegistered<DynamicsController>())
+                ListTile(
+                  title: Text(
+                    '仅在动态流看：${moduleAuthor.name ?? '该 UP'}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(Icons.filter_alt_outlined, size: 19),
+                  ),
+                  onTap: () {
+                    Get.back();
+                    Get.find<DynamicsController>().filterOnlyUpInFeed(
+                      moduleAuthor.mid!,
+                      moduleAuthor.name,
+                    );
+                  },
+                  minLeadingWidth: 0,
+                ),
               ListTile(
                 title: Text(
                   '临时屏蔽：${moduleAuthor.name}',
                   style: theme.textTheme.titleSmall,
                 ),
-                leading: const Icon(Icons.visibility_off_outlined, size: 19),
+                leading: DesignThemeIcon.adapt(
+                  const Icon(Icons.visibility_off_outlined, size: 19),
+                ),
                 onTap: () {
                   Get.back();
                   onBlock?.call();
@@ -437,7 +485,9 @@ class AuthorPanel extends StatelessWidget {
                     );
                   },
                   minLeadingWidth: 0,
-                  leading: const Icon(CustomIcons.shield_published, size: 19),
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(CustomIcons.shield_published, size: 19),
+                  ),
                   title: Text('检查动态', style: theme.textTheme.titleSmall!),
                 ),
                 if (onSetTop != null)
@@ -447,7 +497,9 @@ class AuthorPanel extends StatelessWidget {
                       onSetTop!(moduleAuthor.isTop ?? false, item.idStr);
                     },
                     minLeadingWidth: 0,
-                    leading: const Icon(Icons.vertical_align_top, size: 19),
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.vertical_align_top, size: 19),
+                    ),
                     title: Text(
                       '${moduleAuthor.isTop == true ? '取消' : ''}置顶',
                       style: theme.textTheme.titleSmall!,
@@ -463,7 +515,7 @@ class AuthorPanel extends StatelessWidget {
                       );
                       if (res case Success(:final response)) {
                         if (context.mounted) {
-                          showDialog(
+                          showDesignDialog(
                             context: context,
                             builder: (context) {
                               final selection = response.upReplySelection;
@@ -472,37 +524,41 @@ class AuthorPanel extends StatelessWidget {
                               final reply = response.upReply;
                               final enableReply = reply.status == 1;
 
-                              return SimpleDialog(
-                                clipBehavior: .hardEdge,
+                              return DesignAlertDialog(
+                                titleIconRole: AppIconRole.tune,
+                                title: const Text('互动设置'),
                                 contentPadding: const .symmetric(vertical: 12),
-                                children: [
-                                  ListTile(
-                                    dense: true,
-                                    enabled: selection.canModify,
-                                    title: Text(
-                                      '${enableSelection ? '停止' : '开启'}评论精选',
-                                      style: const TextStyle(fontSize: 14),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ListTile(
+                                      dense: true,
+                                      enabled: selection.canModify,
+                                      title: Text(
+                                        '${enableSelection ? '停止' : '开启'}评论精选',
+                                        style: const TextStyle(fontSize: 14),
+                                      ),
+                                      onTap: () {
+                                        Get.back();
+                                        onSetReplySubject!(
+                                          enableSelection ? 2 : 1,
+                                        );
+                                      },
                                     ),
-                                    onTap: () {
-                                      Get.back();
-                                      onSetReplySubject!(
-                                        enableSelection ? 2 : 1,
-                                      );
-                                    },
-                                  ),
-                                  ListTile(
-                                    dense: true,
-                                    enabled: reply.canModify,
-                                    title: Text(
-                                      '${enableReply ? '关闭' : '恢复'}评论',
-                                      style: const TextStyle(fontSize: 14),
+                                    ListTile(
+                                      dense: true,
+                                      enabled: reply.canModify,
+                                      title: Text(
+                                        '${enableReply ? '关闭' : '恢复'}评论',
+                                        style: const TextStyle(fontSize: 14),
+                                      ),
+                                      onTap: () {
+                                        Get.back();
+                                        onSetReplySubject!(enableReply ? 3 : 4);
+                                      },
                                     ),
-                                    onTap: () {
-                                      Get.back();
-                                      onSetReplySubject!(enableReply ? 3 : 4);
-                                    },
-                                  ),
-                                ],
+                                  ],
+                                ),
                               );
                             },
                           );
@@ -512,9 +568,11 @@ class AuthorPanel extends StatelessWidget {
                       }
                     },
                     minLeadingWidth: 0,
-                    leading: const Icon(
-                      Icons.mark_unread_chat_alt_outlined,
-                      size: 19,
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(
+                        Icons.mark_unread_chat_alt_outlined,
+                        size: 19,
+                      ),
                     ),
                     title: Text(
                       '互动设置',
@@ -539,36 +597,41 @@ class AuthorPanel extends StatelessWidget {
                         }
                       }
 
-                      showDialog(
+                      showDesignDialog(
                         context: context,
-                        builder: (context) => SimpleDialog(
-                          clipBehavior: Clip.hardEdge,
+                        builder: (context) => DesignAlertDialog(
+                          title: const Text('可见范围'),
                           contentPadding: const .symmetric(vertical: 12),
-                          children: [
-                            ListTile(
-                              dense: true,
-                              enabled: isPrivate,
-                              title: const Text(
-                                '所有用户可见',
-                                style: TextStyle(fontSize: 14),
+                          content: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ListTile(
+                                dense: true,
+                                enabled: isPrivate,
+                                title: const Text(
+                                  '所有用户可见',
+                                  style: TextStyle(fontSize: 14),
+                                ),
+                                onTap: onTap,
                               ),
-                              onTap: onTap,
-                            ),
-                            ListTile(
-                              dense: true,
-                              enabled: !isPrivate,
-                              title: const Text(
-                                '仅自己可见',
-                                style: TextStyle(fontSize: 14),
+                              ListTile(
+                                dense: true,
+                                enabled: !isPrivate,
+                                title: const Text(
+                                  '仅自己可见',
+                                  style: TextStyle(fontSize: 14),
+                                ),
+                                onTap: onTap,
                               ),
-                              onTap: onTap,
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       );
                     },
                     minLeadingWidth: 0,
-                    leading: const Icon(Icons.visibility, size: 19),
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.visibility, size: 19),
+                    ),
                     title: Text('可见范围', style: theme.textTheme.titleSmall!),
                   ),
                 if (onEdit != null)
@@ -578,16 +641,19 @@ class AuthorPanel extends StatelessWidget {
                       onEdit!();
                     },
                     minLeadingWidth: 0,
-                    leading: const Icon(Icons.edit_note, size: 19),
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.edit_note, size: 19),
+                    ),
                     title: Text('编辑动态', style: theme.textTheme.titleSmall!),
                   ),
                 if (onRemove != null)
                   ListTile(
                     onTap: () {
                       Get.back();
-                      showDialog(
+                      showDesignDialog(
                         context: context,
-                        builder: (context) => AlertDialog(
+                        builder: (context) => DesignAlertDialog(
+                          titleIconRole: AppIconRole.delete,
                           title: const Text('确定删除该动态?'),
                           actions: [
                             TextButton(
@@ -611,8 +677,8 @@ class AuthorPanel extends StatelessWidget {
                       );
                     },
                     minLeadingWidth: 0,
-                    leading: Icon(
-                      Icons.delete_outline,
+                    leading: DesignThemeIcon(
+                      role: AppIconRole.delete,
                       color: theme.colorScheme.error,
                       size: 19,
                     ),
@@ -633,10 +699,12 @@ class AuthorPanel extends StatelessWidget {
                       color: theme.colorScheme.error,
                     ),
                   ),
-                  leading: Icon(
-                    Icons.error_outline_outlined,
-                    size: 19,
-                    color: theme.colorScheme.error,
+                  leading: DesignThemeIcon.adapt(
+                    Icon(
+                      Icons.error_outline_outlined,
+                      size: 19,
+                      color: theme.colorScheme.error,
+                    ),
                   ),
                   onTap: () {
                     Get.back();
@@ -653,10 +721,12 @@ class AuthorPanel extends StatelessWidget {
                       color: theme.colorScheme.error,
                     ),
                   ),
-                  leading: Icon(
-                    Icons.error_outline_outlined,
-                    size: 19,
-                    color: theme.colorScheme.error,
+                  leading: DesignThemeIcon.adapt(
+                    Icon(
+                      Icons.error_outline_outlined,
+                      size: 19,
+                      color: theme.colorScheme.error,
+                    ),
                   ),
                   onTap: () {
                     Get.back();
@@ -695,6 +765,7 @@ class AuthorPanel extends StatelessWidget {
                 ),
               ),
             ],
+            ),
           ),
         );
       },

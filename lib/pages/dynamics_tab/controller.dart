@@ -2,6 +2,7 @@ import 'package:PiliPlus/http/dynamics.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/msg.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
+import 'package:PiliPlus/models/dynamics/dyn_filter.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/common/common_controller.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
@@ -23,10 +24,45 @@ class DynamicsTabController
   late final mainController = Get.find<MainController>();
   final dynamicsController = Get.find<DynamicsController>();
 
+  Worker? _filterWorker;
+  int _autoFilterCompensations = 0;
+
   @override
   void onInit() {
     super.onInit();
+    _filterWorker = ever<DynamicFilterCriteria>(
+      dynamicsController.filterCriteria,
+      (_) {
+        _autoFilterCompensations = 0;
+        _maybeCompensateFilter();
+      },
+    );
     queryData();
+  }
+
+  @override
+  Future<void> queryData([bool isRefresh = true]) async {
+    await super.queryData(isRefresh);
+    _maybeCompensateFilter();
+  }
+
+  void _maybeCompensateFilter() {
+    final criteria = dynamicsController.filterCriteria.value;
+    if (!criteria.hasActiveFilters || isEnd || isLoading) {
+      return;
+    }
+    if (_autoFilterCompensations >= 3) {
+      return;
+    }
+    final raw = loadingState.value.dataOrNull;
+    if (raw == null || raw.isEmpty) {
+      return;
+    }
+    final visible = criteria.apply(raw);
+    if (visible.length < 3) {
+      _autoFilterCompensations++;
+      onLoadMore();
+    }
   }
 
   @override
@@ -35,6 +71,7 @@ class DynamicsTabController
       mainController.setDynCount();
     }
     offset = null;
+    _autoFilterCompensations = 0;
     return super.onRefresh();
   }
 
@@ -53,12 +90,23 @@ class DynamicsTabController
         tempBannedList: dynamicsController.tempBannedList,
       );
 
-  Future<void> onRemove(int index, dynamic dynamicId) async {
+  Future<void> onRemove(
+    int index,
+    dynamic dynamicId, {
+    DynamicItemModel? item,
+  }) async {
     final res = await MsgHttp.removeDynamic(dynIdStr: dynamicId);
     if (res.isSuccess) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      final list = loadingState.value.data;
+      if (list != null) {
+        final targetIdx = item != null ? list.indexOf(item) : index;
+        if (targetIdx >= 0 && targetIdx < list.length) {
+          list.removeAt(targetIdx);
+        } else {
+          list.removeWhere((e) => e.idStr == dynamicId.toString());
+        }
+        loadingState.refresh();
+      }
       SmartDialog.showToast('删除成功');
     } else {
       res.toast();
@@ -68,28 +116,42 @@ class DynamicsTabController
   @override
   Future<void> onReload() {
     scrollController.jumpToTop();
+    _autoFilterCompensations = 0;
     return super.onReload();
   }
 
-  void onBlock(int index) {
+  void onBlock(int index, {DynamicItemModel? item}) {
     if (dynamicsType != .up) {
-      loadingState
-        ..value.data!.removeAt(index)
-        ..refresh();
+      final list = loadingState.value.data;
+      if (list != null) {
+        final targetIdx = item != null ? list.indexOf(item) : index;
+        if (targetIdx >= 0 && targetIdx < list.length) {
+          list.removeAt(targetIdx);
+          loadingState.refresh();
+        }
+      }
     }
   }
 
   void onUnfold(DynamicItemModel item, int index) {
     try {
       final list = loadingState.value.data!;
+      final rawIndex = list.indexOf(item);
+      final base = rawIndex != -1 ? rawIndex : index;
       final ids = item.modules.moduleFold!.ids!;
-      final flag = index + ids.length + 1;
-      for (int i = index + 1; i < flag; i++) {
+      final flag = base + ids.length + 1;
+      for (int i = base + 1; i < flag && i < list.length; i++) {
         list[i].visible = true;
       }
       item.modules.moduleFold = null;
       loadingState.refresh();
     } catch (_) {}
+  }
+
+  @override
+  void onClose() {
+    _filterWorker?.dispose();
+    super.onClose();
   }
 
   @override

@@ -27,7 +27,9 @@ import 'package:PiliPlus/pages/dynamics_select_topic/view.dart';
 import 'package:PiliPlus/pages/emote/controller.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:collection/collection.dart';
@@ -181,8 +183,10 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
                                   alignment: .middle,
                                   child: Padding(
                                     padding: const EdgeInsets.only(right: 5),
-                                    child: Icon(
-                                      CustomIcons.topic_tag,
+                                    child: DesignThemeIcon(
+                                      role: AppIconRole.tag,
+                                      icon: CustomIcons.topic_tag,
+                                      selected: hasTopic,
                                       size: 18,
                                       color: hasTopic
                                           ? null
@@ -208,7 +212,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
                           iconButton(
                             size: 22,
                             iconSize: 16,
-                            icon: const Icon(Icons.clear),
+                            icon: const DesignThemeIcon(role: AppIconRole.close),
                             bgColor: theme.colorScheme.onInverseSurface,
                             iconColor: theme.colorScheme.onSurfaceVariant,
                             onPressed: () => _topic.value = null,
@@ -307,7 +311,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
                   }),
                   child: const SizedBox.square(
                     dimension: 100,
-                    child: Icon(Icons.add, size: 35),
+                    child: DesignThemeIcon(role: AppIconRole.add, size: 35),
                   ),
                 ),
               ),
@@ -338,8 +342,8 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
                 ),
               ),
               onPressed: Get.back,
-              icon: Icon(
-                Icons.arrow_back_outlined,
+              icon: DesignThemeIcon(
+                role: AppIconRole.back,
                 size: 18,
                 color: theme.colorScheme.onSecondaryContainer,
               ),
@@ -377,8 +381,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
     final color = _isPrivate.value
         ? theme.colorScheme.error
         : theme.colorScheme.secondary;
-    return PopupMenuButton<bool>(
-      requestFocus: false,
+    return DesignPopupMenuButton<bool>(
       initialValue: _isPrivate.value,
       onSelected: _isPrivate.call,
       itemBuilder: (context) => List.generate(
@@ -389,9 +392,11 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
+              DesignThemeIcon(
+                role: index == 0
+                    ? AppIconRole.visibility
+                    : AppIconRole.visibilityOff,
                 size: 19,
-                index == 0 ? Icons.visibility : Icons.visibility_off,
               ),
               const SizedBox(width: 4),
               Text(index == 0 ? '所有人可见' : '仅自己可见'),
@@ -404,9 +409,11 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
+            DesignThemeIcon(
+              role: _isPrivate.value
+                  ? AppIconRole.visibilityOff
+                  : AppIconRole.visibility,
               size: 19,
-              _isPrivate.value ? Icons.visibility_off : Icons.visibility,
               color: color,
             ),
             const SizedBox(width: 4),
@@ -418,9 +425,9 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
               ),
               strutStyle: const StrutStyle(leading: 0, height: 1),
             ),
-            Icon(
+            DesignThemeIcon(
+              role: AppIconRole.chevronRight,
               size: 20,
-              Icons.keyboard_arrow_right,
               color: color,
             ),
           ],
@@ -433,8 +440,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
     final color = _replyOption.value == ReplyOptionType.close
         ? theme.colorScheme.error
         : theme.colorScheme.secondary;
-    return PopupMenuButton<ReplyOptionType>(
-      requestFocus: false,
+    return DesignPopupMenuButton<ReplyOptionType>(
       initialValue: _replyOption.value,
       onSelected: (item) => _replyOption.value = item,
       itemBuilder: (context) => ReplyOptionType.values
@@ -444,9 +450,9 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
+                  DesignThemeIcon(
                     size: 19,
-                    item.iconData,
+                    icon: item.iconData,
                   ),
                   const SizedBox(width: 4),
                   Text(item.title),
@@ -460,9 +466,9 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
+            DesignThemeIcon(
               size: 19,
-              _replyOption.value.iconData,
+              icon: _replyOption.value.iconData,
               color: color,
             ),
             const SizedBox(width: 4),
@@ -474,9 +480,9 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
               ),
               strutStyle: const StrutStyle(leading: 0, height: 1),
             ),
-            Icon(
+            DesignThemeIcon(
+              role: AppIconRole.chevronRight,
               size: 20,
-              Icons.keyboard_arrow_right,
               color: color,
             ),
           ],
@@ -555,7 +561,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
           ),
           onPressed: () => _publishTime.value = null,
           label: Text(DateFormatUtils.longFormatD.format(_publishTime.value!)),
-          icon: const Icon(Icons.clear, size: 20),
+          icon: const DesignThemeIcon(role: AppIconRole.close, size: 20),
           iconAlignment: IconAlignment.end,
         );
 
@@ -590,7 +596,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
 
     Widget item({
       required VoidCallback onTap,
-      required Icon icon,
+      required Widget icon,
       required String title,
     }) {
       return GestureDetector(
@@ -636,7 +642,12 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
         children: [
           item(
             onTap: _onReserve,
-            icon: Icon(CustomIcons.live_reserve, size: 28, color: color),
+            icon: DesignThemeIcon(
+              role: AppIconRole.live,
+              icon: CustomIcons.live_reserve,
+              size: 28,
+              color: color,
+            ),
             title: '直播预约',
           ),
         ],
@@ -691,7 +702,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
         }
       }
     },
-    icon: const Icon(Icons.bar_chart_rounded, size: 24),
+    icon: const DesignThemeIcon(role: AppIconRole.analytics, size: 24),
     tooltip: '投票',
     selected: false,
   );
@@ -848,7 +859,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
               child: iconButton(
                 size: 30,
                 iconSize: 18,
-                icon: const Icon(Icons.clear),
+                icon: const DesignThemeIcon(role: AppIconRole.close),
                 onPressed: () => _reserveCard.value = null,
                 iconColor: theme.colorScheme.onSurfaceVariant,
               ),

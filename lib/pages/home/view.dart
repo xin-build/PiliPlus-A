@@ -3,14 +3,16 @@ import 'package:PiliPlus/common/widgets/custom_height_widget.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
+import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
-import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:get/get.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HomePage extends StatefulWidget {
@@ -32,6 +34,21 @@ class _HomePageState extends CommonPageState<HomePage>
   @override
   bool get wantKeepAlive => true;
 
+  bool get _isInactiveTab =>
+      _mainController.currentNav != NavigationBarType.home;
+
+  @override
+  bool onNotificationType1(UserScrollNotification notification) {
+    if (_isInactiveTab) return false;
+    return super.onNotificationType1(notification);
+  }
+
+  @override
+  bool onNotificationType2(ScrollNotification notification) {
+    if (_isInactiveTab) return false;
+    return super.onNotificationType2(notification);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -42,121 +59,182 @@ class _HomePageState extends CommonPageState<HomePage>
   Widget build(BuildContext context) {
     super.build(context);
     Widget tabBar;
+    final tokens = AppDesign.of(context);
     if (_homeController.tabs.length > 1) {
-      tabBar = Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: SizedBox(
-          height: 44,
-          width: double.infinity,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: TabBar(
-                  controller: _homeController.tabController,
-                  tabs: _homeController.tabs.map((e) => Tab(text: e.label)).toList(),
-                  isScrollable: true,
-                  dividerColor: Colors.transparent,
-                  dividerHeight: 0,
-                  splashBorderRadius: Style.mdRadius,
-                  tabAlignment: TabAlignment.center,
-                  onTap: (_) {
-                    feedBack();
-                    if (!_homeController.tabController.indexIsChanging) {
-                      _homeController.animateToTop();
-                    }
-                  },
+      final isCompactMobile = MediaQuery.sizeOf(context).width < 500;
+      final Widget shortVideoBtn = isCompactMobile
+          ? DesignIconTile(
+              tooltip: '短视频',
+              onTap: () => Get.toNamed('/story'),
+              icon: const Icon(Icons.smart_display_outlined, size: 19),
+            )
+          : (tokens.isMaterial
+                ? Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: ActionChip(
+                      avatar: const DesignThemeIcon(
+                        role: AppIconRole.shortVideo,
+                        size: 15,
+                      ),
+                      label: const Text('短视频', style: TextStyle(fontSize: 12)),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onPressed: () => Get.toNamed('/story'),
+                    ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: DesignInteractive(
+                      onTap: () => Get.toNamed('/story'),
+                      shape: tokens.isFluent
+                          ? RoundedRectangleBorder(
+                              borderRadius: const BorderRadius.all(
+                                Radius.circular(4),
+                              ),
+                              side: BorderSide(color: tokens.hairlineColor),
+                            )
+                          : const RoundedSuperellipseBorder(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(12),
+                              ),
+                            ),
+                      backgroundColor: tokens.isFluent
+                          ? tokens.cardColor
+                          : tokens.elevatedFillColor,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.isFluent ? 10 : 12,
+                          vertical: tokens.isFluent ? 5 : 6,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            DesignThemeIcon(
+                              role: AppIconRole.shortVideo,
+                              size: 15,
+                              color: tokens.isMiuix
+                                  ? _colorScheme.primary
+                                  : _colorScheme.onSurface,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '短视频',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: _colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ));
+      tabBar = Container(
+        height: tokens.isFluent ? 46 : 48,
+        width: double.infinity,
+        padding: EdgeInsets.only(top: tokens.isMiuix ? 4 : 2),
+        decoration: tokens.isFluent
+            ? BoxDecoration(
+                color: tokens.sidebarColor.withValues(alpha: 0.45),
+                border: Border(
+                  bottom: BorderSide(color: tokens.hairlineColor),
                 ),
+              )
+            : null,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: DesignTabBar(
+                controller: _homeController.tabController,
+                labels: _homeController.tabs
+                    .map((e) => e.label)
+                    .toList(growable: false),
+                centerWhenMaterialDesktop: !isCompactMobile && tokens.isMaterial,
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCompactMobile || tokens.isFluent ? 8 : 6,
+                ),
+                onSameTabTap: (_) => _homeController.animateToTop(),
               ),
+            ),
+            shortVideoBtn,
+            const MultitaskAppBarAction(
+              title: '首页推荐',
+              subtitle: '多任务停靠与小窗',
+            ),
+            DesignIconMenuButton<String>(
+              tooltip: '快速创作与服务',
+              icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+              onSelected: Get.toNamed,
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: '/publishVideo',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: DesignThemeIcon(role: AppIconRole.publish, size: 20),
+                    title: Text('投稿发布视频'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: '/creator',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: DesignThemeIcon(role: AppIconRole.creator, size: 20),
+                    title: Text('创作中心'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: '/workshop',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: DesignThemeIcon(role: AppIconRole.workshop, size: 20),
+                    title: Text('工坊集市'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: '/mall',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: DesignThemeIcon(role: AppIconRole.mall, size: 20),
+                    title: Text('会员购 · 小店'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: '/fileManager',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: DesignThemeIcon(role: AppIconRole.folder, size: 20),
+                    title: Text('文件管家'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: '/aiAgent',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: DesignThemeIcon(role: AppIconRole.aiAgent, size: 20),
+                    title: Text('AI 智能体工作台'),
+                  ),
+                ),
+              ],
+            ),
+            if (_mainController.useSideBar || !MediaQuery.isPortraitOf(context))
               Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: ActionChip(
-                  avatar: const Icon(Icons.smart_display_outlined, size: 15),
-                  label: const Text('短视频', style: TextStyle(fontSize: 12)),
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onPressed: () => Get.toNamed('/story'),
+                padding: const EdgeInsets.only(right: 8),
+                child: DesignIconTile(
+                  tooltip: 'AI Agent 控制台',
+                  onTap: () => Get.toNamed('/aiAgent'),
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 19),
                 ),
               ),
-              const MultitaskAppBarAction(
-                title: '首页推荐',
-                subtitle: '多任务停靠与小窗',
+          ],
               ),
-              PopupMenuButton<String>(
-                tooltip: '快速创作与服务',
-                icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
-                onSelected: (route) => Get.toNamed(route),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: '/publishVideo',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.video_call_outlined),
-                      title: Text('投稿发布视频'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: '/creator',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.analytics_outlined),
-                      title: Text('创作中心'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: '/workshop',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.palette_outlined),
-                      title: Text('工坊集市'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: '/mall',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.shopping_bag_outlined),
-                      title: Text('会员购 · 小店'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: '/fileManager',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.folder_open_rounded),
-                      title: Text('文件管家'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: '/aiAgent',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.auto_awesome_outlined),
-                      title: Text('AI 智能体工作台'),
-                    ),
-                  ),
-                ],
-              ),
-              if (_mainController.useSideBar ||
-                  !MediaQuery.isPortraitOf(context))
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: IconButton(
-                    tooltip: 'AI Agent 控制台',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => Get.toNamed('/aiAgent'),
-                    icon: const Icon(Icons.auto_awesome_outlined, size: 19),
-                  ),
-                ),
-            ],
-          ),
-        ),
       );
       if (_homeController.hideTopBar &&
           _mainController.barHideType == .instant) {
@@ -177,7 +255,14 @@ class _HomePageState extends CommonPageState<HomePage>
           child: onBuild(
             tabBarView(
               controller: _homeController.tabController,
-              children: _homeController.tabs.map((e) => e.page).toList(),
+              children: _homeController.tabs
+                  .map(
+                    (e) => KeyedSubtree(
+                      key: ValueKey<String>('home_tab_${e.name}'),
+                      child: e.page,
+                    ),
+                  )
+                  .toList(growable: false),
             ),
           ),
         ),
@@ -191,10 +276,10 @@ class _HomePageState extends CommonPageState<HomePage>
       children: [
         searchBar(),
         const SizedBox(width: 4),
-        IconButton(
+        DesignIconTile(
           tooltip: 'AI Agent 控制台',
-          onPressed: () => Get.toNamed('/aiAgent'),
-          icon: const Icon(Icons.auto_awesome_outlined),
+          onTap: () => Get.toNamed('/aiAgent'),
+          icon: const Icon(Icons.auto_awesome_outlined, size: 20),
         ),
         msgBadge(_mainController),
         const SizedBox(width: 8),
@@ -222,10 +307,12 @@ class _HomePageState extends CommonPageState<HomePage>
           final showSearchBar = showTopBar.value;
           return AnimatedOpacity(
             opacity: showSearchBar ? 1 : 0,
-            duration: const Duration(milliseconds: 300),
+            duration: AppMotion.shortDuration,
+            curve: showSearchBar ? Curves.easeOut : AppMotion.accelerateCurve,
             child: AnimatedContainer(
-              curve: Curves.easeInOutCubicEmphasized,
-              duration: const Duration(milliseconds: 500),
+              clipBehavior: Clip.hardEdge,
+              curve: AppMotion.decelerateCurve,
+              duration: AppMotion.mediumDuration,
               height: showSearchBar ? Style.topBarHeight : 0,
               padding: padding,
               child: child,
@@ -242,45 +329,71 @@ class _HomePageState extends CommonPageState<HomePage>
   }
 
   Widget searchBar() {
-    const borderRadius = BorderRadius.all(Radius.circular(25));
-    return Expanded(
-      child: SizedBox(
-        height: 44,
-        child: Material(
-          borderRadius: borderRadius,
-          color: _colorScheme.onSecondaryContainer.withValues(alpha: 0.05),
-          child: InkWell(
-            borderRadius: borderRadius,
-            splashColor: _colorScheme.primaryContainer.withValues(
-              alpha: 0.3,
-            ),
+    final tokens = AppDesign.of(context);
+    if (!tokens.isMaterial) {
+      return Expanded(
+        child: Obx(
+          () => DesignSearchBox(
+            hintText: _homeController.defaultSearch.value,
             onTap: () => Get.toNamed(
               '/search',
               parameters: _homeController.enableSearchWord
                   ? {'hintText': _homeController.defaultSearch.value}
                   : null,
             ),
-            child: Row(
-              children: [
-                const SizedBox(width: 14),
-                Icon(
-                  Icons.search_outlined,
-                  color: _colorScheme.onSecondaryContainer,
-                  semanticLabel: '搜索',
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Obx(
-                    () => Text(
-                      _homeController.defaultSearch.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _colorScheme.outline),
+          ),
+        ),
+      );
+    }
+    const double r = 25.0;
+    const borderRadius = BorderRadius.all(Radius.circular(r));
+    return Expanded(
+      child: SizedBox(
+        height: 44,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: borderRadius,
+            color: _colorScheme.onSecondaryContainer.withValues(alpha: 0.05),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: borderRadius,
+            child: InkWell(
+              borderRadius: borderRadius,
+              splashColor: _colorScheme.primaryContainer.withValues(
+                alpha: 0.3,
+              ),
+              onTap: () => Get.toNamed(
+                '/search',
+                parameters: _homeController.enableSearchWord
+                    ? {'hintText': _homeController.defaultSearch.value}
+                    : null,
+              ),
+              child: Center(
+                child: Row(
+                  children: [
+                    const SizedBox(width: 14),
+                    Icon(
+                      Icons.search_outlined,
+                      size: 22,
+                      color: _colorScheme.onSecondaryContainer,
+                      semanticLabel: '搜索',
                     ),
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Obx(
+                        () => Text(
+                          _homeController.defaultSearch.value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: _colorScheme.outline),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                  ],
                 ),
-                const SizedBox(width: 5),
-              ],
+              ),
             ),
           ),
         ),
@@ -308,15 +421,28 @@ Widget userAvatar({
                 src: mainController.accountService.face.value,
               ),
               Positioned.fill(
-                child: Material(
-                  type: .transparency,
-                  child: InkWell(
-                    onTap: mainController.toMinePage,
-                    splashColor: colorScheme.primaryContainer.withValues(
-                      alpha: 0.3,
-                    ),
-                    customBorder: const CircleBorder(),
-                  ),
+                child: Builder(
+                  builder: (ctx) {
+                    final tokens = AppDesign.of(ctx);
+                    if (tokens.isMaterial) {
+                      return Material(
+                        type: .transparency,
+                        child: InkWell(
+                          onTap: mainController.toMinePage,
+                          splashColor: colorScheme.primaryContainer.withValues(
+                            alpha: 0.3,
+                          ),
+                          customBorder: const CircleBorder(),
+                        ),
+                      );
+                    }
+                    return DesignInteractive(
+                      shape: const CircleBorder(),
+                      enablePressScale: tokens.isMiuix,
+                      onTap: mainController.toMinePage,
+                      child: const SizedBox.expand(),
+                    );
+                  },
                 ),
               ),
               Positioned(
@@ -331,9 +457,9 @@ Widget userAvatar({
                               shape: .circle,
                               color: colorScheme.secondaryContainer,
                             ),
-                            child: Icon(
+                            child: DesignThemeIcon(
+                              role: AppIconRole.incognito,
                               size: 14,
-                              MdiIcons.incognito,
                               color: colorScheme.onSecondaryContainer,
                             ),
                           ),
@@ -344,22 +470,58 @@ Widget userAvatar({
             ],
           );
         }
-        return SizedBox(
-          width: 38,
-          height: 38,
-          child: IconButton(
-            tooltip: '点击登录',
-            style: IconButton.styleFrom(
-              padding: .zero,
-              backgroundColor: colorScheme.onInverseSurface,
-            ),
-            onPressed: mainController.toMinePage,
-            icon: Icon(
-              Icons.person_rounded,
-              size: 22,
-              color: colorScheme.primary,
-            ),
-          ),
+        return Builder(
+          builder: (ctx) {
+            final tokens = AppDesign.of(ctx);
+            if (!tokens.isMaterial) {
+              return Tooltip(
+                message: '点击登录',
+                child: DesignInteractive(
+                  backgroundColor: tokens.isFluent
+                      ? tokens.cardColor
+                      : tokens.elevatedFillColor,
+                  shape: tokens.isFluent
+                      ? RoundedRectangleBorder(
+                          borderRadius: const BorderRadius.all(
+                            Radius.circular(6),
+                          ),
+                          side: BorderSide(color: tokens.hairlineColor),
+                        )
+                      : const RoundedSuperellipseBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(14)),
+                        ),
+                  enablePressScale: tokens.isMiuix,
+                  onTap: mainController.toMinePage,
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: DesignThemeIcon(
+                      role: AppIconRole.mine,
+                      size: 21,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+              );
+            }
+            return SizedBox(
+              width: 38,
+              height: 38,
+              child: IconButton(
+                tooltip: '点击登录',
+                style: IconButton.styleFrom(
+                  padding: .zero,
+                  backgroundColor: colorScheme.onInverseSurface,
+                ),
+                onPressed: mainController.toMinePage,
+                icon: DesignThemeIcon(
+                  role: AppIconRole.mine,
+                  size: 22,
+                  color: colorScheme.primary,
+                ),
+              ),
+            );
+          },
         );
       },
     ),
@@ -372,9 +534,9 @@ Widget msgBadge(MainController mainController) {
       if (mainController.accountService.isLogin.value) {
         final count = mainController.msgUnReadCount.value;
         final isNumBadge = mainController.msgBadgeMode == .number;
-        return IconButton(
+        return DesignIconTile(
           tooltip: '消息',
-          onPressed: () {
+          onTap: () {
             mainController
               ..clearUnreadMsg()
               ..lastCheckUnreadAt = DateTime.now().millisecondsSinceEpoch;
@@ -384,10 +546,13 @@ Widget msgBadge(MainController mainController) {
             isLabelVisible:
                 mainController.msgBadgeMode != .hidden && count != null,
             alignment: isNumBadge
-                ? const Alignment(0.0, -0.85)
+                ? const Alignment(0.65, -0.85)
                 : const Alignment(1.0, -0.85),
             label: isNumBadge && count != null ? Text(count) : null,
-            child: const Icon(Icons.notifications_none),
+            child: const DesignThemeIcon(
+              role: AppIconRole.notifications,
+              size: 21,
+            ),
           ),
         );
       }

@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/appbar/appbar.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
 import 'package:PiliPlus/models_new/download/download_info.dart';
@@ -14,12 +15,11 @@ import 'package:PiliPlus/pages/download/download/widgets/page.dart';
 import 'package:PiliPlus/pages/download/download/widgets/season.dart';
 import 'package:PiliPlus/pages/download/download_action_mixin.dart';
 import 'package:PiliPlus/pages/download/search/view.dart';
+import 'package:PiliPlus/services/background_task_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
-import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart'
     hide SliverGridDelegateWithMaxCrossAxisExtent;
@@ -40,6 +40,7 @@ class _DownloadPageState extends State<DownloadPage>
   void initState() {
     super.initState();
     _controller = RouteScope.putScoped(context, DownloadController.new);
+    BackgroundTaskService.maybeInstance?.bindDownloadService(downloadService);
   }
 
   @override
@@ -57,52 +58,14 @@ class _DownloadPageState extends State<DownloadPage>
   @override
   Future<bool> onUpdate(
     Future<bool> Function(BiliDownloadEntryInfo e) toElement,
-  ) async {
-    if (checkUpdateCount(_controller.checkedCount)) return false;
-
-    bool dismiss = false;
-    SmartDialog.showLoading(
-      onDismiss: () {
-        dismiss = true;
-        _controller.handleSelect();
-      },
-    );
-
-    bool isSuccess = true;
-    for (final chunk in _controller.allChecked.mapChunked(
-      kUpdateConcurrency,
-      (season) async {
-        bool isSuccess = true;
-        for (final chunk in season.pages.mapChunked(
-          kUpdateConcurrency,
-          (page) async {
-            bool isSuccess = true;
-            for (final chunk in page.entries.mapChunked(
-              kUpdateConcurrency,
-              toElement,
-            )) {
-              final res = await Future.wait(chunk);
-              if (res.any((e) => !e)) isSuccess = false;
-              if (dismiss) break;
-            }
-            return isSuccess;
-          },
-        )) {
-          final res = await Future.wait(chunk);
-          if (res.any((e) => !e)) isSuccess = false;
-          if (dismiss) break;
-        }
-        return isSuccess;
-      },
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
-    }
-
-    toastUpdateResult(dismiss, isSuccess);
-
-    return isSuccess;
+  ) {
+    final entries = _controller.allChecked
+        .expand((season) => season.pages)
+        .expand((page) => page.entries)
+        .toList(growable: false);
+    if (checkUpdateCount(entries.length)) return Future.value(false);
+    _controller.handleSelect();
+    return runSuspendableEntryUpdate(entries, toElement);
   }
 
   Future<void> _updateSeasonDm(DownloadSeasonInfo seasonInfo) => _updateSeason(
@@ -123,46 +86,23 @@ class _DownloadPageState extends State<DownloadPage>
       _updateSeason(
         seasonInfo,
         downloadService.updateSeasonInfo,
-      ).then(downloadService.refreshIfUpdated);
+        onFinished: downloadService.refreshIfUpdated,
+      );
 
   Future<bool> _updateSeason(
     DownloadSeasonInfo seasonInfo,
-    Future<bool> Function(BiliDownloadEntryInfo e) toElement,
-  ) async {
-    if (checkUpdateCount(
-      seasonInfo.pages.fold(0, (a, b) => a + b.entries.length),
-    )) {
-      return false;
-    }
-
-    bool dismiss = false;
-    SmartDialog.showLoading(onDismiss: () => dismiss = true);
-
-    bool isSuccess = true;
-
-    for (final chunk in seasonInfo.pages.mapChunked(
-      kUpdateConcurrency,
-      (page) async {
-        bool isSuccess = true;
-        for (final chunk in page.entries.mapChunked(
-          kUpdateConcurrency,
-          toElement,
-        )) {
-          final res = await Future.wait(chunk);
-          if (res.any((e) => !e)) isSuccess = false;
-          if (dismiss) break;
-        }
-        return isSuccess;
-      },
-    )) {
-      final res = await Future.wait(chunk);
-      if (res.any((e) => !e)) isSuccess = false;
-      if (dismiss) break;
-    }
-
-    toastUpdateResult(dismiss, isSuccess);
-
-    return isSuccess;
+    Future<bool> Function(BiliDownloadEntryInfo e) toElement, {
+    void Function(bool isSuccess)? onFinished,
+  }) {
+    final entries = seasonInfo.pages
+        .expand((page) => page.entries)
+        .toList(growable: false);
+    return runSuspendableEntryUpdate(
+      entries,
+      toElement,
+      title: '更新合集 · ${seasonInfo.seasonInfo?.title ?? '下载合集'}',
+      onFinished: onFinished,
+    );
   }
 
   @override
@@ -204,6 +144,7 @@ class _DownloadPageState extends State<DownloadPage>
                   },
                   icon: const Icon(Icons.edit_note),
                 ),
+                const MultitaskAppBarAction(),
                 const SizedBox(width: 6),
               ],
             ),
@@ -222,10 +163,46 @@ class _DownloadPageState extends State<DownloadPage>
                     return SliverMainAxisGroup(
                       slivers: [
                         SliverPadding(
-                          padding: const EdgeInsets.only(left: 12, bottom: 7),
+                          padding: const EdgeInsets.only(
+                            left: 12,
+                            right: 12,
+                            bottom: 7,
+                          ),
                           sliver: SliverToBoxAdapter(
-                            child: Text(
-                              '正在缓存 (${downloadService.waitDownloadQueue.length})',
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '正在缓存 (${downloadService.waitDownloadQueue.length})',
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    minimumSize: const Size(0, 28),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: () {
+                                    BackgroundTaskService.to
+                                        .bindDownloadService(downloadService);
+                                    BackgroundTaskService.to.syncWithDownloadService(
+                                      downloadService,
+                                    );
+                                    Navigator.of(context).maybePop();
+                                  },
+                                  icon: const Icon(
+                                    Icons.picture_in_picture_alt_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text(
+                                    '挂起后台',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),

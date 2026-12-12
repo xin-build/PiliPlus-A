@@ -40,17 +40,34 @@ class _RelatedVideoPanelState extends State<RelatedVideoPanel> with GridMixin {
   Widget build(BuildContext context) {
     return SliverPadding(
       padding: const EdgeInsets.only(top: 7, bottom: 100),
-      sliver: Obx(() => _buildBody(_relatedController.loadingState.value)),
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) => Obx(
+          () => _buildBody(
+            _relatedController.loadingState.value,
+            constraints.crossAxisExtent,
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _buildBody(LoadingState<List<HotVideoItemModel>?> loadingState) {
+  Widget _buildBody(
+    LoadingState<List<HotVideoItemModel>?> loadingState,
+    double crossAxisExtent,
+  ) {
+    final delegate = adaptiveGridDelegate(
+      crossAxisExtent,
+      minTileWidth: 360,
+    );
     return switch (loadingState) {
-      Loading() => gridSkeleton,
+      Loading() => adaptiveGridSkeleton(
+        crossAxisExtent,
+        minTileWidth: 360,
+      ),
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
-                gridDelegate: gridDelegate,
+                gridDelegate: delegate,
                 itemBuilder: (context, index) {
                   return VideoCardH(
                     videoItem: response[index],

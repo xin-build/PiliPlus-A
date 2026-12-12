@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/grpc/dyn.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/msg.dart';
+import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamic_badge_mode.dart';
 import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/models/common/msg/msg_unread_type.dart';
@@ -22,11 +23,11 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/update.dart';
 import 'package:collection/collection.dart';
 import 'package:easy_debounce/easy_throttle.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-class MainController extends GetxController
-    with GetSingleTickerProviderStateMixin, AccountMixin {
+class MainController extends GetxController with AccountMixin {
   @override
   final AccountService accountService = Get.find<AccountService>();
 
@@ -37,8 +38,15 @@ class MainController extends GetxController
   late final bool hideBottomBar;
   late final barHideType = Pref.barHideType;
   bool useBottomNav = true;
-  late dynamic controller;
+
+  /// 单一真实导航状态源：任何底部栏、侧边栏或内容视口都只跟随 [selectedIndex]。
   final RxInt selectedIndex = 0.obs;
+
+  /// 上一次选中的页签索引，供视图层计算定向转场方向（不参与业务状态判定）。
+  int previousIndex = 0;
+
+  /// 每次发生实际页签切换时递增，确保极短时间连续切页仍可触发新转场。
+  final RxInt navSwitchSeq = 0.obs;
 
   final RxInt dynCount = 0.obs;
   late DynamicBadgeMode dynamicBadgeMode;
@@ -75,16 +83,9 @@ class MainController extends GetxController
     if (Pref.autoUpdate) {
       Update.checkUpdate();
     }
+    _autoClaimVipBenefitsIfNeeded();
 
     setNavBarConfig();
-
-    controller = mainTabBarView
-        ? TabController(
-            vsync: this,
-            initialIndex: selectedIndex.value,
-            length: navigationBars.length,
-          )
-        : PageController(initialPage: selectedIndex.value);
 
     hideBottomBar =
         !useSideBar && navigationBars.length > 1 && Pref.hideBottomBar;
@@ -116,6 +117,27 @@ class MainController extends GetxController
         queryUnreadMsg();
       }
     }
+  }
+
+  void _autoClaimVipBenefitsIfNeeded() {
+    if (!Pref.autoClaimVipBenefits || !accountService.isLogin.value) {
+      return;
+    }
+    final now = DateTime.now();
+    final today =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    if (Pref.vipBenefitLastClaimDay == today) {
+      return;
+    }
+    Future<void>.delayed(const Duration(seconds: 2), () async {
+      final res = await UserHttp.claimVipBenefits();
+      if (res case Success(:final response)) {
+        await GStorage.setting.put(SettingBoxKey.vipBenefitLastClaimDay, today);
+        if (response.startsWith('已领取：')) {
+          SmartDialog.showToast(response);
+        }
+      }
+    });
   }
 
   Future<int> _msgUnread() async {
@@ -274,12 +296,17 @@ class MainController extends GetxController
     }
   }
 
-  int? _mineIndex;
+  NavigationBarType get currentNav => navigationBars[selectedIndex.value];
+
+  bool jumpToNav(NavigationBarType type) {
+    final idx = navigationBars.indexOf(type);
+    if (idx == -1) return false;
+    setIndex(idx);
+    return true;
+  }
+
   void toMinePage() {
-    _mineIndex ??= navigationBars.indexOf(NavigationBarType.mine);
-    if (_mineIndex != -1) {
-      setIndex(_mineIndex!);
-    } else {
+    if (!jumpToNav(NavigationBarType.mine)) {
       Get.to(
         const Material(
           child: ViewSafeArea(
@@ -296,12 +323,11 @@ class MainController extends GetxController
     if (currentNav == null) return;
     feedBack();
     if (value != selectedIndex.value) {
+      previousIndex = selectedIndex.value;
       selectedIndex.value = value;
-      if (mainTabBarView) {
-        controller.animateTo(value);
-      } else {
-        controller.jumpToPage(value);
-      }
+      navSwitchSeq.value++;
+      barOffset?.value = 0.0;
+      showBottomBar?.value = true;
       if (currentNav == NavigationBarType.home) {
         checkDefaultSearch();
         checkUnread();
@@ -350,7 +376,6 @@ class MainController extends GetxController
   @override
   void onClose() {
     barOffset?.close();
-    controller.dispose();
     super.onClose();
   }
 

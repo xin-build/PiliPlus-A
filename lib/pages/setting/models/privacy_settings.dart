@@ -5,6 +5,8 @@ import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/accounts/api_type.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -24,9 +26,10 @@ List<SettingsModel> get privacySettings => [
   ),
   NormalModel(
     onTap: (context, setState) {
-      showDialog(
+      showDesignDialog(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => DesignAlertDialog(
+          titleIconRole: AppIconRole.tag,
           title: const Text('账号模式详情'),
           content: SelectionArea(
             child: SingleChildScrollView(
@@ -82,7 +85,7 @@ void _showBuvidDialog(BuildContext context, VoidCallback setState) {
       (i) => (i, TextEditingController(text: i.buvid)),
     ),
   ];
-  showDialog<bool>(
+  showDesignDialog<bool>(
     context: context,
     builder: (context) {
       final theme = Theme.of(context);
@@ -93,7 +96,8 @@ void _showBuvidDialog(BuildContext context, VoidCallback setState) {
           }
           controllers.clear();
         },
-        builder: (context, _) => AlertDialog(
+        builder: (context, _) => DesignAlertDialog(
+          titleIconRole: AppIconRole.cookie,
           title: const Text('buvid'),
           content: SingleChildScrollView(
             child: Column(
@@ -112,7 +116,9 @@ void _showBuvidDialog(BuildContext context, VoidCallback setState) {
                               i.$2.text = LoginUtils.generateBuvid(),
                           iconSize: 24,
                           tooltip: '随机',
-                          icon: const Icon(Icons.casino_outlined),
+                          icon: const DesignThemeIcon(
+                            role: AppIconRole.sparkle,
+                          ),
                         ),
                       ),
                       inputFormatters: filter,

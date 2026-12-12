@@ -12,6 +12,8 @@ import 'package:PiliPlus/pages/common/fab_mixin.dart';
 import 'package:PiliPlus/pages/member/controller.dart';
 import 'package:PiliPlus/pages/member_video/controller.dart';
 import 'package:PiliPlus/pages/member_video/widgets/video_card_h_member_video.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:get/get.dart';
@@ -161,7 +163,7 @@ class _MemberVideoState extends State<MemberVideo>
                       right: kFloatingActionButtonMargin,
                       bottom: kFloatingActionButtonMargin + padding.bottom,
                     ),
-                    child: FloatingActionButton.extended(
+                    child: DesignFab(
                       onPressed: () {
                         final fromViewAid = _controller.fromViewAid;
                         final locatedIndex =
@@ -187,6 +189,9 @@ class _MemberVideoState extends State<MemberVideo>
                         }
                       },
                       label: const Text('定位至上次观看'),
+                      child: DesignThemeIcon.adapt(
+                        const Icon(Icons.history_rounded, size: 20),
+                      ),
                     ),
                   ),
                 )

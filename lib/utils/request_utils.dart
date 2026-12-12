@@ -27,6 +27,8 @@ import 'package:PiliPlus/pages/fav_detail/controller.dart'
 import 'package:PiliPlus/pages/group_panel/view.dart';
 import 'package:PiliPlus/pages/login/geetest/geetest_webview_dialog.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
@@ -166,61 +168,65 @@ abstract final class RequestUtils {
       if (context.mounted) {
         bool isSpecialFollowed = followStatus!.special == 1;
         String text = isSpecialFollowed ? '移除特别关注' : '加入特别关注';
-        showDialog(
+        showDesignDialog(
           context: context,
-          builder: (context) => SimpleDialog(
-            clipBehavior: Clip.hardEdge,
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
-            children: [
-              DialogOption(
-                onPressed: () async {
-                  Get.back();
-                  final res = await MemberHttp.specialAction(
-                    fid: mid,
-                    isAdd: !isSpecialFollowed,
-                  );
-                  if (res.isSuccess) {
-                    SmartDialog.showToast('$text成功');
-                    afterMod?.call(isSpecialFollowed ? 2 : -10);
-                  } else {
-                    res.toast();
-                  }
-                },
-                child: Text(text, style: const TextStyle(fontSize: 14)),
-              ),
-              DialogOption(
-                onPressed: () async {
-                  Get.back();
-                  final result = await showModalBottomSheet<Set<int>>(
-                    context: context,
-                    useSafeArea: true,
-                    isScrollControlled: true,
-                    constraints: BoxConstraints(
-                      maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-                    ),
-                    builder: (BuildContext context) {
-                      final maxChildSize =
-                          PlatformUtils.isMobile &&
-                              !MediaQuery.isPortraitOf(context)
-                          ? 1.0
-                          : 0.7;
-                      return DraggableScrollableSheet(
-                        minChildSize: 0,
-                        maxChildSize: 1,
-                        snap: true,
-                        expand: false,
-                        snapSizes: [maxChildSize],
-                        initialChildSize: maxChildSize,
-                        builder: (context, scrollController) {
-                          return GroupPanel(
-                            mid: mid,
-                            tags: followStatus!.tag,
-                            scrollController: scrollController,
-                          );
-                        },
-                      );
-                    },
-                  );
+          builder: (context) => DesignAlertDialog(
+            titleIconRole: AppIconRole.together,
+            title: const Text('关注操作'),
+            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DialogOption(
+                  onPressed: () async {
+                    Get.back();
+                    final res = await MemberHttp.specialAction(
+                      fid: mid,
+                      isAdd: !isSpecialFollowed,
+                    );
+                    if (res.isSuccess) {
+                      SmartDialog.showToast('$text成功');
+                      afterMod?.call(isSpecialFollowed ? 2 : -10);
+                    } else {
+                      res.toast();
+                    }
+                  },
+                  child: Text(text, style: const TextStyle(fontSize: 14)),
+                ),
+                DialogOption(
+                  onPressed: () async {
+                    Get.back();
+                    final result = await showDesignBottomSheet<Set<int>>(
+                      context: context,
+                      wrapInDesignSheet: false,
+                      useSafeArea: true,
+                      isScrollControlled: true,
+                      constraints: BoxConstraints(
+                        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
+                      ),
+                      builder: (BuildContext context) {
+                        final maxChildSize =
+                            PlatformUtils.isMobile &&
+                                !MediaQuery.isPortraitOf(context)
+                            ? 1.0
+                            : 0.7;
+                        return DraggableScrollableSheet(
+                          minChildSize: 0,
+                          maxChildSize: 1,
+                          snap: true,
+                          expand: false,
+                          snapSizes: [maxChildSize],
+                          initialChildSize: maxChildSize,
+                          builder: (context, scrollController) {
+                            return GroupPanel(
+                              mid: mid,
+                              tags: followStatus!.tag,
+                              scrollController: scrollController,
+                            );
+                          },
+                        );
+                      },
+                    );
                   if (result != null) {
                     followStatus!.tag = result.toList();
                     afterMod?.call(result.contains(-10) ? -10 : 2);
@@ -243,9 +249,10 @@ abstract final class RequestUtils {
                     res.toast();
                   }
                 },
-                child: const Text('取消关注', style: TextStyle(fontSize: 14)),
-              ),
-            ],
+                  child: const Text('取消关注', style: TextStyle(fontSize: 14)),
+                ),
+              ],
+            ),
           ),
         );
       }
@@ -298,10 +305,13 @@ abstract final class RequestUtils {
         await Future.pause(const Duration(milliseconds: 450));
         final res = await DynamicsHttp.dynamicDetail(id: id);
         if (res case final Success<DynamicItemModel> e) {
+          if (!Get.isRegistered<DynamicsTabController>(tag: 'all')) return;
           final ctr = Get.find<DynamicsTabController>(tag: 'all');
           if (ctr.loadingState.value case Success(:final response?)) {
-            response.insert(0, e.response);
-            ctr.loadingState.refresh();
+            if (!response.any((item) => item.idStr == e.response.idStr)) {
+              response.insert(0, e.response);
+              ctr.loadingState.refresh();
+            }
             return;
           }
           ctr.loadingState.value = Success([e.response]);
@@ -328,7 +338,7 @@ abstract final class RequestUtils {
             clearCookie: true,
           );
           final isSuccess = res.isSuccess;
-          showDialog(
+          showDesignDialog(
             context: Get.context!,
             barrierDismissible: isManual,
             builder: (context) {
@@ -359,30 +369,13 @@ abstract final class RequestUtils {
                     ),
                   ),
               ];
-              return AlertDialog(
-                title: Text.rich(
-                  TextSpan(
-                    children: [
-                      WidgetSpan(
-                        alignment: .middle,
-                        child: isSuccess
-                            ? Icon(
-                                size: 22,
-                                color: color,
-                                Icons.check_circle_outline_rounded,
-                              )
-                            : Icon(
-                                size: 22,
-                                color: color,
-                                Icons.highlight_off_outlined,
-                              ),
-                      ),
-                      TextSpan(
-                        text: ' 动态检查结果',
-                        style: TextStyle(color: color),
-                      ),
-                    ],
-                  ),
+              return DesignAlertDialog(
+                titleIconRole: isSuccess
+                    ? AppIconRole.checkCircle
+                    : AppIconRole.error,
+                title: Text(
+                  '动态检查结果',
+                  style: TextStyle(color: color),
                 ),
                 content: SelectionText(
                   '${isSuccess ? '无账号状态下找到了你的动态，动态正常！' : '你的动态被shadow ban（仅自己可见）！'}${dynText != null ? ' \n\n动态内容: $dynText' : ''}',
@@ -443,10 +436,11 @@ abstract final class RequestUtils {
         final list = response.list;
         if (list == null || list.isEmpty) return;
         int? checkedId;
-        showDialog(
+        showDesignDialog(
           context: context,
           builder: (context) {
-            return AlertDialog(
+            return DesignAlertDialog(
+              titleIconRole: isCopy ? AppIconRole.copy : AppIconRole.forward,
               title: Text('${isCopy ? '复制' : '移动'}到'),
               contentPadding: const EdgeInsets.only(top: 5),
               content: SingleChildScrollView(
@@ -607,9 +601,10 @@ abstract final class RequestUtils {
     final res = await UserHttp.getUserRealName(mid);
     if (res case Success(:final response)) {
       final show = !response.name.isNullOrEmpty;
-      showDialog(
+      showDesignDialog(
         context: Get.context!,
-        builder: (context) => AlertDialog(
+        builder: (context) => DesignAlertDialog(
+          titleIconRole: AppIconRole.verified,
           title: SelectionText(
             show ? response.name! : response.rejectPage?.title ?? '',
           ),

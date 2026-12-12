@@ -466,6 +466,64 @@ abstract final class UserHttp {
     }
   }
 
+  /// 一键领取大会员每月卡券与每日经验（对齐参考 APK CouponAutoReceiver）。
+  static Future<LoadingState<String>> claimVipBenefits() async {
+    if (!Accounts.main.isLogin) {
+      return const Error('请先登录账号');
+    }
+    final res = await Request().get(Api.vipPrivilegeMy);
+    if (res.data['code'] != 0) {
+      return Error(res.data['message']?.toString() ?? '查询会员权益失败');
+    }
+    final list = (res.data['data']?['list'] as List?) ?? const [];
+    int couponCount = 0;
+    int expCount = 0;
+    String? lastError;
+
+    for (final raw in list) {
+      if (raw is! Map) continue;
+      final type = (raw['type'] as num?)?.toInt() ?? -1;
+      final state = (raw['state'] as num?)?.toInt() ?? 1;
+      final periodEndUnix = (raw['period_end_unix'] as num?)?.toInt() ?? 0;
+      if (type <= 0 || periodEndUnix <= 0) continue;
+
+      if (type <= 7 && state != 1) {
+        final r = await Request().post(
+          Api.vipPrivilegeReceive,
+          data: {
+            'type': type,
+            'csrf': Accounts.main.csrf,
+          },
+          options: Options(contentType: Headers.formUrlEncodedContentType),
+        );
+        if (r.data['code'] == 0) {
+          couponCount++;
+        } else {
+          lastError ??= r.data['message']?.toString();
+        }
+      } else if (type == 9 && state == 0) {
+        final r = await vipExpAdd();
+        if (r.isSuccess) {
+          expCount++;
+        } else if (r case Error(:final errMsg)) {
+          lastError ??= errMsg;
+        }
+      }
+    }
+
+    final parts = <String>[
+      if (couponCount > 0) '$couponCount张卡券',
+      if (expCount > 0) '大会员每日经验',
+    ];
+    if (parts.isNotEmpty) {
+      return Success('已领取：${parts.join('、')}');
+    }
+    if (lastError != null && lastError.isNotEmpty) {
+      return Error(lastError);
+    }
+    return const Success('今日暂无待领取的大会员卡券或经验');
+  }
+
   static Future<LoadingState<CoinLogData>> coinLog() async {
     final res = await Request().get(
       Api.coinLog,

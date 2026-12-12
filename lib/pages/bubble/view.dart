@@ -9,6 +9,8 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/bubble/dyn_list.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/bubble/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:collection/collection.dart';
@@ -89,15 +91,17 @@ class _BubblePageState extends State<BubblePage>
                 (e) => e.sortType == sortInfo.curSortType,
               );
               if (item != null) {
-                return FloatingActionButton.extended(
+                return DesignFab(
                   tooltip: '排序',
-                  onPressed: () => showDialog(
+                  onPressed: () => showDesignDialog(
                     context: context,
-                    builder: (context) => SimpleDialog(
-                      clipBehavior: .hardEdge,
-                      contentPadding: const .symmetric(vertical: 12),
-                      children: sortInfo.sortItems!.map(
-                        (e) {
+                    builder: (context) => DesignAlertDialog(
+                      titleIconRole: AppIconRole.sort,
+                      title: const Text('排序方式'),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: sortInfo.sortItems!.map((e) {
                           final isSelected = item.sortType == e.sortType;
                           return ListTile(
                             dense: true,
@@ -113,15 +117,18 @@ class _BubblePageState extends State<BubblePage>
                               style: const TextStyle(fontSize: 14),
                             ),
                             trailing: isSelected
-                                ? const Icon(size: 22, Icons.check)
+                                ? const DesignThemeIcon(
+                                    role: AppIconRole.check,
+                                    size: 20,
+                                  )
                                 : null,
                           );
-                        },
-                      ).toList(),
+                        }).toList(),
+                      ),
                     ),
                   ),
-                  icon: const Icon(Icons.sort, size: 20),
                   label: Text(item.text!),
+                  child: const DesignThemeIcon(role: AppIconRole.sort, size: 20),
                 );
               }
               return const SizedBox.shrink();
@@ -150,16 +157,13 @@ class _BubblePageState extends State<BubblePage>
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TabBar(
+              DesignTabBar(
                 isScrollable: true,
-                tabAlignment: .start,
-                controller: _controller.tabController,
-                onTap: (index) {
-                  if (!_controller.tabController!.indexIsChanging) {
-                    currCtr().scrollController.animToTop();
-                  }
+                controller: _controller.tabController!,
+                onSameTabTap: (_) {
+                  currCtr().scrollController.animToTop();
                 },
-                tabs: tabs.map((item) => Tab(text: item.name!)).toList(),
+                labels: tabs.map((item) => item.name!).toList(),
               ),
               Expanded(
                 child: tabBarView(

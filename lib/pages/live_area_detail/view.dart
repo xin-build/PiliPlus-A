@@ -9,6 +9,8 @@ import 'package:PiliPlus/pages/live_area_detail/child/controller.dart';
 import 'package:PiliPlus/pages/live_area_detail/child/view.dart';
 import 'package:PiliPlus/pages/live_area_detail/controller.dart';
 import 'package:PiliPlus/pages/live_search/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,7 +52,7 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
         actions: [
           IconButton(
             onPressed: () => Get.to(const LiveSearchPage()),
-            icon: const Icon(Icons.search),
+            icon: const DesignThemeIcon(role: AppIconRole.search),
           ),
           const SizedBox(width: 16),
         ],
@@ -80,23 +82,18 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
                   Row(
                     children: [
                       Expanded(
-                        child: TabBar(
-                          dividerHeight: 0,
+                        child: DesignTabBar(
                           isScrollable: true,
-                          tabAlignment: TabAlignment.start,
-                          dividerColor: Colors.transparent,
-                          controller: _controller.tabController,
-                          tabs: response
-                              .map((e) => Tab(text: e.name ?? ''))
+                          controller: _controller.tabController!,
+                          labels: response
+                              .map((e) => e.name ?? '')
                               .toList(),
-                          onTap: (index) {
+                          onSameTabTap: (index) {
                             try {
-                              if (!_controller.tabController!.indexIsChanging) {
-                                final item = response[index];
-                                Get.find<LiveAreaChildController>(
-                                  tag: '${item.id}${item.parentId}',
-                                ).animateToTop();
-                              }
+                              final item = response[index];
+                              Get.find<LiveAreaChildController>(
+                                tag: '${item.id}${item.parentId}',
+                              ).animateToTop();
                             } catch (_) {}
                           },
                         ),

@@ -6,6 +6,7 @@ class FollowUpModel {
   List<UpItem>? upList;
   bool? hasMore;
   String? offset;
+  int? total;
 
   void addAllUpList(List<UpItem> newList) {
     if (upList != null) {
@@ -38,6 +39,7 @@ class FollowUpModel {
     upList = (json['list'] as List?)
         ?.map((e) => FollowItemModel.fromJson(e))
         .toList();
+    total = safeToInt(json['total']);
   }
 }
 

@@ -904,6 +904,12 @@ abstract final class Api {
 
   static const String vipExpAdd = '/x/vip/experience/add';
 
+  static const String vipPrivilegeMy = '/x/vip/privilege/my';
+
+  static const String vipPrivilegeReceive = '/x/vip/privilege/receive';
+
+  static const String shareFinish = '/x/share/finish';
+
   static const String coinLog = '/x/member/web/coin/log';
 
   static const String dynTopicRcmd = '/x/topic/web/dynamic/rcmd';

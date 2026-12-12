@@ -6,6 +6,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
@@ -55,8 +56,8 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
             ComBtn(
               height: 30,
               tooltip: '刷新',
-              icon: const Icon(
-                Icons.refresh,
+              icon: const DesignThemeIcon(
+                role: AppIconRole.refresh,
                 size: 18,
                 color: Colors.white,
               ),
@@ -66,9 +67,9 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
             ComBtn(
               height: 30,
               tooltip: '屏蔽',
-              icon: const Icon(
+              icon: const DesignThemeIcon(
+                role: AppIconRole.block,
                 size: 18,
-                Icons.block,
                 color: Colors.white,
               ),
               onTap: () {
@@ -93,17 +94,14 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                 return ComBtn(
                   height: 30,
                   tooltip: "${enableShowLiveDanmaku ? '关闭' : '开启'}弹幕",
-                  icon: enableShowLiveDanmaku
-                      ? const Icon(
-                          size: 18,
-                          CustomIcons.dm_on,
-                          color: Colors.white,
-                        )
-                      : const Icon(
-                          size: 18,
-                          CustomIcons.dm_off,
-                          color: Colors.white,
-                        ),
+                  icon: DesignThemeIcon(
+                    role: enableShowLiveDanmaku
+                        ? AppIconRole.danmaku
+                        : AppIconRole.danmakuOff,
+                    selected: enableShowLiveDanmaku,
+                    size: 18,
+                    color: Colors.white,
+                  ),
                   onTap: () {
                     final newVal = !enableShowLiveDanmaku;
                     plPlayerController.enableShowLiveDanmaku.value = newVal;
@@ -120,9 +118,9 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
             ComBtn(
               height: 30,
               tooltip: '弹幕设置',
-              icon: const Icon(
+              icon: const DesignThemeIcon(
+                icon: CustomIcons.dm_settings,
                 size: 18,
-                CustomIcons.dm_settings,
                 color: Colors.white,
               ),
               onTap: () => showSetDanmaku(isLive: true),
@@ -205,17 +203,13 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
               ComBtn(
                 height: 30,
                 tooltip: isFullScreen ? '退出全屏' : '全屏',
-                icon: isFullScreen
-                    ? const Icon(
-                        Icons.fullscreen_exit,
-                        size: 24,
-                        color: Colors.white,
-                      )
-                    : const Icon(
-                        Icons.fullscreen,
-                        size: 24,
-                        color: Colors.white,
-                      ),
+                icon: DesignThemeIcon(
+                  role: isFullScreen
+                      ? AppIconRole.fullscreenExit
+                      : AppIconRole.expandFull,
+                  size: 24,
+                  color: Colors.white,
+                ),
                 onTap: () =>
                     plPlayerController.triggerFullScreen(status: !isFullScreen),
                 onSecondaryTap: () => plPlayerController.triggerFullScreen(

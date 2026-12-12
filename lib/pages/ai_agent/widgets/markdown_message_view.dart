@@ -5,7 +5,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 轻量级 AI 消息 Markdown 富文本渲染器（支持标题/代码块/列表/加粗/行内代码/B站 BV 号点击）
-class AgentMarkdownView extends StatelessWidget {
+class AgentMarkdownView extends StatefulWidget {
   const AgentMarkdownView({
     super.key,
     required this.data,
@@ -16,29 +16,96 @@ class AgentMarkdownView extends StatelessWidget {
   final Color? textColor;
 
   @override
+  State<AgentMarkdownView> createState() => _AgentMarkdownViewState();
+}
+
+class _AgentMarkdownViewState extends State<AgentMarkdownView> {
+  static final _inlinePattern = RegExp(
+    r'(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|https?://[^\s)\]>]+|BV[0-9A-Za-z]{10})',
+  );
+  static final _bvRegExp = RegExp(r'^BV[0-9A-Za-z]{10}$');
+  static final _dividerRegExp = RegExp(r'^[-*_]{3,}$');
+  static final _headingRegExp = RegExp(r'^(#{1,4})\s+(.+)$');
+  static final _bulletRegExp = RegExp(r'^\s*[-*•]\s+(.+)$');
+  static final _numRegExp = RegExp(r'^\s*(\d+\.)\s+(.+)$');
+
+  final List<TapGestureRecognizer> _recognizers = [];
+  String? _cachedParsedData;
+  List<_MdBlock>? _cachedBlocks;
+
+  String? _cachedRenderData;
+  Color? _cachedTextColor;
+  TextStyle? _cachedBodyMedium;
+  ColorScheme? _cachedScheme;
+  Widget? _cachedContent;
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  TapGestureRecognizer _trackRecognizer(VoidCallback onTap) {
+    final recognizer = TapGestureRecognizer()..onTap = onTap;
+    _recognizers.add(recognizer);
+    return recognizer;
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final blocks = _parseBlocks(data);
-    final baseStyle = (theme.textTheme.bodyMedium ?? const TextStyle(fontSize: 14))
-        .copyWith(
-      color: textColor ?? cs.onSurface,
+    final bodyMedium = theme.textTheme.bodyMedium;
+
+    if (_cachedContent != null &&
+        _cachedRenderData == widget.data &&
+        _cachedTextColor == widget.textColor &&
+        _cachedBodyMedium == bodyMedium &&
+        _cachedScheme == cs) {
+      return _cachedContent!;
+    }
+
+    if (_cachedParsedData != widget.data || _cachedBlocks == null) {
+      _cachedParsedData = widget.data;
+      _cachedBlocks = _parseBlocks(widget.data);
+    }
+    final blocks = _cachedBlocks!;
+
+    final baseStyle = (bodyMedium ?? const TextStyle(fontSize: 14)).copyWith(
+      color: widget.textColor ?? cs.onSurface,
       height: 1.52,
     );
 
+    _disposeRecognizers();
+
+    final Widget built;
     if (blocks.isEmpty) {
-      return SelectableText(data, style: baseStyle);
+      built = SelectableText(widget.data, style: baseStyle);
+    } else {
+      built = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (int i = 0; i < blocks.length; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            _buildBlock(context, theme, cs, baseStyle, blocks[i]),
+          ],
+        ],
+      );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (int i = 0; i < blocks.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
-          _buildBlock(context, theme, cs, baseStyle, blocks[i]),
-        ],
-      ],
-    );
+    _cachedRenderData = widget.data;
+    _cachedTextColor = widget.textColor;
+    _cachedBodyMedium = bodyMedium;
+    _cachedScheme = cs;
+    _cachedContent = built;
+    return built;
   }
 
   Widget _buildBlock(
@@ -72,14 +139,18 @@ class AgentMarkdownView extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Text(
-                      block.lang.isEmpty ? 'code' : block.lang,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: cs.primary,
-                        fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Text(
+                        block.lang.isEmpty ? 'code' : block.lang,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     InkWell(
                       borderRadius: BorderRadius.circular(6),
                       onTap: () {
@@ -88,8 +159,8 @@ class AgentMarkdownView extends StatelessWidget {
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
+                          horizontal: 10,
+                          vertical: 6,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -204,13 +275,10 @@ class AgentMarkdownView extends StatelessWidget {
     TextStyle baseStyle,
     ColorScheme cs,
   ) {
-    final pattern = RegExp(
-      r'(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|https?://[^\s)\]>]+|BV[0-9A-Za-z]{10})',
-    );
     final spans = <InlineSpan>[];
     var cursor = 0;
 
-    for (final m in pattern.allMatches(text)) {
+    for (final m in _inlinePattern.allMatches(text)) {
       if (m.start > cursor) {
         spans.add(TextSpan(
           text: text.substring(cursor, m.start),
@@ -248,8 +316,9 @@ class AgentMarkdownView extends StatelessWidget {
               color: cs.primary,
               decoration: TextDecoration.underline,
             ),
-            recognizer: TapGestureRecognizer()
-              ..onTap = () => PageUtils.handleWebview(url, inApp: true),
+            recognizer: _trackRecognizer(
+              () => PageUtils.handleWebview(url, inApp: true),
+            ),
           ),
         );
       } else if (tok.startsWith('http://') || tok.startsWith('https://')) {
@@ -260,11 +329,12 @@ class AgentMarkdownView extends StatelessWidget {
               color: cs.primary,
               decoration: TextDecoration.underline,
             ),
-            recognizer: TapGestureRecognizer()
-              ..onTap = () => PageUtils.handleWebview(tok, inApp: true),
+            recognizer: _trackRecognizer(
+              () => PageUtils.handleWebview(tok, inApp: true),
+            ),
           ),
         );
-      } else if (RegExp(r'^BV[0-9A-Za-z]{10}$').hasMatch(tok)) {
+      } else if (_bvRegExp.hasMatch(tok)) {
         spans.add(
           TextSpan(
             text: tok,
@@ -273,11 +343,12 @@ class AgentMarkdownView extends StatelessWidget {
               fontWeight: FontWeight.w600,
               decoration: TextDecoration.underline,
             ),
-            recognizer: TapGestureRecognizer()
-              ..onTap = () => PageUtils.handleWebview(
-                    'https://www.bilibili.com/video/$tok',
-                    inApp: true,
-                  ),
+            recognizer: _trackRecognizer(
+              () => PageUtils.handleWebview(
+                'https://www.bilibili.com/video/$tok',
+                inApp: true,
+              ),
+            ),
           ),
         );
       } else {
@@ -335,13 +406,13 @@ class AgentMarkdownView extends StatelessWidget {
         continue;
       }
 
-      if (RegExp(r'^[-*_]{3,}$').hasMatch(trimmed.trim())) {
+      if (_dividerRegExp.hasMatch(trimmed.trim())) {
         flushPara();
         out.add(const _MdBlock.divider());
         continue;
       }
 
-      final hMatch = RegExp(r'^(#{1,4})\s+(.+)$').firstMatch(trimmed);
+      final hMatch = _headingRegExp.firstMatch(trimmed);
       if (hMatch != null) {
         flushPara();
         out.add(_MdBlock.heading(hMatch.group(2)!, hMatch.group(1)!.length));
@@ -354,14 +425,14 @@ class AgentMarkdownView extends StatelessWidget {
         continue;
       }
 
-      final bulletMatch = RegExp(r'^\s*[-*•]\s+(.+)$').firstMatch(trimmed);
+      final bulletMatch = _bulletRegExp.firstMatch(trimmed);
       if (bulletMatch != null) {
         flushPara();
         out.add(_MdBlock.listItem('•', bulletMatch.group(1)!));
         continue;
       }
 
-      final numMatch = RegExp(r'^\s*(\d+\.)\s+(.+)$').firstMatch(trimmed);
+      final numMatch = _numRegExp.firstMatch(trimmed);
       if (numMatch != null) {
         flushPara();
         out.add(_MdBlock.listItem(numMatch.group(1)!, numMatch.group(2)!));

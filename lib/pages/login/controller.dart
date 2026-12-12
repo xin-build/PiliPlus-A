@@ -13,6 +13,8 @@ import 'package:PiliPlus/models/login/model.dart';
 import 'package:PiliPlus/pages/login/geetest/geetest_webview_dialog.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:dio/dio.dart';
@@ -312,12 +314,11 @@ class LoginPageController extends GetxController
 
         TextEditingController textFieldController = TextEditingController();
         String captchaKey = '';
-        showDialog(
+        showDesignDialog(
           context: Get.context!,
-          builder: (context) => AlertDialog(
-            titlePadding: const .only(left: 16, top: 18, right: 16, bottom: 12),
+          builder: (context) => DesignAlertDialog(
+            titleIconRole: AppIconRole.warning,
             contentPadding: const .symmetric(horizontal: 16),
-            actionsPadding: const .symmetric(horizontal: 16, vertical: 12),
             title: const Text("本次登录需要验证您的手机号", textAlign: .center),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -335,7 +336,7 @@ class LoginPageController extends GetxController
                     hintText: "请输入短信验证码",
                     hintStyle: const TextStyle(fontSize: 15),
                     suffixIcon: iconButton(
-                      icon: const Icon(Icons.clear),
+                      icon: const DesignThemeIcon(role: AppIconRole.close),
                       size: 32,
                       onPressed: textFieldController.clear,
                     ),
@@ -705,30 +706,32 @@ class LoginPageController extends GetxController
       ),
     };
     bool quickSelect = selectAccount.every((e) => e == selectAccount.first);
-    return showDialog(
+    return showDesignDialog(
       context: parentContext,
       builder: (context) {
         final colorScheme = ColorScheme.of(context);
-        return AlertDialog(
+        return DesignAlertDialog(
+          titleIconRole: AppIconRole.switchAccount,
           title: Row(
             crossAxisAlignment: .start,
             children: [
-              Text.rich(
-                style: const TextStyle(height: 1.5),
-                TextSpan(
-                  children: [
-                    const TextSpan(text: '账号切换'),
-                    TextSpan(
-                      text: '\nmid为0时使用匿名',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: colorScheme.outline,
+              Expanded(
+                child: Text.rich(
+                  style: const TextStyle(height: 1.5),
+                  TextSpan(
+                    children: [
+                      const TextSpan(text: '账号切换'),
+                      TextSpan(
+                        text: '\nmid为0时使用匿名',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: colorScheme.outline,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-              const Spacer(),
               TextButton(
                 style: TextButton.styleFrom(
                   visualDensity: .compact,
@@ -751,13 +754,14 @@ class LoginPageController extends GetxController
                   }
                 },
                 iconSize: 18,
-                icon: Icon(Icons.login_outlined, color: colorScheme.secondary),
+                icon: DesignThemeIcon(
+                  role: AppIconRole.login,
+                  color: colorScheme.secondary,
+                ),
               ),
             ],
           ),
-          titlePadding: const .only(left: 22, top: 16, right: 22, bottom: 3),
           contentPadding: const .symmetric(vertical: 5),
-          actionsPadding: const .only(left: 16, right: 16, bottom: 10),
           content: SingleChildScrollView(
             child: AnimatedSize(
               curve: Curves.easeIn,

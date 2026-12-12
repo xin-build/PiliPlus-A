@@ -12,6 +12,7 @@ import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/dimension_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
@@ -100,15 +101,24 @@ class VideoCardV extends StatelessWidget {
       cover: videoItem.cover,
       bvid: videoItem.bvid,
     );
+    final tokens = AppDesign.of(context);
+    final double cardR = tokens.isFluent ? 8.0 : (tokens.isMiuix ? 18.0 : 12.0);
+    final double coverR = tokens.isFluent ? 6.0 : (tokens.isMiuix ? 14.0 : 12.0);
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Card(
-          child: InkWell(
+          elevation: tokens.isMaterial ? null : 0,
+          color: tokens.isMaterial ? null : tokens.cardColor,
+          shape: tokens.isMaterial
+              ? null
+              : tokens.cardShape(radius: cardR),
+          clipBehavior: Clip.antiAlias,
+          child: DesignInteractive(
             onTap: onPushDetail,
             onLongPress: onLongPress,
             onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-            borderRadius: const .all(.circular(12)),
+            borderRadius: BorderRadius.all(Radius.circular(cardR)),
             child: Column(
               crossAxisAlignment: .start,
               children: [
@@ -125,7 +135,9 @@ class VideoCardV extends StatelessWidget {
                             src: videoItem.cover,
                             width: maxWidth,
                             height: maxHeight,
-                            borderRadius: const .vertical(top: .circular(12)),
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(coverR),
+                            ),
                           ),
                           if (videoItem.duration > 0)
                             PBadge(

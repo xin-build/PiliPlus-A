@@ -6,12 +6,13 @@ import 'package:PiliPlus/ai_agent/backends/openai_backend.dart';
 import 'package:PiliPlus/ai_agent/core/error_and_failover.dart';
 import 'package:PiliPlus/ai_agent/core/reasoning_parser.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:dio/dio.dart';
 
 /// Google Gemini 原生 API 后端（支持原生视频 inlineData、图像多模态、Tool Calling）
 class GeminiBackend {
   Dio _buildDio(AgentChannel channel, String apiKey) {
-    return Dio(
+    return AgentProxyService.instance.createProxiedDio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 25),
         receiveTimeout: Duration(seconds: channel.timeoutSeconds.clamp(20, 300)),

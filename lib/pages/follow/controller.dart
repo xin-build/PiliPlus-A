@@ -5,6 +5,7 @@ import 'package:PiliPlus/models/common/follow_order_type.dart';
 import 'package:PiliPlus/models/member/tags.dart';
 import 'package:PiliPlus/pages/follow/child/child_controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -84,6 +85,7 @@ class FollowController extends GetxController with GetTickerProviderStateMixin {
       initialIndex: initialIndex,
       length: tabs.length,
       vsync: this,
+      animationDuration: AppMotion.tabDuration,
     );
   }
 

@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recogniz
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
@@ -13,6 +14,7 @@ import 'package:PiliPlus/models_new/history/list.dart';
 import 'package:PiliPlus/pages/history/base_controller.dart';
 import 'package:PiliPlus/pages/history/controller.dart';
 import 'package:PiliPlus/pages/history/widgets/item.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
@@ -125,25 +127,11 @@ class _HistoryPageState extends State<HistoryPage>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     ?_buildPauseTip,
-                    TabBar(
-                      controller: _historyController.tabController,
-                      onTap: (index) {
-                        if (!_historyController
-                            .tabController!
-                            .indexIsChanging) {
-                          currCtr().scrollController.animToTop();
-                        } else {
-                          if (enableMultiSelect) {
-                            currCtr(
-                              _historyController.tabController!.previousIndex,
-                            ).handleSelect();
-                          }
-                        }
-                      },
-                      tabs: [
-                        const Tab(text: '全部'),
-                        ...tabs.map((item) => Tab(text: item.name)),
-                      ],
+                    DesignTabBar(
+                      controller: _historyController.tabController!,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      labels: ['全部', ...tabs.map((item) => item.name ?? '')],
+                      onSameTabTap: (_) => currCtr().scrollController.animToTop(),
                     ),
                     Expanded(
                       child: TabBarView(
@@ -176,8 +164,12 @@ class _HistoryPageState extends State<HistoryPage>
     actions: [
       IconButton(
         tooltip: '搜索',
-        onPressed: () => Get.toNamed('/historySearch'),
+        onPressed: () => RouteScope.pushNamed(context, '/historySearch'),
         icon: const Icon(Icons.search_outlined),
+      ),
+      MultitaskAppBarAction(
+        title: '观看记录',
+        icon: Icons.history_rounded,
       ),
       PopupMenuButton(
         itemBuilder: (_) => [
@@ -198,7 +190,7 @@ class _HistoryPageState extends State<HistoryPage>
                   for (final item in _historyController.tabs) {
                     try {
                       Get.find<HistoryController>(
-                        tag: item.type,
+                        tag: RouteScope.tagOf(context, item.type ?? ''),
                       ).loadingState.value = const Success(
                         null,
                       );

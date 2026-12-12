@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,9 +13,8 @@ class PublishRoute<T> extends PopupRoute<T> {
     super.settings,
   }) : transitionDuration =
            transitionDuration ??
-           (PlatformUtils.isDesktop
-               ? const Duration(milliseconds: 400)
-               : const Duration(milliseconds: 500));
+           AppMotion.sheetAnimStyle.duration ??
+           Duration(milliseconds: PlatformUtils.isDesktop ? 190 : 210);
 
   final RoutePageBuilder pageBuilder;
 
@@ -55,14 +55,31 @@ class PublishRoute<T> extends PopupRoute<T> {
     if (_transitionBuilder != null) {
       return _transitionBuilder(context, animation, secondaryAnimation, child);
     }
+    if (!AppMotion.enabled || AppMotion.scale <= 0.01) {
+      return child;
+    }
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: AppMotion.decelerateCurve,
+      reverseCurve: AppMotion.accelerateCurve,
+    );
+    if (AppMotion.isReduced) {
+      return FadeTransition(opacity: curved, child: child);
+    }
     return SlideTransition(
-      position: animation.drive(
+      position: curved.drive(
         Tween<Offset>(
-          begin: const Offset(0.0, 1.0),
+          begin: const Offset(0.0, 0.14),
           end: Offset.zero,
         ),
       ),
-      child: child,
+      child: FadeTransition(
+        opacity: CurvedAnimation(
+          parent: animation,
+          curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
+        ),
+        child: child,
+      ),
     );
   }
 }

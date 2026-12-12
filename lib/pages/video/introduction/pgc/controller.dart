@@ -163,6 +163,8 @@ class PgcIntroController extends CommonIntroController {
         url: baseUrl,
         timestampSuffix: timeSuffix.isNotEmpty ? timeSuffix : null,
         badgeLabel: BiliUtils.pgcType2Label(pgcItem.type),
+        oid: epId.toString(),
+        shareOrigin: 'new_ogv',
         pmContent: isLogin
             ? <String, dynamic>{
                 'id': epId.toString(),
@@ -265,15 +267,19 @@ class PgcIntroController extends CommonIntroController {
       videoDetailCtr
         ..plPlayerController.pause()
         ..makeHeartBeat()
-        ..onReset()
+        ..onReset(resetCover: bvid != videoDetailCtr.bvid)
         ..epId = epId
         ..bvid = bvid
         ..aid = aid
-        ..cid.value = cid
-        ..queryVideoUrl();
+        ..cid.value = cid;
       if (cover != null && cover.isNotEmpty) {
-        videoDetailCtr.cover.value = cover;
+        videoDetailCtr.setCoverForVideo(cover, bvid: bvid);
+      } else if (pgcItem.cover != null && pgcItem.cover!.isNotEmpty) {
+        videoDetailCtr.setCoverForVideo(pgcItem.cover, bvid: bvid);
+      } else {
+        videoDetailCtr.clearCoverForVideo(bvid);
       }
+      videoDetailCtr.queryVideoUrl();
 
       // 重新请求评论
       if (videoDetailCtr.showReply) {

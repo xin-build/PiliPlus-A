@@ -97,35 +97,42 @@
 - **多端硬件解码与实时着色器**：基于 `media_kit` (`libmpv`)，内置 **Anime4K** 实时二次元超分着色器套件与 **AMD FidelityFX CAS**（`CAS.glsl`）锐化着色器，支持按视频规格切换。
 - **桌面 GPU 调度与 D3D11 呈现优化**：内置 `GpuSettingPage`，支持自动调度、独显高性能、核显节能与手动指定渲染适配器；Windows 平台支持 **Direct3D 11 Flip 翻转交换链**（`d3d11FlipModel`）及 **自适应显存预算**（`adaptiveGpuVram`）。
 - **Pakku 风格弹幕智能合并**：支持配置滑窗时间窗口（秒）、匹配敏感度（严格 / 均衡 / 强力）与拼音近音开关（`pinyin_dict.txt` + 全半角/简繁/标点折叠，大批量弹幕自动切换 Isolate 异步聚类）。
-- **播放体验增强**：支持**长按倍速时上滑锁定倍速**（带滞回阈值防误触）、SponsorBlock 空降助手片段跳过、试看画质回退策略、MP4 本地合成导出与 `dlna_dart` 无线投屏。
+- **播放与详情页体验增强**：支持**长按倍速时上滑锁定倍速**（带滞回阈值防误触）、SponsorBlock 空降助手片段跳过、试看画质回退策略、MP4 本地合成导出与 `dlna_dart` 无线投屏；相关推荐网格支持按可用宽度自适应分列（`Grid.computeAdaptiveCrossAxisCount`），并修复跨视频封面缓存串图与侧边选项卡快速切换偶发文字重叠问题。
 
-### 2. 沉浸式竖屏短视频（Story Mode）
+### 2. 多主题视觉风格、图标体系与弹性动效
+- **全主题独立图标与风格适配**：通过 `AppThemeIcons`（`lib/utils/app_theme_icons.dart`）与 `design_style.dart` 为 Fluent / Cupertino / Material 等多套主题提供差异化图标与控件表现，消除统一主题下的“生硬 MD 混搭感”。
+- **Fluent 胶囊指示器与轻回弹动效**：在底部/侧边导航、选项卡、弹窗与视图切换中普及带有轻微过冲回弹的 `AppMotion` 物理曲线（`lib/common/widgets/motion_widgets.dart` / `motion_utils.dart`），兼顾顺滑跟手与不重叠切换。
+
+### 3. 沉浸式竖屏短视频（Story Mode）
 - **交互与性能重构**：修复上下滑动衔接与自动播放竞态，加入相邻视频预加载缓冲，并在 PC 端提供鼠标滚轮切集、宽屏评论抽屉与快捷键体验。
 - **二次功能补齐**：支持「切回传统详情页」「仅听视频」音频模式与「清屏模式」，补全可选择 1/2 枚硬币的**投币确认弹窗与动画**。
 
-### 3. AI 智能体工作台（AI Agent Pro）
+### 4. AI 智能体工作台、Debian 虚拟容器与内置多内核代理
 - **多协议渠道引擎**：原生支持 **OpenAI Compatible**、**Anthropic Messages**、**Google Gemini** 与本地 **AGY ACP CLI** 通道，不内置任何第三方中转站地址，支持用户自主配置与故障回退。
 - **交互与工具工程化**：支持消息引用回复、回答分支对比切换（`< 1/N >`）、历史会话分支 Fork、编辑撤销、沙箱工作区与内置 `assets/agent_skills/` 技能包。
 - **Token 与缓存可观测性**：实时记录并统计单次与累计输入/输出 Token、`cachedTokens` 缓存命中率、请求耗时与参考费用估算，并以 `fl_chart` 图表可视化展示；同时支持多任务自主接管与未登录只读隔离保护。
+- **虚拟 Linux 容器（Debian + AGY ACP）**：面向缺失原生终端的移动端（Android / iOS）与跨平台调试需求，通过 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）提供按需下载与启停的轻量虚拟 Debian 环境，**默认关闭且零后台占用**，支持配置并联动容器内 `AGY ACP` 能力。
+- **内置多内核开源代理（默认关闭）**：通过 `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）提供多内核切换（支持从 GitHub Releases 按需下载与检测更新，安装包**不预打包任何代理内核**），支持多协议订阅导入、规则管理、节点白名单、透明代理与 YAML/JSON 配置生成。
 
-### 4. 多任务暂存区、自由悬浮小窗与应用内画中画
+### 5. 多任务暂存、后台任务挂起、自由小窗与应用内画中画
+- **后台等待任务一键挂起**：通过 `BackgroundTaskService`（`lib/services/background_task_service.dart`）支持将下载、缓存、上传等耗时任务一键挂起转入后台持续运行，并在全局查看实时进度、切换返回或管理状态。
 - **仅应用内 / 系统小窗双模式**：借鉴 **米窗 / crDroid Freeform / 三星 One UI 弹出视图** 交互逻辑，支持右侧边缘微光停靠胶囊与页面暂存抽屉，可随时挂起或一键恢复常用页面。
-- **可缩放小窗与无死角应用内 PiP**：应用内小窗支持自定义尺寸与多开排布；视频应用内画中画修复了贴靠边角后的缩放死角与拖拽异常，支持 8 向自由拖拽缩放与位置记忆，并在系统 PiP 不可用时平滑回退。
+- **防崩溃缩放与 PC / 移动端双习惯适配**：加固 `MultitaskWindowManager` 与 `MultitaskOverlay` 在极端窗口尺寸下的几何约束（`clampBoundsToViewport` / `clampPipBoundsToViewport`）并修复小窗路由状态异常导致调节尺寸崩溃的问题；PC 端支持鼠标右键快捷菜单与滚轮无级缩放调节，移动端优化侧边半隐藏吸边暂存与紧凑 HUD 控制栏。
 
-### 5. 原生会员购、工坊集市、一起看与官方分享
+### 6. 原生会员购、工坊集市、一起看与官方分享战报
 - **全原生会员购体验**：覆盖精选发现、关键词搜商品/商家小店、商品详情与 SKU 选规、心愿单、购物车、订单物流与购前引导，不再单一依赖网页套壳。
-- **工坊小店与一起看放映厅**：支持工坊数字商品附件下载管理与本地打开，以及自建/加入「一起看」同步放映房间。
-- **官方通道卡片分享**：支持生成高清二维码分享海报、官方 `b23.tv` 短链解析，并参考 B 站移动端配置实现 QQ Ark 小程序卡片载荷（`com.tencent.miniapp_01`）、QQ 空间与微信分享接入。
+- **工坊小店、听视频播客与一起看**：支持工坊数字商品附件下载管理与本地打开、听视频/播客广场、以及自建/加入「一起看」同步放映房间。
+- **四主题数据战报海报与官方分享**：重设计 `AnalyticsSharePoster`（`lib/common/widgets/share/analytics_share_poster.dart`），支持 **4 套视觉风格（`PosterThemeStyle`）**、可选封面与作者栏、核心指标聚焦面板及清晰对比条，导出高清 PNG 战报海报或文本简报；同时精简原版已有且冗余的“净化分享”开关，并保留官方 `b23.tv` 短链解析、QQ Ark 小程序卡片（`com.tencent.miniapp_01`）、QQ 空间与微信分享接入。
 
-### 6. 文件管家（质感文件风格）与外部直连读写
+### 7. 文件管家（质感文件风格）与外部直连读写
 - **工作区全功能文件管理**：整合应用下载目录、AI 工作区与临时导出目录，支持在线文本编辑/预览、ZIP 打包（`archive`）、校验值计算与删除恢复。
 - **跨平台外部访问桥接**：
   - **桌面与局域网**：内置 HTTP 文件浏览器与 **RFC-4918 WebDAV 服务端**，支持令牌鉴权与只读切换，Windows 资源管理器与主流 WebDAV 客户端可直接挂载读写。
   - **Android 原生 SAF 互通**：集成 `BiliDocumentsProvider`（ContentProvider），系统文件选择器及「质感文件（Material Files）」等第三方应用可直接浏览与导出应用沙盒及媒体目录。
 
-### 7. 精细化分组设置与多平台发布签名体系
+### 8. 精细化分组设置、版本比对与多平台发布体系
 - **十大分组设置与全局搜索**：将设置体系梳理为「外观、播放、音画、弹幕、推荐、动态、评论、隐私、其它、**实验设置**」，支持即时关键词搜索及账号/配置全量导入导出。
-- **Android 独立共存与永久签名**：采用独立应用标识（`com.example.piliplus.a`）便于与其它衍生版共存安装；配套固定发布密钥与五端自动化 CI 构建（详见 [BUILD.md](./BUILD.md)）。
+- **单调版本号校验与共存签名**：采用独立应用标识（`com.example.piliplus.a`）与固定发布密钥；`Update.isSameOrNewer` 结合多段 SemVer 与单调递增 `buildCode`，避免三段式 `pubspec.yaml` 构建与四段式热修复标签之间产生误报弹窗（详见 [BUILD.md](./BUILD.md)）。
 
 ---
 
@@ -133,7 +140,7 @@
 
 - **环境要求**：`Dart >= 3.13.0`、`Flutter >= 3.47.7`
 - **构建指南**：完整的 Android APK/AppBundle 永久签名说明、Windows（含 `tool/env_f_cache.ps1` 缓存隔离说明）、Linux、macOS 与 iOS 打包命令请阅读 **[BUILD.md](./BUILD.md)**。
-- **GitHub Actions 工作流**：仓库在 `.github/workflows/` 中维护了 `build.yml`、`win_x64.yml`、`linux_x64.yml`、`mac.yml` 与 `ios.yml` 五条多架构自动构建与发布流水线。
+- **GitHub Actions 工作流**：仓库在 `.github/workflows/` 中维护了 `build.yml`、`win_x64.yml`、`linux_x64.yml`、`mac.yml` 与 `ios.yml` 五条多架构构建流水线。直接推送至 `main` 分支仅触发测试编译并上传 **GitHub Actions Artifacts**（不会创建 Release）；仅推送 `v*` 或 `release-*` 标签才会关联发布至 Releases。
 
 ---
 

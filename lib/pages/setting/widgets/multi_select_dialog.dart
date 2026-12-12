@@ -1,4 +1,4 @@
-import 'package:get/get.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MultiSelectDialog<T> extends StatefulWidget {
@@ -29,10 +29,9 @@ class _MultiSelectDialogState<T> extends State<MultiSelectDialog<T>> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      clipBehavior: Clip.hardEdge,
+    return DesignAlertDialog(
       title: Text(widget.title),
-      contentPadding: const EdgeInsets.only(top: 12),
+      contentPadding: const EdgeInsets.only(top: 8, bottom: 8),
       content: Material(
         type: .transparency,
         child: SingleChildScrollView(
@@ -62,10 +61,9 @@ class _MultiSelectDialogState<T> extends State<MultiSelectDialog<T>> {
           ),
         ),
       ),
-      actionsPadding: const EdgeInsets.only(left: 16, right: 16, bottom: 12),
       actions: [
         TextButton(
-          onPressed: Get.back,
+          onPressed: Navigator.of(context).pop,
           child: Text(
             '取消',
             style: TextStyle(
@@ -73,8 +71,8 @@ class _MultiSelectDialogState<T> extends State<MultiSelectDialog<T>> {
             ),
           ),
         ),
-        TextButton(
-          onPressed: () => Get.back(result: _tempValues),
+        FilledButton.tonal(
+          onPressed: () => Navigator.of(context).pop(_tempValues),
           child: const Text('确定'),
         ),
       ],

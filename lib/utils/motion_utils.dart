@@ -1,0 +1,926 @@
+import 'dart:math' as math;
+
+import 'package:PiliPlus/common/widgets/scroll_physics.dart'
+    show kSpringDescription;
+import 'package:PiliPlus/models/common/enum_with_label.dart';
+import 'package:PiliPlus/models/common/theme/ui_design_style.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// 全局动效风格预设
+enum AppMotionPreset implements EnumWithLabel {
+  snappy('原生轻快', '默认推荐 · 瞬启缓停，跟手利落不僵硬', 1.0),
+  bouncy('灵动弹性', '细腻轻弹反馈，微交互更有触感活力', 1.08),
+  smooth('丝滑优雅', '舒缓指数减速曲线，切换柔和从容', 1.24),
+  minimal('极速直达', '极短响应时长，专注零迟滞瞬时直达', 0.65),
+  reduced('减弱动效', '抑制位移与缩放，仅保留轻柔淡入', 0.45);
+
+  @override
+  final String label;
+  final String desc;
+  final double durationFactor;
+
+  const AppMotionPreset(this.label, this.desc, this.durationFactor);
+}
+
+/// 原生安卓页面转场视觉模式
+enum MotionRouteStyle implements EnumWithLabel {
+  fadeForwards('原生滑入 (Fade-Forwards)', 'Android M3 风格 · 干脆水平滑入 + 轻量视差'),
+  depthZoom('原生层级缩放 (Depth Zoom)', 'Android Q+ 风格 · 轻量景深缩放揭示新界面'),
+  fadeUpwards('轻盈上浮 (Fade-Upwards)', '轻量微幅上浮 + 迅速淡入，干净利落');
+
+  @override
+  final String label;
+  final String desc;
+
+  const MotionRouteStyle(this.label, this.desc);
+}
+
+/// 列表/卡片入场动效模式
+enum MotionListStyle implements EnumWithLabel {
+  fadeSlide('轻盈上浮', '淡入叠加微幅上移'),
+  scaleFade('柔焦缩放', '淡入叠加轻微缩放'),
+  fadeOnly('纯净淡入', '仅保留透明度平滑过渡'),
+  none('关闭列表动画', '零额外帧开销直接呈现');
+
+  @override
+  final String label;
+  final String desc;
+
+  const MotionListStyle(this.label, this.desc);
+}
+
+/// 弹窗与底栏弹出动效样式
+enum MotionDialogStyle implements EnumWithLabel {
+  scaleFade('缩放淡入', 'M3 中心轻缩放加瞬启淡入'),
+  slideUp('底部轻滑', '顺滑上浮进入视野'),
+  spring('弹性跃出', '带有细腻回弹感的轻快弹出'),
+  none('关闭弹窗动效', '瞬间展示无过渡动画');
+
+  @override
+  final String label;
+  final String desc;
+
+  const MotionDialogStyle(this.label, this.desc);
+}
+
+/// 滚动弹簧快捷预设
+enum MotionSpringPreset implements EnumWithLabel {
+  crisp('轻快回弹', '0.24s · 紧致无多余余震', 1.0, 685.39, 52.36),
+  standard('标准顺滑', '0.30s · 原生阻尼平衡', 1.0, 438.65, 41.89),
+  elastic('灵动弹性', '0.36s · 轻微 Q 弹手感', 1.0, 304.62, 29.69),
+  damped('稳重阻尼', '0.38s · 强阻尼稳停', 1.0, 273.39, 36.41);
+
+  @override
+  final String label;
+  final String desc;
+  final double mass;
+  final double stiffness;
+  final double damping;
+
+  const MotionSpringPreset(
+    this.label,
+    this.desc,
+    this.mass,
+    this.stiffness,
+    this.damping,
+  );
+}
+
+/// 全局统一动效与原生 Android M3 过渡调度中心
+abstract final class AppMotion {
+  /// 当任意动效配置变更时递增，供预览、主题和根路由监听刷新
+  static final ValueNotifier<int> version = ValueNotifier<int>(0);
+
+  /// 指数级瞬启缓停曲线（初段响应干脆、尾段极度丝滑收停）
+  static const Curve hyperDecelerate = Cubic(0.16, 1.0, 0.30, 1.0);
+
+  /// WinUI 3 Fluent 敏捷减速曲线
+  static const Curve fluentDecelerate = Cubic(0.10, 0.90, 0.20, 1.0);
+
+  /// Material 3 Android 强调减速曲线（长尾收停）
+  static const Curve emphasizedDecelerate = Cubic(0.05, 0.70, 0.10, 1.0);
+
+  /// 干脆退场曲线（响应灵敏不拖泥）
+  static const Curve emphasizedAccelerate = Cubic(0.30, 0.0, 0.80, 0.15);
+
+  /// 利落清场曲线（前段迅速、末段干脆归零）
+  static const Curve crispExit = Cubic(0.40, 0.0, 1.0, 1.0);
+
+  /// Material 3 对称标准过渡曲线
+  static const Curve standardEasing = Cubic(0.25, 0.10, 0.25, 1.0);
+
+  /// 克制轻弹曲线（~3% 细腻过冲回弹，适合点赞、指示条、弹窗与选项卡滑移微回弹）
+  static const Curve overshootCrisp = Cubic(0.16, 1.02, 0.28, 1.075);
+
+  /// 柔和微弹稳停曲线（~2% 轻量过冲，用于页面/侧栏切换收尾，生动而不夸张）
+  static const Curve softRebound = Cubic(0.20, 0.98, 0.30, 1.045);
+
+  /// 灵动弹性曲线（~5.5% Q 弹回弹，用于弹性预设与图标微弹）
+  static const Curve bouncyRebound = Cubic(0.14, 1.04, 0.22, 1.115);
+
+  static bool _safeReadBool(bool Function() reader, bool fallback) {
+    try {
+      return reader();
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  static int _safeReadInt(int Function() reader, int fallback) {
+    try {
+      return reader();
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  static double _safeReadDouble(double Function() reader, double fallback) {
+    try {
+      return reader();
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  static bool get enabled => _safeReadBool(() => Pref.motionEnabled, true);
+
+  static AppMotionPreset get preset {
+    final idx = _safeReadInt(() => Pref.motionPreset, 0);
+    return AppMotionPreset.values[idx.clamp(0, AppMotionPreset.values.length - 1)];
+  }
+
+  static MotionRouteStyle get routeStyle {
+    final idx = _safeReadInt(() => Pref.motionRouteStyle, 0);
+    return MotionRouteStyle
+        .values[idx.clamp(0, MotionRouteStyle.values.length - 1)];
+  }
+
+  static double get scale => _safeReadDouble(() => Pref.motionScale, 0.85);
+
+  static int get pageDurationMs =>
+      _safeReadInt(() => Pref.pageTransitionDurationMs, 220);
+
+  static bool get heroEnabled =>
+      enabled &&
+      !isReduced &&
+      _safeReadBool(() => Pref.motionHeroEnabled, true);
+
+  static bool get navTabTransition =>
+      enabled && _safeReadBool(() => Pref.motionNavTabTransition, true);
+
+  static bool get listAnimation =>
+      enabled &&
+      !isReduced &&
+      listStyle != MotionListStyle.none &&
+      _safeReadBool(() => Pref.motionListAnimation, true);
+
+  static MotionListStyle get listStyle {
+    final idx = _safeReadInt(() => Pref.motionListStyle, 0);
+    return MotionListStyle.values[idx.clamp(0, MotionListStyle.values.length - 1)];
+  }
+
+  static bool get microInteraction =>
+      enabled &&
+      !isReduced &&
+      _safeReadBool(() => Pref.motionMicroInteraction, true);
+
+  static MotionDialogStyle get dialogStyle {
+    final idx = _safeReadInt(() => Pref.motionDialogStyle, 0);
+    return MotionDialogStyle
+        .values[idx.clamp(0, MotionDialogStyle.values.length - 1)];
+  }
+
+  static int get imageFadeMs => _safeReadInt(() => Pref.motionImageFadeMs, 100);
+
+  static bool get isReduced =>
+      !enabled || scale <= 0.01 || preset == AppMotionPreset.reduced;
+
+  static UiDesignStyle get designStyle {
+    try {
+      return Pref.uiDesignStyle;
+    } catch (_) {
+      return UiDesignStyle.material;
+    }
+  }
+
+  /// 是否在列表、卡片容器上启用灵动弹簧回弹物理（Miuix 风格或灵动弹性预设）
+  static bool get preferBouncingScroll =>
+      enabled &&
+      scale > 0.01 &&
+      !isReduced &&
+      (designStyle == UiDesignStyle.miuix || preset == AppMotionPreset.bouncy);
+
+  static Duration scaleDuration(
+    Duration base, {
+    int minMs = 0,
+    int maxMs = 900,
+    bool allowInReduced = true,
+  }) {
+    if (!enabled || scale <= 0.01 || base <= Duration.zero) {
+      return Duration.zero;
+    }
+    final p = preset;
+    if (p == AppMotionPreset.reduced) {
+      if (!allowInReduced) return Duration.zero;
+      final ms = (base.inMilliseconds * 0.4 * scale).round().clamp(40, 100);
+      return Duration(milliseconds: ms);
+    }
+    final raw = (base.inMilliseconds * p.durationFactor * scale).round();
+    return Duration(milliseconds: raw.clamp(minMs, maxMs));
+  }
+
+  static Duration get shortDuration =>
+      scaleDuration(const Duration(milliseconds: 155), minMs: 45, maxMs: 280);
+
+  static Duration get mediumDuration =>
+      scaleDuration(const Duration(milliseconds: 210), minMs: 65, maxMs: 380);
+
+  /// 选项卡指示条与内容页签切换统一时长
+  static Duration get tabDuration => !enabled || scale <= 0.01
+      ? Duration.zero
+      : scaleDuration(
+          const Duration(milliseconds: 235),
+          minMs: 75,
+          maxMs: 420,
+        );
+
+  /// 底部/侧边导航栏选中胶囊切换时长
+  static Duration get navIndicatorDuration => !enabled || scale <= 0.01
+      ? Duration.zero
+      : scaleDuration(
+          const Duration(milliseconds: 225),
+          minMs: 70,
+          maxMs: 360,
+        );
+
+  static Duration get routeDuration {
+    if (!enabled || scale <= 0.01) return Duration.zero;
+    if (preset == AppMotionPreset.reduced) {
+      return const Duration(milliseconds: 90);
+    }
+    final ms = (pageDurationMs * preset.durationFactor * scale)
+        .round()
+        .clamp(75, 650);
+    return Duration(milliseconds: ms);
+  }
+
+  /// Android 页面返回通常比进入更快，带来干脆跟手、不拖泥带水的退出手感。
+  static Duration get reverseRouteDuration {
+    final forward = routeDuration;
+    if (forward <= Duration.zero) return Duration.zero;
+    if (preset == AppMotionPreset.reduced) {
+      return const Duration(milliseconds: 70);
+    }
+    final ms = (forward.inMilliseconds * 0.80).round().clamp(55, 520);
+    return Duration(milliseconds: ms);
+  }
+
+  static Duration get imageFadeDuration {
+    if (!enabled || scale <= 0.01 || imageFadeMs <= 0) {
+      return Duration.zero;
+    }
+    final ms = (imageFadeMs * scale).round().clamp(0, 500);
+    return Duration(milliseconds: ms);
+  }
+
+  static Curve get standardCurve => switch (preset) {
+    AppMotionPreset.snappy => standardEasing,
+    AppMotionPreset.bouncy => overshootCrisp,
+    AppMotionPreset.smooth => Curves.easeInOutCubicEmphasized,
+    AppMotionPreset.minimal => Curves.easeOutQuad,
+    AppMotionPreset.reduced => Curves.linear,
+  };
+
+  static Curve get decelerateCurve => switch (preset) {
+    AppMotionPreset.snappy => hyperDecelerate,
+    AppMotionPreset.bouncy => hyperDecelerate,
+    AppMotionPreset.smooth => emphasizedDecelerate,
+    AppMotionPreset.minimal => fluentDecelerate,
+    AppMotionPreset.reduced => Curves.linear,
+  };
+
+  static Curve get accelerateCurve => switch (preset) {
+    AppMotionPreset.snappy => emphasizedAccelerate,
+    AppMotionPreset.bouncy => emphasizedAccelerate,
+    AppMotionPreset.smooth => Curves.easeInCubic,
+    AppMotionPreset.minimal => crispExit,
+    AppMotionPreset.reduced => Curves.linear,
+  };
+
+  static Curve get popCurve => switch (preset) {
+    AppMotionPreset.snappy => overshootCrisp,
+    AppMotionPreset.bouncy => bouncyRebound,
+    AppMotionPreset.smooth => softRebound,
+    AppMotionPreset.minimal => Curves.easeOut,
+    AppMotionPreset.reduced => Curves.linear,
+  };
+
+  /// 内容面板入场轻弹曲线（始终安全，Fluent/Material 仅做极轻微 1~2% 缓冲，Miuix 略更灵动）
+  static Curve panelReboundCurve(UiDesignStyle style) {
+    if (isReduced) return Curves.linear;
+    return switch (preset) {
+      AppMotionPreset.bouncy => overshootCrisp,
+      AppMotionPreset.smooth => softRebound,
+      AppMotionPreset.minimal => Curves.easeOutQuad,
+      AppMotionPreset.reduced => Curves.linear,
+      AppMotionPreset.snappy =>
+        style == UiDesignStyle.miuix ? overshootCrisp : softRebound,
+    };
+  }
+
+  static AnimationStyle get sheetAnimStyle {
+    if (!enabled || scale <= 0.01) return AnimationStyle.noAnimation;
+    final style = designStyle;
+    if (isReduced) {
+      return AnimationStyle(
+        duration: scaleDuration(const Duration(milliseconds: 95), minMs: 40),
+        reverseDuration: scaleDuration(
+          const Duration(milliseconds: 75),
+          minMs: 35,
+        ),
+        curve: Curves.easeOut,
+        reverseCurve: Curves.easeIn,
+      );
+    }
+    return switch (style) {
+      UiDesignStyle.fluent => AnimationStyle(
+        duration: scaleDuration(const Duration(milliseconds: 165), minMs: 45),
+        reverseDuration: scaleDuration(
+          const Duration(milliseconds: 125),
+          minMs: 35,
+        ),
+        curve: fluentDecelerate,
+        reverseCurve: crispExit,
+      ),
+      UiDesignStyle.miuix => AnimationStyle(
+        duration: scaleDuration(const Duration(milliseconds: 235), minMs: 60),
+        reverseDuration: scaleDuration(
+          const Duration(milliseconds: 175),
+          minMs: 45,
+        ),
+        curve: preset == AppMotionPreset.bouncy
+            ? overshootCrisp
+            : hyperDecelerate,
+        reverseCurve: accelerateCurve,
+      ),
+      UiDesignStyle.material => AnimationStyle(
+        duration: scaleDuration(const Duration(milliseconds: 210), minMs: 55),
+        reverseDuration: scaleDuration(
+          const Duration(milliseconds: 165),
+          minMs: 45,
+        ),
+        curve: decelerateCurve,
+        reverseCurve: accelerateCurve,
+      ),
+    };
+  }
+
+  static AnimationStyle get popupAnimStyle {
+    if (!enabled || scale <= 0.01) return AnimationStyle.noAnimation;
+    final style = designStyle;
+    if (isReduced) {
+      return AnimationStyle(
+        duration: scaleDuration(const Duration(milliseconds: 80), minMs: 35),
+        reverseDuration: scaleDuration(
+          const Duration(milliseconds: 60),
+          minMs: 30,
+        ),
+        curve: Curves.easeOut,
+        reverseCurve: Curves.easeIn,
+      );
+    }
+    return switch (style) {
+      UiDesignStyle.fluent => AnimationStyle(
+        duration: scaleDuration(const Duration(milliseconds: 125), minMs: 35),
+        reverseDuration: scaleDuration(
+          const Duration(milliseconds: 90),
+          minMs: 30,
+        ),
+        curve: fluentDecelerate,
+        reverseCurve: crispExit,
+      ),
+      UiDesignStyle.miuix => AnimationStyle(
+        duration: scaleDuration(const Duration(milliseconds: 175), minMs: 45),
+        reverseDuration: scaleDuration(
+          const Duration(milliseconds: 120),
+          minMs: 35,
+        ),
+        curve: overshootCrisp,
+        reverseCurve: accelerateCurve,
+      ),
+      UiDesignStyle.material => AnimationStyle(
+        duration: scaleDuration(const Duration(milliseconds: 150), minMs: 45),
+        reverseDuration: scaleDuration(
+          const Duration(milliseconds: 110),
+          minMs: 35,
+        ),
+        curve: decelerateCurve,
+        reverseCurve: accelerateCurve,
+      ),
+    };
+  }
+
+  static Future<void> setEnabled(bool value) async {
+    await GStorage.setting.put(SettingBoxKey.motionEnabled, value);
+    notifyChanged();
+  }
+
+  static Future<void> setPreset(AppMotionPreset value) async {
+    await GStorage.setting.put(SettingBoxKey.motionPreset, value.index);
+    notifyChanged();
+  }
+
+  static Future<void> setRouteStyle(MotionRouteStyle value) async {
+    await GStorage.setting.put(SettingBoxKey.motionRouteStyle, value.index);
+    notifyChanged();
+  }
+
+  static Future<void> setScale(double value) async {
+    await GStorage.setting.put(SettingBoxKey.motionScale, value.clamp(0.0, 2.0));
+    notifyChanged();
+  }
+
+  static Future<void> setPageDurationMs(int value) async {
+    await GStorage.setting.put(
+      SettingBoxKey.pageTransitionDurationMs,
+      value.clamp(80, 600),
+    );
+    notifyChanged();
+  }
+
+  static Future<void> applySpringPreset(MotionSpringPreset preset) async {
+    final res = <double>[preset.mass, preset.stiffness, preset.damping];
+    await GStorage.setting.put(SettingBoxKey.springDescription, res);
+    kSpringDescription = SpringDescription(
+      mass: res[0],
+      stiffness: res[1],
+      damping: res[2],
+    );
+    notifyChanged();
+  }
+
+  static Future<void> resetAll() async {
+    await GStorage.setting.deleteAll(const [
+      SettingBoxKey.motionEnabled,
+      SettingBoxKey.motionPreset,
+      SettingBoxKey.motionRouteStyle,
+      SettingBoxKey.motionScale,
+      SettingBoxKey.pageTransitionDurationMs,
+      SettingBoxKey.motionHeroEnabled,
+      SettingBoxKey.motionNavTabTransition,
+      SettingBoxKey.motionListAnimation,
+      SettingBoxKey.motionListStyle,
+      SettingBoxKey.motionMicroInteraction,
+      SettingBoxKey.motionDialogStyle,
+      SettingBoxKey.motionImageFadeMs,
+      SettingBoxKey.pageTransition,
+      SettingBoxKey.springDescription,
+    ]);
+    const defSpring = [1.0, 438.64908449286037, 41.88790204786391];
+    kSpringDescription = SpringDescription(
+      mass: defSpring[0],
+      stiffness: defSpring[1],
+      damping: defSpring[2],
+    );
+    notifyChanged();
+  }
+
+  /// 将全局 SmartDialog 配置（Toast / Loading / Notify / Custom / Attach）与当前设计风格及动效参数同步
+  static void syncSmartDialogConfig() {
+    try {
+      final bool animOn = enabled && scale > 0.01;
+      final style = designStyle;
+      final Duration dialogTime = !animOn
+          ? Duration.zero
+          : (style == UiDesignStyle.fluent
+                ? scaleDuration(
+                    const Duration(milliseconds: 155),
+                    minMs: 45,
+                    maxMs: 260,
+                  )
+                : scaleDuration(
+                    const Duration(milliseconds: 205),
+                    minMs: 60,
+                    maxMs: 340,
+                  ));
+      final Duration tipTime = !animOn
+          ? Duration.zero
+          : (style == UiDesignStyle.fluent
+                ? scaleDuration(
+                    const Duration(milliseconds: 135),
+                    minMs: 40,
+                    maxMs: 220,
+                  )
+                : shortDuration);
+      final SmartAnimationType dialogAnimType = (!animOn || isReduced)
+          ? SmartAnimationType.fade
+          : (style == UiDesignStyle.fluent
+                ? SmartAnimationType.centerFade_otherSlide
+                : SmartAnimationType.centerScale_otherSlide);
+
+      SmartDialog.config.custom = SmartConfigCustom(
+        animationTime: dialogTime,
+        animationType: dialogAnimType,
+        useAnimation: animOn,
+      );
+      SmartDialog.config.attach = SmartConfigAttach(
+        animationTime: tipTime,
+        animationType: (!animOn || isReduced)
+            ? SmartAnimationType.fade
+            : SmartAnimationType.centerScale_otherSlide,
+        useAnimation: animOn,
+      );
+      SmartDialog.config.loading = SmartConfigLoading(
+        animationTime: tipTime,
+        animationType: SmartAnimationType.fade,
+        useAnimation: animOn,
+      );
+      SmartDialog.config.notify = SmartConfigNotify(
+        animationTime: tipTime,
+        animationType: SmartAnimationType.fade,
+        useAnimation: animOn,
+      );
+      SmartDialog.config.toast = SmartConfigToast(
+        displayType: SmartToastType.onlyRefresh,
+        animationTime: tipTime,
+        animationType: SmartAnimationType.fade,
+        useAnimation: animOn,
+      );
+    } catch (_) {}
+  }
+
+  static void notifyChanged() {
+    syncSmartDialogConfig();
+    try {
+      if (Get.isRegistered<GetMaterialController>()) {
+        Get.rootController.defaultTransition = Pref.pageTransition;
+      }
+    } catch (_) {}
+    version.value++;
+  }
+
+  /// 统一带自定义过渡风格的弹窗入口（按当前设计风格与偏好适配入场曲线与回弹感）
+  static Future<T?> showAnimatedDialog<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+    bool barrierDismissible = true,
+  }) {
+    final style = dialogStyle;
+    if (!enabled || style == MotionDialogStyle.none || scale <= 0.01) {
+      return showGeneralDialog<T>(
+        context: context,
+        barrierDismissible: barrierDismissible,
+        barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+        transitionDuration: Duration.zero,
+        pageBuilder: (ctx, _, _) => builder(ctx),
+      );
+    }
+    final uiStyle = designStyle;
+    final Duration duration = uiStyle == UiDesignStyle.fluent
+        ? scaleDuration(
+            const Duration(milliseconds: 165),
+            minMs: 55,
+            maxMs: 280,
+          )
+        : (uiStyle == UiDesignStyle.miuix || style == MotionDialogStyle.spring
+              ? scaleDuration(
+                  const Duration(milliseconds: 225),
+                  minMs: 70,
+                  maxMs: 390,
+                )
+              : mediumDuration);
+    return showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      barrierColor: Colors.black54,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      transitionDuration: duration,
+      pageBuilder: (ctx, _, _) => builder(ctx),
+      transitionBuilder: (ctx, anim, secondary, child) {
+        if (isReduced) {
+          return FadeTransition(
+            opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
+            child: child,
+          );
+        }
+        final bool useSpring =
+            style == MotionDialogStyle.spring ||
+            (style == MotionDialogStyle.scaleFade &&
+                uiStyle == UiDesignStyle.miuix);
+        final Curve activeCurve = switch ((style, uiStyle)) {
+          (MotionDialogStyle.slideUp, UiDesignStyle.fluent) => fluentDecelerate,
+          (MotionDialogStyle.slideUp, _) => decelerateCurve,
+          (_, UiDesignStyle.miuix) || (MotionDialogStyle.spring, _) =>
+            preset == AppMotionPreset.bouncy ? Curves.easeOutBack : popCurve,
+          (_, UiDesignStyle.fluent) => fluentDecelerate,
+          _ => decelerateCurve,
+        };
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: activeCurve,
+          reverseCurve: uiStyle == UiDesignStyle.fluent
+              ? crispExit
+              : Curves.easeInCubic,
+        );
+        // 快速实体淡入，避免弹窗大半程都在半透明漂浮
+        final fadeAnim = CurvedAnimation(
+          parent: anim,
+          curve: Interval(
+            0.0,
+            uiStyle == UiDesignStyle.fluent ? 0.30 : 0.38,
+            curve: Curves.easeOut,
+          ),
+          reverseCurve: const Interval(0.20, 0.95, curve: Curves.easeIn),
+        );
+        if (style == MotionDialogStyle.slideUp) {
+          return FadeTransition(
+            opacity: fadeAnim,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: Offset(
+                  0,
+                  uiStyle == UiDesignStyle.fluent ? 0.028 : 0.045,
+                ),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        }
+        if (useSpring) {
+          return FadeTransition(
+            opacity: fadeAnim,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.022),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ScaleTransition(
+                scale: Tween<double>(
+                  begin: 0.90,
+                  end: 1.0,
+                ).animate(curved),
+                child: child,
+              ),
+            ),
+          );
+        }
+        if (uiStyle == UiDesignStyle.fluent) {
+          return FadeTransition(
+            opacity: fadeAnim,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.014),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ScaleTransition(
+                scale: Tween<double>(
+                  begin: 0.96,
+                  end: 1.0,
+                ).animate(curved),
+                child: child,
+              ),
+            ),
+          );
+        }
+        return FadeTransition(
+          opacity: fadeAnim,
+          child: ScaleTransition(
+            scale: Tween<double>(
+              begin: 0.935,
+              end: 1.0,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 原生质感页面路由转场器（无半透明重影透底 + 景深压暗遮罩 + 左边缘轻投影）。
+class AppPageTransitionsBuilder extends PageTransitionsBuilder {
+  const AppPageTransitionsBuilder();
+
+  @override
+  DelegatedTransitionBuilder? get delegatedTransition => delegatedPageTransition;
+
+  static Widget? delegatedPageTransition(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    bool allowSnapshotting,
+    Widget? child,
+  ) {
+    if (child == null ||
+        !AppMotion.enabled ||
+        AppMotion.scale <= 0.01 ||
+        AppMotion.isReduced) {
+      return child;
+    }
+
+    final curvedSecondary = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: AppMotion.decelerateCurve,
+      reverseCurve: Curves.easeOutCubic,
+    );
+
+    switch (AppMotion.routeStyle) {
+      case MotionRouteStyle.fadeForwards:
+        final slideOut = Tween<Offset>(
+          begin: Offset.zero,
+          end: const Offset(-0.08, 0.0),
+        ).animate(curvedSecondary);
+        return SlideTransition(
+          position: slideOut,
+          child: AnimatedBuilder(
+            animation: curvedSecondary,
+            child: child,
+            builder: (context, body) {
+              final double scrim = (curvedSecondary.value * 0.14).clamp(0.0, 0.2);
+              return DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: scrim <= 0.002
+                    ? const BoxDecoration()
+                    : BoxDecoration(
+                        color: Colors.black.withValues(alpha: scrim),
+                      ),
+                child: body,
+              );
+            },
+          ),
+        );
+      case MotionRouteStyle.depthZoom:
+        // 仅加柔和景深遮罩与微移，避免对含海量图片的底层滚动列表触发昂贵重采样缩放
+        final microOut = Tween<Offset>(
+          begin: Offset.zero,
+          end: const Offset(-0.025, 0.0),
+        ).animate(curvedSecondary);
+        return SlideTransition(
+          position: microOut,
+          child: AnimatedBuilder(
+            animation: curvedSecondary,
+            child: child,
+            builder: (context, body) {
+              final double scrim = (curvedSecondary.value * 0.18).clamp(0.0, 0.25);
+              return DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: scrim <= 0.002
+                    ? const BoxDecoration()
+                    : BoxDecoration(
+                        color: Colors.black.withValues(alpha: scrim),
+                      ),
+                child: body,
+              );
+            },
+          ),
+        );
+      case MotionRouteStyle.fadeUpwards:
+        return AnimatedBuilder(
+          animation: curvedSecondary,
+          child: child,
+          builder: (context, body) {
+            final double scrim = (curvedSecondary.value * 0.09).clamp(0.0, 0.15);
+            return DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: scrim <= 0.002
+                  ? const BoxDecoration()
+                  : BoxDecoration(
+                      color: Colors.black.withValues(alpha: scrim),
+                    ),
+              child: body,
+            );
+          },
+        );
+    }
+  }
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (!AppMotion.enabled || AppMotion.scale <= 0.01) {
+      return child;
+    }
+
+    if (AppMotion.isReduced) {
+      return FadeTransition(
+        opacity: CurvedAnimation(
+          parent: animation,
+          curve: const Interval(0.0, 0.85, curve: Curves.easeOut),
+        ),
+        child: child,
+      );
+    }
+
+    final uiStyle = AppMotion.designStyle;
+    final primary = CurvedAnimation(
+      parent: animation,
+      curve: uiStyle == UiDesignStyle.fluent
+          ? AppMotion.fluentDecelerate
+          : AppMotion.decelerateCurve,
+      reverseCurve: uiStyle == UiDesignStyle.fluent
+          ? AppMotion.crispExit
+          : Curves.easeInCubic,
+    );
+    // 前 28% 迅速完成不透明显影，杜绝整段滑入过程一直半透明重影透底
+    final fadeInOut = CurvedAnimation(
+      parent: animation,
+      curve: Interval(
+        0.0,
+        uiStyle == UiDesignStyle.fluent ? 0.22 : 0.28,
+        curve: Curves.easeOut,
+      ),
+      reverseCurve: const Interval(0.22, 0.94, curve: Curves.easeIn),
+    );
+
+    switch (AppMotion.routeStyle) {
+      case MotionRouteStyle.fadeForwards:
+        final enterSlide = Tween<Offset>(
+          begin: Offset(uiStyle == UiDesignStyle.fluent ? 0.11 : 0.16, 0.0),
+          end: Offset.zero,
+        ).animate(primary);
+        final Widget surfacedChild = AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (context, inner) {
+            final active =
+                animation.status == AnimationStatus.forward ||
+                animation.status == AnimationStatus.reverse;
+            return DecoratedBox(
+              decoration: active
+                  ? BoxDecoration(
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: 0.18 * fadeInOut.value,
+                          ),
+                          blurRadius: 20,
+                          offset: const Offset(-6, 0),
+                        ),
+                      ],
+                    )
+                  : const BoxDecoration(),
+              child: inner,
+            );
+          },
+        );
+        return SlideTransition(
+          position: enterSlide,
+          child: FadeTransition(
+            opacity: fadeInOut,
+            child: surfacedChild,
+          ),
+        );
+
+      case MotionRouteStyle.depthZoom:
+        final enterScale = Tween<double>(
+          begin: 0.925,
+          end: 1.0,
+        ).animate(primary);
+        final enterRise = Tween<Offset>(
+          begin: const Offset(0.0, 0.025),
+          end: Offset.zero,
+        ).animate(primary);
+        return SlideTransition(
+          position: enterRise,
+          child: ScaleTransition(
+            scale: enterScale,
+            child: FadeTransition(
+              opacity: fadeInOut,
+              child: child,
+            ),
+          ),
+        );
+
+      case MotionRouteStyle.fadeUpwards:
+        final enterUp = Tween<Offset>(
+          begin: const Offset(0.0, 0.04),
+          end: Offset.zero,
+        ).animate(primary);
+        return SlideTransition(
+          position: enterUp,
+          child: FadeTransition(
+            opacity: fadeInOut,
+            child: child,
+          ),
+        );
+    }
+  }
+}
+
+/// 计算交错动画延迟（严格限制上界，避免长列表快速滑动积压延迟）
+Duration computeStaggerDelay(int index, {int stepMs = 14, int capSlots = 4}) {
+  if (index <= 0 || !AppMotion.listAnimation) return Duration.zero;
+  final slot = math.min(index, capSlots);
+  return AppMotion.scaleDuration(Duration(milliseconds: slot * stepMs));
+}

@@ -1,8 +1,8 @@
+import 'dart:collection' show LinkedHashMap;
 import 'dart:math';
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
@@ -33,10 +33,12 @@ import 'package:PiliPlus/pages/video/reply/widgets/zan_grpc.dart';
 import 'package:PiliPlus/pages/video/reply_reply/tree.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/color_utils.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -58,6 +60,7 @@ import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:collection/collection.dart' show IterableExtension;
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -370,38 +373,19 @@ Widget _morePanelLayout({
   required BuildContext context,
   required List<Widget> items,
 }) {
-  final colorScheme = ColorScheme.of(context);
-  return Padding(
+  return SingleChildScrollView(
     padding: EdgeInsets.only(
       bottom: MediaQuery.viewPaddingOf(context).bottom + 20,
     ),
     child: Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        InkWell(
-          onTap: Get.back,
-          borderRadius: Style.bottomSheetRadius,
-          child: SizedBox(
-            height: 35,
-            child: Center(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colorScheme.outline,
-                  borderRadius: const .all(.circular(3)),
-                ),
-                child: const SizedBox(width: 32, height: 3),
-              ),
-            ),
-          ),
-        ),
-        ...items,
-      ],
+      children: items,
     ),
   );
 }
 
 // TODO: refa
-class ReplyItemGrpc extends StatelessWidget {
+class ReplyItemGrpc extends StatefulWidget {
   const ReplyItemGrpc({
     super.key,
     required this.replyItem,
@@ -446,10 +430,87 @@ class ReplyItemGrpc extends StatelessWidget {
 
   static final _voteRegExp = RegExp(r"^\{vote:\d+?\}$");
   static final _timeRegExp = RegExp(r'^(?:\d+[:：])?\d+[:：]\d+$');
+  static final _avBvRegExp = RegExp(r'^(av|bv)', caseSensitive: false);
+  static final _cvNoteRegExp = RegExp(
+    r'^cv(\d+)$|/read/cv(\d+)|note-app/view\?cvid=(\d+)',
+    caseSensitive: false,
+  );
+  static final LinkedHashMap<String, RegExp> _patternCache =
+      LinkedHashMap<String, RegExp>();
+  static RegExp _compiledPattern(String patternStr) {
+    final existing = _patternCache.remove(patternStr);
+    if (existing != null) {
+      _patternCache[patternStr] = existing;
+      return existing;
+    }
+    final compiled = RegExp(patternStr);
+    if (_patternCache.length >= 128) {
+      _patternCache.remove(_patternCache.keys.first);
+    }
+    _patternCache[patternStr] = compiled;
+    return compiled;
+  }
+
   static bool enableWordRe = Pref.enableWordRe;
   static int? replyLengthLimit = Pref.replyLengthLimit;
 
-  void _showMore(BuildContext context) => showModalBottomSheet(
+  @override
+  State<ReplyItemGrpc> createState() => _ReplyItemGrpcState();
+}
+
+class _ReplyItemGrpcState extends State<ReplyItemGrpc> {
+  final List<NoDeadlineTapGestureRecognizer> _activeRecognizers = [];
+  final List<NoDeadlineTapGestureRecognizer> _pendingDisposeRecognizers = [];
+  bool _pendingDisposeScheduled = false;
+
+  ReplyInfo get replyItem => widget.replyItem;
+  int get replyLevel => widget.replyLevel;
+  void Function(ReplyInfo replyItem, int? rpid)? get replyReply =>
+      widget.replyReply;
+  bool get needDivider => widget.needDivider;
+  ValueChanged<ReplyInfo>? get onReply => widget.onReply;
+  void Function(ReplyInfo replyItem, int? subIndex)? get onDelete =>
+      widget.onDelete;
+  Int64? get upMid => widget.upMid;
+  ValueChanged<ReplyInfo>? get dialogueCallback => widget.dialogueCallback;
+  ValueGetter<Iterable<ReplyInfo>>? get getReplyChain => widget.getReplyChain;
+  ValueGetter<String>? get getTag => widget.getTag;
+  VoidCallback? get onViewImage => widget.onViewImage;
+  ValueChanged<ReplyInfo>? get onCheckReply => widget.onCheckReply;
+  ValueChanged<ReplyInfo>? get onToggleTop => widget.onToggleTop;
+  int get depth => widget.depth;
+  ReasonType? get reason => widget.reason;
+  int get collapsed => widget.collapsed;
+  VoidCallback? get toggleCollapse => widget.toggleCollapse;
+  VoidCallback? get onScrollLeft => widget.onScrollLeft;
+
+  static RegExp get _voteRegExp => ReplyItemGrpc._voteRegExp;
+  static RegExp get _timeRegExp => ReplyItemGrpc._timeRegExp;
+  static bool get enableWordRe => ReplyItemGrpc.enableWordRe;
+  static int? get replyLengthLimit => ReplyItemGrpc.replyLengthLimit;
+
+  NoDeadlineTapGestureRecognizer _trackRecognizer(
+    NoDeadlineTapGestureRecognizer recognizer,
+  ) {
+    _activeRecognizers.add(recognizer);
+    return recognizer;
+  }
+
+  void _disposeRecognizers(List<NoDeadlineTapGestureRecognizer> list) {
+    for (final r in list) {
+      r.dispose();
+    }
+    list.clear();
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers(_pendingDisposeRecognizers);
+    _disposeRecognizers(_activeRecognizers);
+    super.dispose();
+  }
+
+  void _showMore(BuildContext context) => showDesignBottomSheet(
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
@@ -466,11 +527,24 @@ class ReplyItemGrpc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (_activeRecognizers.isNotEmpty) {
+      _pendingDisposeRecognizers.addAll(_activeRecognizers);
+      _activeRecognizers.clear();
+      if (!_pendingDisposeScheduled) {
+        _pendingDisposeScheduled = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _pendingDisposeScheduled = false;
+          _disposeRecognizers(_pendingDisposeRecognizers);
+        });
+      }
+    }
     final colorScheme = ColorScheme.of(context);
 
-    return reason != null
-        ? _buildPlaceholder(context, colorScheme)
-        : _buildCommon(context, colorScheme);
+    return RepaintBoundary(
+      child: reason != null
+          ? _buildPlaceholder(context, colorScheme)
+          : _buildCommon(context, colorScheme),
+    );
   }
 
   Widget _buildPlaceholder(BuildContext context, ColorScheme colorScheme) {
@@ -884,7 +958,7 @@ class ReplyItemGrpc extends StatelessWidget {
   }) {
     final (padding, borderRadius) = _subReplyDecoration(index, length);
 
-    void showMore() => showModalBottomSheet(
+    void showMore() => showDesignBottomSheet(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
@@ -919,13 +993,15 @@ class ReplyItemGrpc extends StatelessWidget {
               TextSpan(
                 text: childReply.member.name,
                 style: TextStyle(color: colorScheme.primary),
-                recognizer: NoDeadlineTapGestureRecognizer()
-                  ..onTap = () {
-                    feedBack();
-                    Get.toNamed(
-                      '/member?mid=${childReply.member.mid}',
-                    );
-                  },
+                recognizer: _trackRecognizer(
+                  NoDeadlineTapGestureRecognizer()
+                    ..onTap = () {
+                      feedBack();
+                      Get.toNamed(
+                        '/member?mid=${childReply.member.mid}',
+                      );
+                    },
+                ),
               ),
               if (childReply.mid == upMid) ...[
                 const TextSpan(text: ' '),
@@ -1017,7 +1093,7 @@ class ReplyItemGrpc extends StatelessWidget {
       r'\{vote:\d+?\}',
       Constants.urlRegex.pattern,
     ].join('|');
-    final RegExp pattern = RegExp(patternStr);
+    final RegExp pattern = ReplyItemGrpc._compiledPattern(patternStr);
 
     late List<String> matchedUrls = [];
 
@@ -1050,38 +1126,35 @@ class ReplyItemGrpc extends StatelessWidget {
         TextSpan(
           text: isCv ? '[笔记] ' : url.title,
           style: TextStyle(color: colorScheme.primary),
-          recognizer: NoDeadlineTapGestureRecognizer()
-            ..onTap = () {
-              if (url.appUrlSchema.isEmpty) {
-                if (RegExp(
-                  r'^(av|bv)',
-                  caseSensitive: false,
-                ).hasMatch(matchStr)) {
-                  UrlUtils.matchUrlPush(matchStr, '');
-                } else {
-                  RegExpMatch? match = RegExp(
-                    r'^cv(\d+)$|/read/cv(\d+)|note-app/view\?cvid=(\d+)',
-                    caseSensitive: false,
-                  ).firstMatch(matchStr);
-                  String? cvid =
-                      match?.group(1) ?? match?.group(2) ?? match?.group(3);
-                  if (cvid != null) {
-                    ArticlePage.toArticlePage(id: cvid, type: .read);
-                    return;
+          recognizer: _trackRecognizer(
+            NoDeadlineTapGestureRecognizer()
+              ..onTap = () {
+                if (url.appUrlSchema.isEmpty) {
+                  if (ReplyItemGrpc._avBvRegExp.hasMatch(matchStr)) {
+                    UrlUtils.matchUrlPush(matchStr, '');
+                  } else {
+                    RegExpMatch? match = ReplyItemGrpc._cvNoteRegExp
+                        .firstMatch(matchStr);
+                    String? cvid =
+                        match?.group(1) ?? match?.group(2) ?? match?.group(3);
+                    if (cvid != null) {
+                      ArticlePage.toArticlePage(id: cvid, type: .read);
+                      return;
+                    }
+                    PageUtils.handleWebview(matchStr);
                   }
-                  PageUtils.handleWebview(matchStr);
-                }
-              } else {
-                if (url.extra.isWordSearch) {
-                  Get.toNamed(
-                    '/searchResult',
-                    parameters: {'keyword': url.title},
-                  );
                 } else {
-                  PageUtils.handleWebview(matchStr);
+                  if (url.extra.isWordSearch) {
+                    Get.toNamed(
+                      '/searchResult',
+                      parameters: {'keyword': url.title},
+                    );
+                  } else {
+                    PageUtils.handleWebview(matchStr);
+                  }
                 }
-              }
-            },
+              },
+          ),
         ),
       ];
       if (isCv) {
@@ -1131,9 +1204,11 @@ class ReplyItemGrpc extends StatelessWidget {
             TextSpan(
               text: matchStr,
               style: TextStyle(color: colorScheme.primary),
-              recognizer: NoDeadlineTapGestureRecognizer()
-                ..onTap = () =>
-                    Get.toNamed('/member?mid=${content.atNameToMid[name]}'),
+              recognizer: _trackRecognizer(
+                NoDeadlineTapGestureRecognizer()
+                  ..onTap = () =>
+                      Get.toNamed('/member?mid=${content.atNameToMid[name]}'),
+              ),
             ),
           );
         } else if (_voteRegExp.hasMatch(matchStr)) {
@@ -1141,9 +1216,11 @@ class ReplyItemGrpc extends StatelessWidget {
             TextSpan(
               text: '投票: ${content.vote.title}',
               style: TextStyle(color: colorScheme.primary),
-              recognizer: NoDeadlineTapGestureRecognizer()
-                ..onTap = () =>
-                    showVoteDialog(context, content.vote.id.toInt()),
+              recognizer: _trackRecognizer(
+                NoDeadlineTapGestureRecognizer()
+                  ..onTap = () =>
+                      showVoteDialog(context, content.vote.id.toInt()),
+              ),
             ),
           );
         } else if (_timeRegExp.hasMatch(matchStr)) {
@@ -1174,8 +1251,9 @@ class ReplyItemGrpc extends StatelessWidget {
               text: isValid ? ' $matchStr ' : matchStr,
               style: isValid ? TextStyle(color: colorScheme.primary) : null,
               recognizer: isValid
-                  ? (NoDeadlineTapGestureRecognizer()
-                      ..onTap = () {
+                  ? _trackRecognizer(
+                      NoDeadlineTapGestureRecognizer()
+                        ..onTap = () {
                         try {
                           final target = Duration(
                             seconds: DurationUtils.parseDuration(matchStr),
@@ -1201,7 +1279,8 @@ class ReplyItemGrpc extends StatelessWidget {
                         } catch (e) {
                           SmartDialog.showToast('跳转失败: $e');
                         }
-                      })
+                      },
+                    )
                   : null,
             ),
           );
@@ -1216,13 +1295,15 @@ class ReplyItemGrpc extends StatelessWidget {
               TextSpan(
                 text: matchStr,
                 style: TextStyle(color: colorScheme.primary),
-                recognizer: NoDeadlineTapGestureRecognizer()
-                  ..onTap = () {
-                    Get.toNamed(
-                      '/searchResult',
-                      parameters: {'keyword': topic},
-                    );
-                  },
+                recognizer: _trackRecognizer(
+                  NoDeadlineTapGestureRecognizer()
+                    ..onTap = () {
+                      Get.toNamed(
+                        '/searchResult',
+                        parameters: {'keyword': topic},
+                      );
+                    },
+                ),
               ),
             );
           } else if (Constants.urlRegex.hasMatch(matchStr)) {
@@ -1230,8 +1311,10 @@ class ReplyItemGrpc extends StatelessWidget {
               TextSpan(
                 text: matchStr,
                 style: TextStyle(color: colorScheme.primary),
-                recognizer: NoDeadlineTapGestureRecognizer()
-                  ..onTap = () => PageUtils.handleWebview(matchStr),
+                recognizer: _trackRecognizer(
+                  NoDeadlineTapGestureRecognizer()
+                    ..onTap = () => PageUtils.handleWebview(matchStr),
+                ),
               ),
             );
           } else {
@@ -1264,13 +1347,15 @@ class ReplyItemGrpc extends StatelessWidget {
       final hasClickUrl = content.richText.note.hasClickUrl();
       if (hasClickUrl || content.richText.opus.hasOpusId()) {
         color = colorScheme.primary;
-        recognizer = NoDeadlineTapGestureRecognizer()
-          ..onTap = () => hasClickUrl
-              ? PiliScheme.routePushFromUrl(content.richText.note.clickUrl)
-              : ArticlePage.toArticlePage(
-                  id: content.richText.opus.opusId.toString(),
-                  type: .opus,
-                );
+        recognizer = _trackRecognizer(
+          NoDeadlineTapGestureRecognizer()
+            ..onTap = () => hasClickUrl
+                ? PiliScheme.routePushFromUrl(content.richText.note.clickUrl)
+                : ArticlePage.toArticlePage(
+                    id: content.richText.opus.opusId.toString(),
+                    type: .opus,
+                  ),
+        );
       } else {
         color = colorScheme.secondary;
       }
@@ -1356,11 +1441,12 @@ class ReplyItemGrpc extends StatelessWidget {
           ListTile(
             onTap: () async {
               Get.back();
-              bool? isDelete = await showDialog<bool>(
+              bool? isDelete = await showDesignDialog<bool>(
                 context: context,
                 builder: (context) {
                   final colorScheme = ColorScheme.of(context);
-                  return AlertDialog(
+                  return DesignAlertDialog(
+                    titleIconRole: AppIconRole.delete,
                     title: const Text('删除评论'),
                     content: Text.rich(
                       TextSpan(
@@ -1411,7 +1497,11 @@ class ReplyItemGrpc extends StatelessWidget {
               }
             },
             minLeadingWidth: 0,
-            leading: Icon(Icons.delete_outlined, color: errorColor, size: 19),
+            leading: DesignThemeIcon(
+              role: AppIconRole.delete,
+              color: errorColor,
+              size: 19,
+            ),
             title: Text('删除', style: style.copyWith(color: errorColor)),
           ),
         if (ownerMid.isZero)
@@ -1424,7 +1514,11 @@ class ReplyItemGrpc extends StatelessWidget {
               return;
             },
             minLeadingWidth: 0,
-            leading: Icon(Icons.error_outline, color: errorColor, size: 19),
+            leading: DesignThemeIcon(
+              role: AppIconRole.block,
+              color: errorColor,
+              size: 19,
+            ),
             title: Text(
               '屏蔽',
               style: TextStyle(fontSize: 14, color: errorColor),
@@ -1463,7 +1557,11 @@ class ReplyItemGrpc extends StatelessWidget {
               );
             },
             minLeadingWidth: 0,
-            leading: Icon(Icons.error_outline, color: errorColor, size: 19),
+            leading: DesignThemeIcon(
+              role: AppIconRole.warning,
+              color: errorColor,
+              size: 19,
+            ),
             title: Text('举报', style: style.copyWith(color: errorColor)),
           ),
         if (replyLevel == 1 && !isSubReply && ownerMid == upMid)
@@ -1473,7 +1571,7 @@ class ReplyItemGrpc extends StatelessWidget {
               onToggleTop?.call(item);
             },
             minLeadingWidth: 0,
-            leading: const Icon(Icons.vertical_align_top, size: 19),
+            leading: const DesignThemeIcon(role: AppIconRole.pin, size: 19),
             title: Text(
               '${replyItem.replyControl.isUpTop ? '取消' : ''}置顶',
               style: style,
@@ -1485,7 +1583,7 @@ class ReplyItemGrpc extends StatelessWidget {
             Utils.copyText(message);
           },
           minLeadingWidth: 0,
-          leading: const Icon(Icons.copy_all_outlined, size: 19),
+          leading: const DesignThemeIcon(role: AppIconRole.copy, size: 19),
           title: Text('复制全部', style: style),
         ),
         ListTile(
@@ -1494,7 +1592,7 @@ class ReplyItemGrpc extends StatelessWidget {
             showReplyCopyDialog(context, message, item.content.emotes);
           },
           minLeadingWidth: 0,
-          leading: const Icon(Icons.copy_outlined, size: 19),
+          leading: const DesignThemeIcon(role: AppIconRole.copy, size: 19),
           title: Text('自由复制', style: style),
         ),
         ListTile(
@@ -1503,7 +1601,7 @@ class ReplyItemGrpc extends StatelessWidget {
             SavePanel.toSavePanel(upMid: upMid, item: item);
           },
           minLeadingWidth: 0,
-          leading: const Icon(Icons.save_alt, size: 19),
+          leading: const DesignThemeIcon(role: AppIconRole.download, size: 19),
           title: Text('保存评论', style: style),
         ),
         if (getReplyChain != null && item.id != item.root)
@@ -1513,7 +1611,10 @@ class ReplyItemGrpc extends StatelessWidget {
               SavePanel.toSavePanel(upMid: upMid, item: getReplyChain!());
             },
             minLeadingWidth: 0,
-            leading: const Icon(Icons.save_alt, size: 19),
+            leading: const DesignThemeIcon(
+              role: AppIconRole.download,
+              size: 19,
+            ),
             title: Text('保存评论链', style: style),
           ),
         if (kDebugMode || item.mid == ownerMid)
@@ -1523,7 +1624,9 @@ class ReplyItemGrpc extends StatelessWidget {
               onCheckReply?.call(item);
             },
             minLeadingWidth: 0,
-            leading: const Icon(CustomIcons.shield_reply, size: 19),
+            leading: DesignThemeIcon.adapt(
+              const Icon(CustomIcons.shield_reply, size: 19),
+            ),
             title: Text('检查评论', style: style),
           ),
       ],

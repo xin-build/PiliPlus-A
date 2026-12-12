@@ -24,6 +24,8 @@ class DynamicPanel extends StatelessWidget {
   onSetPubSetting;
   final VoidCallback? onEdit;
   final ValueChanged<int>? onSetReplySubject;
+  final bool compact;
+  final bool isWaterfall;
 
   const DynamicPanel({
     super.key,
@@ -38,6 +40,8 @@ class DynamicPanel extends StatelessWidget {
     this.onSetPubSetting,
     this.onEdit,
     this.onSetReplySubject,
+    this.compact = false,
+    this.isWaterfall = false,
   });
 
   @override
@@ -84,7 +88,9 @@ class DynamicPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+              padding: compact
+                  ? const EdgeInsets.fromLTRB(12, 8, 12, 4)
+                  : const EdgeInsets.fromLTRB(12, 12, 12, 6),
               child: authorWidget,
             ),
             if (item.modules.moduleDispute case final moduleDispute?)
@@ -122,22 +128,47 @@ class DynamicPanel extends StatelessWidget {
       ),
     );
     if (isSave || (isDetail && !isDetailPortraitW)) {
-      return child;
+      return RepaintBoundary(child: child);
     }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            width: 8,
-            color: theme.dividerColor.withValues(alpha: 0.05),
-          ),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: child,
-      ),
-    );
+    final wrapped = isWaterfall
+        ? Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 2,
+              vertical: compact ? 2 : 4,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLow.withValues(
+                  alpha: 0.6,
+                ),
+                borderRadius: const BorderRadius.all(Radius.circular(14)),
+                border: Border.all(
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.25,
+                  ),
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: const BorderRadius.all(Radius.circular(14)),
+                child: child,
+              ),
+            ),
+          )
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  width: compact ? 4 : 7,
+                  color: theme.dividerColor.withValues(alpha: 0.05),
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: EdgeInsets.only(bottom: compact ? 4 : 8),
+              child: child,
+            ),
+          );
+    return RepaintBoundary(child: wrapped);
   }
 
   void _imageSaveDialog(

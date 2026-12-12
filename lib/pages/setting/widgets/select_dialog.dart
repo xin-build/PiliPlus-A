@@ -7,6 +7,7 @@ import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:dio/dio.dart';
@@ -40,14 +41,13 @@ class SelectDialog<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final titleMedium = TextTheme.of(context).titleMedium!;
     final effectiveWidth = dialogWidth ??
-        (subtitleBuilder != null || header != null ? 360.0 : null);
-    return AlertDialog(
-      clipBehavior: Clip.hardEdge,
+        (subtitleBuilder != null || header != null ? 360.0 : 380.0);
+    final cs = ColorScheme.of(context);
+    return DesignAlertDialog(
       title: Text(title),
-      constraints: effectiveWidth != null
-          ? BoxConstraints(maxWidth: effectiveWidth, minWidth: 280)
-          : null,
-      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+      maxWidth: effectiveWidth,
+      minWidth: 240,
+      contentPadding: const EdgeInsets.symmetric(vertical: 10),
       actions: actions,
       content: Material(
         type: .transparency,
@@ -58,7 +58,7 @@ class SelectDialog<T> extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (header != null) header!,
+                ?header,
                 ...List.generate(
                   values.length,
                   (index) {
@@ -66,6 +66,10 @@ class SelectDialog<T> extends StatelessWidget {
                     return RadioListTile<T>(
                       toggleable: toggleable,
                       dense: true,
+                      selected: item.$1 == value,
+                      selectedTileColor: cs.primaryContainer.withValues(
+                        alpha: 0.28,
+                      ),
                       value: item.$1,
                       title: Text(item.$2, style: titleMedium),
                       subtitle: subtitleBuilder?.call(context, index, item.$1),
@@ -225,12 +229,16 @@ Future<String> measureCdnByteStream(
 
 class CdnSelectDialog extends StatefulWidget {
   final BaseItem? sample;
+  final List<BaseItem>? samples;
   final Dio Function()? dioBuilder;
+  final Future<List<BaseItem>> Function()? sampleLoader;
 
   const CdnSelectDialog({
     super.key,
     this.sample,
+    this.samples,
     this.dioBuilder,
+    this.sampleLoader,
   });
 
   @override
@@ -249,6 +257,8 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   CDNService? _fastestService;
   double _fastestSpeed = -1;
   String? _fastestLabel;
+  String? _sampleSourceNote;
+  bool _usedFallbackSamples = false;
   late final Dio _dio;
 
   @override
@@ -394,12 +404,28 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   Future<void> _startSpeedTest() async {
     _cancelActiveTests();
     final epoch = _testEpoch;
+    final providedSamples = <BaseItem>[
+      ?widget.sample,
+      ...?widget.samples,
+    ];
+    final hasProvided = providedSamples.isNotEmpty;
+    final hasRewriteCandidates = hasProvided &&
+        providedSamples.any(
+          (item) =>
+              getCdnSpeedTestUrls(item.playUrls, CDNService.ali).isNotEmpty &&
+              getCdnSpeedTestUrls(item.playUrls, CDNService.cos).isNotEmpty,
+        );
+
     setState(() {
       _isTesting = true;
       _completedCount = 0;
       _fastestService = null;
       _fastestSpeed = -1;
       _fastestLabel = null;
+      _usedFallbackSamples = false;
+      _sampleSourceNote = hasProvided
+          ? (hasRewriteCandidates ? '正在基于当前视频流测速...' : '当前流不支持多节点重写，正在加载标准流...')
+          : null;
       for (int i = 0; i < _cdnResList.length; i++) {
         _speedValues[i] = null;
         _tokens[i] = CancelToken();
@@ -407,11 +433,62 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
       }
     });
     try {
-      final sampleItems = widget.sample != null
-          ? <BaseItem>[widget.sample!]
-          : await _getSampleItems();
+      final loader = widget.sampleLoader ?? _getSampleItems;
+      late final List<BaseItem> sampleItems;
+      if (!hasProvided) {
+        sampleItems = await loader();
+      } else if (!hasRewriteCandidates) {
+        _usedFallbackSamples = true;
+        final fallback = await loader();
+        sampleItems = <BaseItem>[...providedSamples, ...fallback];
+        _sampleSourceNote = '当前视频流为专用节点，已自动切换标准流完成测速';
+      } else {
+        sampleItems = providedSamples;
+        _sampleSourceNote = '基于当前视频流实时测速';
+      }
       if (!mounted || epoch != _testEpoch) return;
       await _testAllCdnServices(sampleItems, epoch: epoch);
+
+      // 若视频内传入的是 App 端签名流 / mcdn / 失效地址导致全部节点无可用测速结果，
+      // 自动回退拉取匿名 Web 标准流再补测失败节点，避免“视频内测速全部失败/403”。
+      if (mounted &&
+          epoch == _testEpoch &&
+          hasProvided &&
+          _fastestService == null &&
+          !_usedFallbackSamples) {
+        _usedFallbackSamples = true;
+        try {
+          final fallback = await loader();
+          if (!mounted || epoch != _testEpoch) return;
+          if (fallback.isNotEmpty) {
+            final retryServices = <CDNService>[
+              for (final service in CDNService.values)
+                if (_speedValues[service.index] == null) service,
+            ];
+            if (retryServices.isNotEmpty) {
+              setState(() {
+                _completedCount =
+                    CDNService.values.length - retryServices.length;
+                _sampleSourceNote = '当前流测速受限，已自动回退标准流重测...';
+                for (final service in retryServices) {
+                  _tokens[service.index] = CancelToken();
+                  _cdnResList[service.index].value = '回退重测中...';
+                }
+              });
+              await _testAllCdnServices(
+                fallback,
+                epoch: epoch,
+                services: retryServices,
+              );
+              if (mounted && epoch == _testEpoch) {
+                setState(() {
+                  _sampleSourceNote = '当前流测速受限，已基于标准示例流完成测速';
+                });
+              }
+            }
+          }
+        } catch (_) {}
+      }
     } catch (e) {
       if (kDebugMode) debugPrint('CDN speed test failed: $e');
       if (!mounted || epoch != _testEpoch) return;
@@ -429,9 +506,10 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   Future<void> _testAllCdnServices(
     List<BaseItem> sampleItems, {
     int? epoch,
+    List<CDNService>? services,
   }) async {
     final activeEpoch = epoch ?? _testEpoch;
-    final queue = List<CDNService>.from(CDNService.values);
+    final queue = List<CDNService>.from(services ?? CDNService.values);
     const maxWorkers = 4;
     int cursor = 0;
 
@@ -487,16 +565,20 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
       }
       String? result;
       Object? lastError;
-      for (final cdnUrl in cdnUrls) {
+      for (int idx = 0; idx < cdnUrls.length; idx++) {
         if (!mounted || activeEpoch != _testEpoch) return;
+        final cdnUrl = cdnUrls[idx];
+        final hasMore = idx < cdnUrls.length - 1;
         try {
           result = await _measureDownloadSpeed(cdnUrl, index);
           break;
         } on DioException catch (error) {
           lastError = error;
-          if (!_isRangeRejected(error) || cdnUrl == cdnUrls.last) {
+          if (!hasMore || CancelToken.isCancel(error)) {
             rethrow;
           }
+          // Rebuild token if aborted inside timeout/partial cancel so next candidate runs cleanly
+          _tokens[index] ??= CancelToken();
         }
       }
       if (result == null) {
@@ -670,6 +752,18 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
                   ),
                 ],
               ),
+              if (_sampleSourceNote case final note?) ...[
+                const SizedBox(height: 2),
+                Text(
+                  note,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
               if (_fastestService != null && _fastestLabel != null) ...[
                 const SizedBox(height: 4),
                 InkWell(

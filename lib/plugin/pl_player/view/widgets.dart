@@ -6,45 +6,53 @@ Widget buildDmChart(
   VideoDetailController videoDetailController, [
   double offset = 0,
 ]) {
+  if (dmTrend.isEmpty) {
+    return const SizedBox.shrink();
+  }
+  final maxYVal = dmTrend.max;
   return IgnorePointer(
-    child: Container(
-      height: 12,
-      margin: EdgeInsets.only(
-        bottom:
-            videoDetailController.viewPointList.isNotEmpty &&
-                videoDetailController.showVP.value
-            ? 19.25 + offset
-            : 4.25 + offset,
-      ),
-      child: LineChart(
-        LineChartData(
-          titlesData: const FlTitlesData(show: false),
-          lineTouchData: const LineTouchData(enabled: false),
-          gridData: const FlGridData(show: false),
-          borderData: FlBorderData(show: false),
-          minX: 0,
-          maxX: (dmTrend.length - 1).toDouble(),
-          minY: 0,
-          maxY: dmTrend.max,
-          lineBarsData: [
-            LineChartBarData(
-              spots: List.generate(
-                dmTrend.length,
-                (index) => FlSpot(
-                  index.toDouble(),
-                  dmTrend[index],
+    child: RepaintBoundary(
+      child: Container(
+        height: 12,
+        margin: EdgeInsets.only(
+          bottom:
+              videoDetailController.viewPointList.isNotEmpty &&
+                  videoDetailController.showVP.value
+              ? 19.25 + offset
+              : 4.25 + offset,
+        ),
+        child: LineChart(
+          duration: Duration.zero,
+          LineChartData(
+            titlesData: const FlTitlesData(show: false),
+            lineTouchData: const LineTouchData(enabled: false),
+            gridData: const FlGridData(show: false),
+            borderData: FlBorderData(show: false),
+            minX: 0,
+            maxX: math.max(1.0, (dmTrend.length - 1).toDouble()),
+            minY: 0,
+            maxY: maxYVal > 0 ? maxYVal * 1.15 : 1.0,
+            lineBarsData: [
+              LineChartBarData(
+                spots: List.generate(
+                  dmTrend.length,
+                  (index) => FlSpot(
+                    index.toDouble(),
+                    dmTrend[index],
+                  ),
+                ),
+                isCurved: true,
+                preventCurveOverShooting: true,
+                barWidth: 1.2,
+                color: color,
+                dotData: const FlDotData(show: false),
+                belowBarData: BarAreaData(
+                  show: true,
+                  color: color.withValues(alpha: 0.4),
                 ),
               ),
-              isCurved: true,
-              barWidth: 1,
-              color: color,
-              dotData: const FlDotData(show: false),
-              belowBarData: BarAreaData(
-                show: true,
-                color: color.withValues(alpha: 0.4),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),

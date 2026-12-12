@@ -37,6 +37,8 @@ import 'package:PiliPlus/pages/video/post_panel/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/bottom_control_type.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/double_tap_type.dart';
@@ -75,9 +77,7 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_volume_controller/flutter_volume_controller.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
@@ -428,8 +428,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         width: widgetWidth,
         height: 30,
         tooltip: '上一集',
-        icon: const Icon(
-          Icons.skip_previous,
+        icon: const DesignThemeIcon(
+          role: AppIconRole.skipPrev,
           size: 22,
           color: Colors.white,
         ),
@@ -445,8 +445,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         width: widgetWidth,
         height: 30,
         tooltip: '下一集',
-        icon: const Icon(
-          Icons.skip_next,
+        icon: const DesignThemeIcon(
+          role: AppIconRole.skipNext,
           size: 22,
           color: Colors.white,
         ),
@@ -491,8 +491,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               tooltip: '高能进度条',
               icon: DisabledIcon(
                 disable: !show,
-                child: const Icon(
-                  Icons.show_chart,
+                child: const DesignThemeIcon(
+                  role: AppIconRole.analytics,
                   size: 22,
                   color: Colors.white,
                 ),
@@ -553,8 +553,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               tooltip: '分段信息',
               icon: DisabledIcon(
                 disable: !videoDetailController.showVP.value,
-                child: const Icon(
-                  CustomIcons.view_headline_rotate_90,
+                child: const DesignThemeIcon(
+                  icon: CustomIcons.view_headline_rotate_90,
                   size: 22,
                   color: Colors.white,
                 ),
@@ -578,8 +578,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         width: widgetWidth,
         height: 30,
         tooltip: '选集',
-        icon: const Icon(
-          Icons.list,
+        icon: const DesignThemeIcon(
+          role: AppIconRole.listToc,
           size: 22,
           color: Colors.white,
         ),
@@ -676,8 +676,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               child: SizedBox(
                 width: widgetWidth,
                 height: 30,
-                child: const Icon(
-                  Icons.translate,
+                child: const DesignThemeIcon(
+                  role: AppIconRole.translate,
                   size: 18,
                   color: Colors.white,
                 ),
@@ -730,17 +730,14 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               child: SizedBox(
                 width: widgetWidth,
                 height: 30,
-                child: val == 0
-                    ? const Icon(
-                        Icons.closed_caption_off_outlined,
-                        size: 22,
-                        color: Colors.white,
-                      )
-                    : const Icon(
-                        Icons.closed_caption_off_rounded,
-                        size: 22,
-                        color: Colors.white,
-                      ),
+                child: DesignThemeIcon(
+                  role: val == 0
+                      ? AppIconRole.subtitleOff
+                      : AppIconRole.subtitles,
+                  selected: val != 0,
+                  size: 22,
+                  color: Colors.white,
+                ),
               ),
             );
           }
@@ -872,9 +869,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         width: widgetWidth,
         height: 30,
         tooltip: isFullScreen ? '退出全屏' : '全屏',
-        icon: isFullScreen
-            ? const Icon(Icons.fullscreen_exit, size: 24, color: Colors.white)
-            : const Icon(Icons.fullscreen, size: 24, color: Colors.white),
+        icon: DesignThemeIcon(
+          role: isFullScreen
+              ? AppIconRole.fullscreenExit
+              : AppIconRole.expandFull,
+          size: 24,
+          color: Colors.white,
+        ),
         onTap: () =>
             plPlayerController.triggerFullScreen(status: !isFullScreen),
         onSecondaryTap: () => plPlayerController.triggerFullScreen(
@@ -1583,12 +1584,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: <Widget>[
-                        Icon(
-                          volume == 0.0
-                              ? Icons.volume_off
+                        DesignThemeIcon(
+                          role: volume == 0.0
+                              ? AppIconRole.volumeOff
                               : volume < 0.5
-                              ? Icons.volume_down
-                              : Icons.volume_up,
+                              ? AppIconRole.volumeLow
+                              : AppIconRole.speaker,
                           color: Colors.white,
                           size: 20.0,
                         ),
@@ -1632,12 +1633,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: <Widget>[
-                      Icon(
-                        _brightnessValue.value < 1.0 / 3.0
+                      DesignThemeIcon(
+                        icon: _brightnessValue.value < 1.0 / 3.0
                             ? Icons.brightness_low
                             : _brightnessValue.value < 2.0 / 3.0
                             ? Icons.brightness_medium
                             : Icons.brightness_high,
+                        role: AppIconRole.brightness,
                         color: Colors.white,
                         size: 18.0,
                       ),
@@ -1900,17 +1902,14 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                               plPlayerController.controlsLock.value;
                           return ComBtn(
                             tooltip: controlsLock ? '解锁' : '锁定',
-                            icon: controlsLock
-                                ? const Icon(
-                                    FontAwesomeIcons.lock,
-                                    size: 15,
-                                    color: Colors.white,
-                                  )
-                                : const Icon(
-                                    FontAwesomeIcons.lockOpen,
-                                    size: 15,
-                                    color: Colors.white,
-                                  ),
+                            icon: DesignThemeIcon(
+                              role: controlsLock
+                                  ? AppIconRole.lock
+                                  : AppIconRole.unlock,
+                              selected: controlsLock,
+                              size: 15,
+                              color: Colors.white,
+                            ),
                             onTap: () =>
                                 plPlayerController.onLockControl(!controlsLock),
                           );
@@ -1941,8 +1940,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         ),
                         child: ComBtn(
                           tooltip: '截图',
-                          icon: const Icon(
-                            Icons.photo_camera,
+                          icon: const DesignThemeIcon(
+                            role: AppIconRole.camera,
                             size: 20,
                             color: Colors.white,
                           ),
@@ -2101,17 +2100,27 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             return const SizedBox.shrink();
           }
           final videoFit = plPlayerController.videoFit.value;
-          return Transform.flip(
-            flipX: plPlayerController.flipX.value,
-            flipY: plPlayerController.flipY.value,
-            child: FittedBox(
-              fit: videoFit.boxFit,
-              alignment: widget.alignment,
-              child: SimpleVideo(
-                key: ValueKey(vc),
-                controller: vc,
-                fill: widget.fill,
-                aspectRatio: videoFit.aspectRatio,
+          final quarterTurns =
+              ((plPlayerController.videoRotation.value ~/ 90) % 4 + 4) % 4;
+          final effectiveAspect = videoFit.aspectRatio == null
+              ? null
+              : (quarterTurns.isOdd
+                    ? 1.0 / videoFit.aspectRatio!
+                    : videoFit.aspectRatio!);
+          return FittedBox(
+            fit: videoFit.boxFit,
+            alignment: widget.alignment,
+            child: Transform.flip(
+              flipX: plPlayerController.flipX.value,
+              flipY: plPlayerController.flipY.value,
+              child: RotatedBox(
+                quarterTurns: quarterTurns,
+                child: SimpleVideo(
+                  key: ValueKey(vc),
+                  controller: vc,
+                  fill: widget.fill,
+                  aspectRatio: effectiveAspect,
+                ),
               ),
             ),
           );
@@ -2179,9 +2188,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     WebpPreset preset = WebpPreset.def;
 
     final success =
-        await showDialog<bool>(
+        await showDesignDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => DesignAlertDialog(
             title: const Text('动态截图'),
             content: Column(
               spacing: 12,
@@ -2391,17 +2400,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 clipBehavior: Clip.none,
                 children: [
                   _dmActionItem(
-                    extra.isLike
-                        ? const Icon(
-                            size: 20,
-                            CustomIcons.player_dm_tip_like_solid,
-                            color: Colors.white,
-                          )
-                        : const Icon(
-                            size: 20,
-                            CustomIcons.player_dm_tip_like,
-                            color: Colors.white,
-                          ),
+                    DesignThemeIcon(
+                      role: AppIconRole.thumbUp,
+                      selected: extra.isLike,
+                      size: 20,
+                      color: Colors.white,
+                    ),
                     onTap: () => HeaderControl.likeDanmaku(
                       extra,
                       plPlayerController.cid!,
@@ -2423,18 +2427,18 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               ),
 
               _dmActionItem(
-                const Icon(
+                const DesignThemeIcon(
+                  role: AppIconRole.copy,
                   size: 19,
-                  CustomIcons.player_dm_tip_copy,
                   color: Colors.white,
                 ),
                 onTap: () => Utils.copyText(item.content.text),
               ),
               if (item.content.selfSend)
                 _dmActionItem(
-                  const Icon(
+                  const DesignThemeIcon(
+                    role: AppIconRole.delete,
                     size: 20,
-                    CustomIcons.player_dm_tip_recall,
                     color: Colors.white,
                   ),
                   onTap: () => HeaderControl.deleteDanmaku(
@@ -2444,9 +2448,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 )
               else
                 _dmActionItem(
-                  const Icon(
+                  const DesignThemeIcon(
+                    role: AppIconRole.warning,
                     size: 20,
-                    CustomIcons.player_dm_tip_back,
                     color: Colors.white,
                   ),
                   onTap: () => HeaderControl.reportDanmaku(
@@ -2457,9 +2461,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 ),
               if (seekOffset != null)
                 _dmActionItem(
-                  const Icon(
+                  const DesignThemeIcon(
+                    icon: Icons.gps_fixed_outlined,
                     size: 18,
-                    Icons.gps_fixed_outlined,
                     color: Colors.white,
                   ),
                   onTap: () =>
@@ -2468,25 +2472,25 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             ],
             LiveDanmaku() => [
               _dmActionItem(
-                const Icon(
+                const DesignThemeIcon(
+                  role: AppIconRole.mine,
                   size: 20,
-                  MdiIcons.accountOutline,
                   color: Colors.white,
                 ),
                 onTap: () => Get.toNamed('/member?mid=${extra.mid}'),
               ),
               _dmActionItem(
-                const Icon(
+                const DesignThemeIcon(
+                  role: AppIconRole.copy,
                   size: 19,
-                  CustomIcons.player_dm_tip_copy,
                   color: Colors.white,
                 ),
                 onTap: () => Utils.copyText(item.content.text),
               ),
               _dmActionItem(
-                const Icon(
+                const DesignThemeIcon(
+                  role: AppIconRole.warning,
                   size: 20,
-                  CustomIcons.player_dm_tip_back,
                   color: Colors.white,
                 ),
                 onTap: () => HeaderControl.reportLiveDanmaku(

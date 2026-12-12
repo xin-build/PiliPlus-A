@@ -15,6 +15,8 @@ import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/post_panel/popup_menu_text.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -75,7 +77,7 @@ class PostPanel extends CommonSlidePage {
               context: context,
               size: 26,
               tooltip: '设为当前',
-              icon: const Icon(Icons.my_location),
+              icon: const DesignThemeIcon(role: AppIconRole.location),
               onPressed: () {
                 updateSegment(
                   isFirst: isFirst,
@@ -89,9 +91,9 @@ class PostPanel extends CommonSlidePage {
               context: context,
               size: 26,
               tooltip: isFirst ? '视频开头' : '视频结尾',
-              icon: isFirst
-                  ? const Icon(Icons.first_page)
-                  : const Icon(Icons.last_page),
+              icon: DesignThemeIcon(
+                role: isFirst ? AppIconRole.skipPrev : AppIconRole.skipNext,
+              ),
               onPressed: () {
                 updateSegment(
                   isFirst: isFirst,
@@ -105,7 +107,7 @@ class PostPanel extends CommonSlidePage {
               context: context,
               size: 26,
               tooltip: '编辑',
-              icon: const Icon(Icons.edit),
+              icon: const DesignThemeIcon(role: AppIconRole.edit),
               onPressed: () async {
                 String initV = value;
                 final String? res;
@@ -177,7 +179,9 @@ class PostPanel extends CommonSlidePage {
                                   onPressed: Get.back,
                                   iconColor: colorScheme.outline,
                                   bgColor: colorScheme.onInverseSurface,
-                                  icon: const Icon(Icons.clear),
+                                  icon: const DesignThemeIcon(
+                                    role: AppIconRole.close,
+                                  ),
                                 ),
                                 iconButton(
                                   size: 34,
@@ -186,7 +190,9 @@ class PostPanel extends CommonSlidePage {
                                   onPressed: () => Get.back(result: initV),
                                   iconColor: colorScheme.onSecondaryContainer,
                                   bgColor: colorScheme.secondaryContainer,
-                                  icon: const Icon(Icons.check),
+                                  icon: const DesignThemeIcon(
+                                    role: AppIconRole.check,
+                                  ),
                                 ),
                               ],
                             ),
@@ -278,7 +284,7 @@ class _PostPanelState extends State<PostPanel>
                   );
                 });
               },
-              icon: const Icon(Icons.add),
+              icon: const DesignThemeIcon(role: AppIconRole.add),
             ),
             const SizedBox(width: 10),
             iconButton(
@@ -286,7 +292,7 @@ class _PostPanelState extends State<PostPanel>
               context: context,
               tooltip: '关闭',
               onPressed: Get.back,
-              icon: const Icon(Icons.close),
+              icon: const DesignThemeIcon(role: AppIconRole.close),
             ),
             const SizedBox(width: 16),
           ],
@@ -300,11 +306,12 @@ class _PostPanelState extends State<PostPanel>
                 right: kFloatingActionButtonMargin,
                 bottom: kFloatingActionButtonMargin + bottom,
               ),
-              child: FloatingActionButton(
+              child: DesignFab(
                 tooltip: '提交',
-                onPressed: () => showDialog(
+                onPressed: () => showDesignDialog(
                   context: context,
-                  builder: (context) => AlertDialog(
+                  builder: (context) => DesignAlertDialog(
+                    titleIconRole: AppIconRole.send,
                     title: const Text('确定无误再提交'),
                     actions: [
                       TextButton(
@@ -321,7 +328,7 @@ class _PostPanelState extends State<PostPanel>
                     ],
                   ),
                 ),
-                child: const Icon(Icons.check),
+                child: const DesignThemeIcon(role: AppIconRole.check),
               ),
             ),
     );
@@ -498,7 +505,7 @@ class _PostPanelState extends State<PostPanel>
             context: context,
             size: 26,
             tooltip: '移除',
-            icon: const Icon(Icons.clear),
+            icon: const DesignThemeIcon(role: AppIconRole.close),
             onPressed: () {
               setState(() {
                 list.removeAt(index);
@@ -513,7 +520,7 @@ class _PostPanelState extends State<PostPanel>
             context: context,
             size: 26,
             tooltip: '预览',
-            icon: const Icon(Icons.preview_outlined),
+            icon: const DesignThemeIcon(role: AppIconRole.visibility),
             onPressed: () async {
               final player = plPlayerController.videoPlayerController;
               if (player != null) {

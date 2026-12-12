@@ -23,6 +23,7 @@ import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/common/search/search_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
+import 'package:PiliPlus/models/common/theme/ui_design_style.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
@@ -32,13 +33,16 @@ import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/ordered_multi_select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/global_data.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -353,6 +357,16 @@ List<SettingsModel> get styleSettings => [
     leading: Icon(Icons.palette_outlined),
   ),
   PopupModel(
+    leading: const Icon(Icons.design_services_outlined),
+    title: '界面设计体系 (Material / Miuix / Fluent)',
+    value: () => Pref.uiDesignStyle,
+    items: UiDesignStyle.values,
+    onSelected: (value, setState) {
+      AppDesign.setStyle(value);
+      setState();
+    },
+  ),
+  PopupModel(
     leading: const Icon(Icons.flashlight_on_outlined),
     title: '主题模式',
     value: () => Pref.themeType,
@@ -394,6 +408,17 @@ List<SettingsModel> get styleSettings => [
     getSubtitle: () => '当前缩放比例：${Pref.uiScale.toStringAsFixed(2)}',
     leading: const Icon(Icons.zoom_in_outlined),
     onTap: _showUiScaleDialog,
+  ),
+  NormalModel(
+    title: '动效与高级过渡设置',
+    leading: const Icon(Icons.auto_awesome_motion_outlined),
+    getSubtitle: () => AppMotion.enabled
+        ? '当前：${AppMotion.preset.label} · ${AppMotion.scale.toStringAsFixed(2)}x · 列表(${AppMotion.listStyle.label}) · 弹窗(${AppMotion.dialogStyle.label})'
+        : '当前：已关闭全局界面动效',
+    onTap: (context, setState) async {
+      await Get.toNamed('/motionSetting');
+      setState();
+    },
   ),
   NormalModel(
     title: '页面过渡动画',
@@ -481,7 +506,7 @@ void _showQualityDialog({
   required int initValue,
   required ValueChanged<int> onChanged,
 }) {
-  showDialog<double>(
+  showDesignDialog<double>(
     context: context,
     builder: (context) => SliderDialog(
       value: initValue.toDouble(),
@@ -512,11 +537,12 @@ void _showUiScaleDialog(
     text: uiScale.toStringAsFixed(2),
   );
 
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.screen,
       title: const Text('界面缩放'),
-      contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+      contentPadding: const EdgeInsets.fromLTRB(22, 14, 22, 12),
       content: StatefulBuilder(
         onDispose: textController.dispose,
         builder: (context, setDialogState) => Column(
@@ -662,9 +688,10 @@ void _showSpringDialog(BuildContext context, _) {
     springDescription[2] = damping.toString();
   }
 
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.motion,
       title: Row(
         mainAxisAlignment: .spaceBetween,
         children: [
@@ -769,7 +796,7 @@ Future<void> _showTransitionDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<Transition>(
+  final res = await showDesignDialog<Transition>(
     context: context,
     builder: (context) => SelectDialog<Transition>(
       title: '页面过渡动画',
@@ -788,7 +815,7 @@ Future<void> _showCardWidthDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<(double, double)>(
+  final res = await showDesignDialog<(double, double)>(
     context: context,
     builder: (context) => DualSliderDialog(
       title: const Text('列表最大列宽度（默认240dp）'),
@@ -836,7 +863,7 @@ Future<void> _showMsgUnReadDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<Set<MsgUnReadType>>(
+  final res = await showDesignDialog<Set<MsgUnReadType>>(
     context: context,
     builder: (context) => MultiSelectDialog<MsgUnReadType>(
       title: '消息未读类型',
@@ -863,11 +890,11 @@ void _showReduceColorDialog(
   VoidCallback setState,
 ) {
   final reduceLuxColor = Pref.reduceLuxColor;
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
-      clipBehavior: Clip.hardEdge,
-      contentPadding: const EdgeInsets.symmetric(vertical: 16),
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.palette,
+      contentPadding: const EdgeInsets.symmetric(vertical: 12),
       title: const Text('Color Picker'),
       content: SlideColorPicker(
         color: reduceLuxColor ?? Colors.white,
@@ -913,7 +940,7 @@ Future<void> _showToastDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<double>(
+  final res = await showDesignDialog<double>(
     context: context,
     builder: (context) => SliderDialog(
       title: const Text('Toast不透明度'),
@@ -951,14 +978,11 @@ NormalModel _useSSDModel() {
     leading: const Icon(Icons.web_asset),
     onTap: onChanged,
     getTrailing: (theme) => Builder(
-      builder: (context) => Transform.scale(
-        scale: 0.8,
-        alignment: .centerRight,
-        child: Switch(
-          value: file.existsSync(),
-          onChanged: (_) =>
-              onChanged(context, (context as Element).markNeedsBuild),
-        ),
+      builder: (context) => DesignSwitch(
+        value: file.existsSync(),
+        compact: true,
+        onChanged: (_) =>
+            onChanged(context, (context as Element).markNeedsBuild),
       ),
     ),
   );
@@ -966,7 +990,10 @@ NormalModel _useSSDModel() {
 
 Widget _themeTrailing(ThemeData theme) {
   if (Pref.dynamicColor) {
-    return Icon(Icons.color_lens_rounded, color: theme.colorScheme.primary);
+    return DesignThemeIcon(
+      role: AppIconRole.palette,
+      color: theme.colorScheme.primary,
+    );
   }
   final customColor = Pref.customColor;
   final color =
@@ -996,7 +1023,7 @@ Future<void> _showMineTabsDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<List<MineTabType>>(
+  final res = await showDesignDialog<List<MineTabType>>(
     context: context,
     builder: (context) => OrderedMultiSelectDialog<MineTabType>(
       title: const Text('我的页卡片'),
@@ -1018,7 +1045,7 @@ Future<void> _showMemberTabDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<MemberTabType>(
+  final res = await showDesignDialog<MemberTabType>(
     context: context,
     builder: (context) => SelectDialog<MemberTabType>(
       title: '用户页默认展示TAB',

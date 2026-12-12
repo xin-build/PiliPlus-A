@@ -5,6 +5,8 @@ import 'dart:async' show Timer;
 import 'package:PiliPlus/models/common/enum_with_label.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/menu_row.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -276,32 +278,36 @@ class ShutdownTimerService {
     final hourController = FixedExtentScrollController(initialItem: hour);
     final minuteController = FixedExtentScrollController(initialItem: minute);
 
-    showDialog(
+    showDesignDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        contentPadding: const .fromLTRB(20, 6, 20, 0),
-        actionsPadding: const .fromLTRB(20, 0, 20, 16),
-        constraints: const .tightFor(width: 320, height: 320),
-        content: Row(
-          children: [
-            Expanded(
-              child: _pickerBuider(
-                25,
-                scrollController: hourController,
-                onSelectedItemChanged: (value) => hour = value,
+      builder: (context) => DesignAlertDialog(
+        titleIconRole: AppIconRole.timer,
+        title: const Text('自定义定时关闭'),
+        maxWidth: 340,
+        contentPadding: const .fromLTRB(20, 6, 20, 10),
+        content: SizedBox(
+          height: 200,
+          child: Row(
+            children: [
+              Expanded(
+                child: _pickerBuider(
+                  25,
+                  scrollController: hourController,
+                  onSelectedItemChanged: (value) => hour = value,
+                ),
               ),
-            ),
-            const Text('时'),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _pickerBuider(
-                60,
-                scrollController: minuteController,
-                onSelectedItemChanged: (value) => minute = value,
+              const Text('时'),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _pickerBuider(
+                  60,
+                  scrollController: minuteController,
+                  onSelectedItemChanged: (value) => minute = value,
+                ),
               ),
-            ),
-            const Text('分'),
-          ],
+              const Text('分'),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -311,7 +317,7 @@ class ShutdownTimerService {
               style: TextStyle(color: ColorScheme.of(context).outline),
             ),
           ),
-          TextButton(
+          FilledButton.tonal(
             onPressed: () {
               Navigator.pop(context);
               _startShutdownTimer(hour * 60 + minute);

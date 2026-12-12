@@ -1,13 +1,13 @@
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/models/common/enum_with_label.dart';
 import 'package:PiliPlus/pages/setting/widgets/normal_item.dart';
 import 'package:PiliPlus/pages/setting/widgets/popup_item.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/switch_item.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide PopupMenuItemSelected;
 
 @immutable
@@ -71,19 +71,25 @@ class SectionModel extends SettingsModel {
                     if (leading != null) ...[
                       IconTheme(
                         data: IconThemeData(size: 16, color: cs.primary),
-                        child: leading!,
+                        child: DesignThemeIcon.adapt(
+                          leading!,
+                          size: 16,
+                          color: cs.primary,
+                        ),
                       ),
                       const SizedBox(width: 6),
                     ],
-                    Text(
-                      title,
-                      style:
-                          titleStyle ??
-                          theme.textTheme.labelLarge?.copyWith(
-                            color: cs.primary,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
-                          ),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style:
+                            titleStyle ??
+                            theme.textTheme.labelLarge?.copyWith(
+                              color: cs.primary,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.3,
+                            ),
+                      ),
                     ),
                   ],
                 ),
@@ -299,32 +305,34 @@ SettingsModel getBanWordModel({
     },
     onTap: (context, setState) {
       String editValue = banWord;
-      showDialog(
+      showDesignDialog(
         context: context,
-        builder: (context) => AlertDialog(
-          constraints: Style.dialogFixedConstraints,
+        builder: (dialogCtx) => DesignAlertDialog(
+          titleIconRole: AppIconRole.filter,
           title: Text(title),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('使用|隔开，如：尝试|测试'),
-              TextFormField(
-                autofocus: true,
-                initialValue: editValue,
-                textInputAction: TextInputAction.newline,
-                minLines: 1,
-                maxLines: 4,
-                onChanged: (value) => editValue = value,
-              ),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('使用|隔开，如：尝试|测试'),
+                TextFormField(
+                  autofocus: true,
+                  initialValue: editValue,
+                  textInputAction: TextInputAction.newline,
+                  minLines: 1,
+                  maxLines: 4,
+                  onChanged: (value) => editValue = value,
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-              onPressed: Get.back,
+              onPressed: Navigator.of(dialogCtx).pop,
               child: Text(
                 '取消',
-                style: TextStyle(color: ColorScheme.of(context).outline),
+                style: TextStyle(color: ColorScheme.of(dialogCtx).outline),
               ),
             ),
             TextButton(
@@ -337,7 +345,7 @@ SettingsModel getBanWordModel({
                   SmartDialog.showToast('正则表达式格式错误: $e');
                   return;
                 }
-                Get.back();
+                Navigator.of(dialogCtx).pop();
                 banWord = editValue;
                 setState();
                 onChanged(regExp);
@@ -392,7 +400,7 @@ SettingsModel getVideoFilterSelectModel({
         options.add(value);
       }
       options.sort();
-      var result = await showDialog<int>(
+      var result = await showDesignDialog<int>(
         context: context,
         builder: (context) => SelectDialog<int>(
           title: '选择$title${isFilter ? '（0即不过滤）' : ''}',
@@ -408,25 +416,28 @@ SettingsModel getVideoFilterSelectModel({
       if (result != null) {
         if (result == -1 && context.mounted) {
           String valueStr = '';
-          await showDialog(
+          await showDesignDialog(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (dialogCtx) => DesignAlertDialog(
+              titleIconRole: AppIconRole.tune,
               title: Text('自定义$title'),
-              content: TextField(
-                autofocus: true,
-                onChanged: (value) => valueStr = value,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                  suffixText: curSuffix.isEmpty ? null : curSuffix,
+              content: SingleChildScrollView(
+                child: TextField(
+                  autofocus: true,
+                  onChanged: (value) => valueStr = value,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: InputDecoration(
+                    suffixText: curSuffix.isEmpty ? null : curSuffix,
+                  ),
                 ),
               ),
               actions: [
                 TextButton(
-                  onPressed: Get.back,
+                  onPressed: Navigator.of(dialogCtx).pop,
                   child: Text(
                     '取消',
-                    style: TextStyle(color: ColorScheme.of(context).outline),
+                    style: TextStyle(color: ColorScheme.of(dialogCtx).outline),
                   ),
                 ),
                 TextButton(
@@ -439,7 +450,7 @@ SettingsModel getVideoFilterSelectModel({
                       return;
                     }
                     result = parsed;
-                    Get.back();
+                    Navigator.of(dialogCtx).pop();
                   },
                   child: const Text('确定'),
                 ),

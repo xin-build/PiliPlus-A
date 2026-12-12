@@ -2,12 +2,14 @@ import 'package:PiliPlus/common/widgets/appbar/appbar.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart'
     show BaseMultiSelectMixin;
 import 'package:PiliPlus/pages/download/detail/widgets/item.dart';
+import 'package:PiliPlus/services/background_task_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -59,6 +61,20 @@ class _DownloadingPageState extends State<DownloadingPage>
                   },
                   icon: const Icon(Icons.edit_note),
                 ),
+                IconButton(
+                  tooltip: '挂起后台持续缓存',
+                  onPressed: () {
+                    BackgroundTaskService.to
+                        .bindDownloadService(_downloadService);
+                    BackgroundTaskService.to.syncWithDownloadService(
+                      _downloadService,
+                    );
+                    SmartDialog.showToast('缓存队列将在后台继续执行，可在多任务悬浮球查看进度');
+                    Navigator.of(context).maybePop();
+                  },
+                  icon: const Icon(Icons.picture_in_picture_alt_outlined),
+                ),
+                const MultitaskAppBarAction(),
                 const SizedBox(width: 6),
               ],
             ),

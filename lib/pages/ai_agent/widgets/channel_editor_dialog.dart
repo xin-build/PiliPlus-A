@@ -1,7 +1,11 @@
 import 'dart:convert';
 
+import 'dart:math' as math;
+
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
 import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,7 +25,7 @@ class ChannelEditorDialog extends StatefulWidget {
     required AiAgentController controller,
     AgentChannel? existing,
   }) {
-    return showDialog<AgentChannel>(
+    return showDesignDialog<AgentChannel>(
       context: context,
       builder: (_) =>
           ChannelEditorDialog(controller: controller, existing: existing),
@@ -357,10 +361,11 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
     bool tools = prev?.supportsTools ?? true;
     String tier = prev?.costTier ?? 'standard';
 
-    final ok = await showDialog<bool>(
+    final ok = await showDesignDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
+        builder: (ctx, setS) => DesignAlertDialog(
+          titleIconRole: AppIconRole.sparkle,
           title: Text(prev == null ? '添加模型' : '编辑模型能力'),
           content: SingleChildScrollView(
             child: Column(
@@ -384,21 +389,21 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: '上下文窗口大小 (Tokens)'),
                 ),
-                SwitchListTile(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('支持视觉图片输入 (Vision)'),
                   value: vision,
                   onChanged: (v) => setS(() => vision = v),
                 ),
-                SwitchListTile(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('支持原生视频直传 (Video)'),
                   value: video,
                   onChanged: (v) => setS(() => video = v),
                 ),
-                SwitchListTile(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('支持 Tool Calling / 函数调用'),
@@ -465,10 +470,16 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    return AlertDialog(
+    final maxW = math.min(
+      560.0,
+      math.max(240.0, MediaQuery.sizeOf(context).width - 56),
+    );
+    return DesignAlertDialog(
+      titleIconRole: AppIconRole.sparkle,
+      maxWidth: maxW,
       title: Text(widget.existing == null ? '新增 AI 渠道' : '配置 AI 渠道'),
-      content: SizedBox(
-        width: 560,
+      content: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxW),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -489,15 +500,22 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
                       .map(
                         (p) => Padding(
                           padding: const EdgeInsets.only(right: 6),
-                          child: ActionChip(
-                            avatar: Icon(
-                              p.kind == AgentChannelKind.agyAcp
-                                  ? Icons.terminal_rounded
-                                  : Icons.bolt_rounded,
-                              size: 15,
+                          child: DesignActionChip(
+                            label: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 5,
+                              children: [
+                                DesignThemeIcon.adapt(
+                                  Icon(
+                                    p.kind == AgentChannelKind.agyAcp
+                                        ? Icons.terminal_rounded
+                                        : Icons.bolt_rounded,
+                                    size: 15,
+                                  ),
+                                ),
+                                Text(p.label),
+                              ],
                             ),
-                            label: Text(p.label),
-                            visualDensity: VisualDensity.compact,
                             onPressed: () => _applyPreset(p),
                           ),
                         ),
@@ -506,7 +524,7 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              SwitchListTile(
+              DesignSwitchListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 title: const Text('启用此渠道'),
@@ -561,10 +579,12 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       tooltip: _obscureKeys ? '显示 Key 以便多行编辑' : '隐藏 Key',
-                      icon: Icon(
-                        _obscureKeys
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
+                      icon: DesignThemeIcon.adapt(
+                        Icon(
+                          _obscureKeys
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
                       ),
                       onPressed: () =>
                           setState(() => _obscureKeys = !_obscureKeys),
@@ -596,7 +616,7 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
                     labelText: 'ACP 工作目录（留空默认项目根目录）',
                   ),
                 ),
-                SwitchListTile(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('自动批准权限 (--dangerously-skip-permissions)'),
@@ -605,27 +625,45 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
                 ),
               ],
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  Text('模型清单 (${_models.length})',
-                      style: theme.textTheme.titleSmall),
-                  const Spacer(),
-                  OutlinedButton.icon(
-                    onPressed: _testing ? null : _testAndFetch,
-                    icon: _testing
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.bolt_rounded, size: 16),
-                    label: const Text('一键测试并拉取模型'),
+                  Text(
+                    '模型清单 (${_models.length})',
+                    style: theme.textTheme.titleSmall,
                   ),
-                  const SizedBox(width: 6),
-                  TextButton.icon(
-                    onPressed: () => _addOrEditModel(),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('手动加模型'),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _testing ? null : _testAndFetch,
+                        icon: _testing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : DesignThemeIcon.adapt(
+                                const Icon(Icons.bolt_rounded, size: 16),
+                              ),
+                        label: const Text('测试并拉取模型'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _addOrEditModel(),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.add,
+                          size: 16,
+                        ),
+                        label: const Text('手动添加'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -650,6 +688,10 @@ class _ChannelEditorDialogState extends State<ChannelEditorDialog> {
                       '${m.modelId}${m.supportsVision ? ' ·视' : ''}${m.supportsVideo ? ' ·影' : ''}',
                     ),
                     onPressed: () => _addOrEditModel(i),
+                    deleteIcon: const DesignThemeIcon(
+                      role: AppIconRole.close,
+                      size: 15,
+                    ),
                     onDeleted: _models.length > 1
                         ? () => setState(() => _models.removeAt(i))
                         : null,

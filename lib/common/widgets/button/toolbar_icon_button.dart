@@ -1,8 +1,9 @@
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ToolbarIconButton extends StatelessWidget {
   final VoidCallback? onPressed;
-  final Icon icon;
+  final Widget icon;
   final bool selected;
   final String? tooltip;
 
@@ -23,7 +24,7 @@ class ToolbarIconButton extends StatelessWidget {
       child: IconButton(
         tooltip: tooltip,
         onPressed: onPressed,
-        icon: icon,
+        icon: DesignThemeIcon.adapt(icon, selected: selected),
         highlightColor: colorScheme.secondaryContainer,
         color: selected
             ? colorScheme.onSecondaryContainer

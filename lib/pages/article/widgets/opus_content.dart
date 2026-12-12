@@ -16,6 +16,7 @@ import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_reverse.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/vote.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
@@ -25,7 +26,6 @@ import 'package:PiliPlus/utils/parse_string.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get_core/src/get_main.dart';
 import 'package:get/get_navigation/src/extension_navigation.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
@@ -90,8 +90,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_WEB':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    Icons.link,
+                  child: DesignThemeIcon(
+                    role: AppIconRole.link,
                     color: color,
                     size: iconSize,
                   ),
@@ -99,8 +99,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_AV':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    Icons.play_circle_outline_rounded,
+                  child: DesignThemeIcon(
+                    role: AppIconRole.play,
                     color: color,
                     size: iconSize,
                   ),
@@ -108,8 +108,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_VOTE':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    Icons.bar_chart_rounded,
+                  child: DesignThemeIcon(
+                    role: AppIconRole.analytics,
                     size: iconSize,
                     color: colorScheme.primary,
                   ),
@@ -117,8 +117,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_LOTTERY':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    Icons.redeem_rounded,
+                  child: DesignThemeIcon(
+                    role: AppIconRole.gift,
                     size: iconSize,
                     color: colorScheme.primary,
                   ),
@@ -126,8 +126,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_LIVE':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    Icons.live_tv,
+                  child: DesignThemeIcon(
+                    role: AppIconRole.live,
                     color: color,
                     size: iconSize,
                   ),
@@ -135,8 +135,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_COMMENT':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    FontAwesomeIcons.comment,
+                  child: DesignThemeIcon(
+                    role: AppIconRole.comment,
                     color: color,
                     size: 16,
                   ),
@@ -144,8 +144,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_GAME':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    Icons.sports_esports_outlined,
+                  child: DesignThemeIcon(
+                    icon: Icons.sports_esports_outlined,
                     color: color,
                     size: 19,
                   ),
@@ -153,8 +153,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_MUSIC':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    MdiIcons.musicCircleOutline,
+                  child: DesignThemeIcon(
+                    role: AppIconRole.music,
                     color: color,
                     size: iconSize,
                   ),
@@ -162,8 +162,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_GOODS':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    Icons.shopping_bag_outlined,
+                  child: DesignThemeIcon(
+                    role: AppIconRole.cart,
                     color: color,
                     size: iconSize,
                   ),
@@ -171,8 +171,8 @@ class OpusContent extends StatelessWidget {
               case 'RICH_TEXT_NODE_TYPE_MANGA':
                 icon = WidgetSpan(
                   alignment: .middle,
-                  child: Icon(
-                    Icons.newspaper,
+                  child: DesignThemeIcon(
+                    icon: Icons.newspaper,
                     color: color,
                     size: iconSize,
                   ),
@@ -429,7 +429,9 @@ class OpusContent extends StatelessWidget {
                     return TextSpan(
                       children: [
                         const WidgetSpan(
-                          child: Icon(MdiIcons.circleMedium),
+                          child: DesignThemeIcon(
+                            icon: MdiIcons.circleMedium,
+                          ),
                           alignment: .middle,
                         ),
                         ...?e.children?.map((child) {
@@ -460,7 +462,9 @@ class OpusContent extends StatelessWidget {
                     return TextSpan(
                       children: [
                         const WidgetSpan(
-                          child: Icon(MdiIcons.circleMedium),
+                          child: DesignThemeIcon(
+                            icon: MdiIcons.circleMedium,
+                          ),
                           alignment: .middle,
                         ),
                         ...e.nodes!.map((item) {
@@ -547,8 +551,8 @@ class OpusContent extends StatelessWidget {
                       children: [
                         WidgetSpan(
                           alignment: .bottom,
-                          child: Icon(
-                            Icons.error,
+                          child: DesignThemeIcon(
+                            role: AppIconRole.error,
                             size: 18,
                             color: colorScheme.outline,
                           ),
@@ -714,8 +718,8 @@ class OpusContent extends StatelessWidget {
                         width: 70,
                         height: 50,
                         alignment: .center,
-                        child: Icon(
-                          Icons.bar_chart_rounded,
+                        child: DesignThemeIcon(
+                          role: AppIconRole.analytics,
                           color: colorScheme.onSurfaceVariant,
                         ),
                       ),
@@ -1073,8 +1077,8 @@ class OpusContent extends StatelessWidget {
                         ),
                         width: 60,
                         height: 42,
-                        child: Icon(
-                          Icons.bar_chart_rounded,
+                        child: DesignThemeIcon(
+                          role: AppIconRole.analytics,
                           color: colorScheme.onSurfaceVariant,
                         ),
                       ),
@@ -1449,9 +1453,9 @@ Widget opusCollection(ColorScheme colorScheme, ModuleCollection item) {
                         children: [
                           WidgetSpan(
                             alignment: .middle,
-                            child: Icon(
+                            child: DesignThemeIcon(
+                              role: AppIconRole.doc,
                               size: 18,
-                              Icons.article_outlined,
                               color: colorScheme.outline,
                             ),
                           ),
@@ -1468,8 +1472,8 @@ Widget opusCollection(ColorScheme colorScheme, ModuleCollection item) {
                   ],
                 ),
               ),
-              Icon(
-                Icons.keyboard_arrow_right,
+              DesignThemeIcon(
+                role: AppIconRole.chevronRight,
                 color: colorScheme.outline,
               ),
             ],

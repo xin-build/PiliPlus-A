@@ -13,6 +13,8 @@ import 'package:PiliPlus/pages/common/reply/reply_footer_mixin.dart';
 import 'package:PiliPlus/pages/common/reply/vote/reply_vote_item.dart';
 import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,6 +77,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
         isClampingScrollPhysics: widget.isNested,
         child: ScaffoldLayout(
           body: CustomScrollView(
+            cacheExtent: 600,
             controller: widget.isNested ? null : controller.scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
             key: const PageStorageKey(_VideoReplyPanelState),
@@ -123,8 +126,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
                 right: kFloatingActionButtonMargin,
                 bottom: kFloatingActionButtonMargin + padding.bottom,
               ),
-              child: FloatingActionButton(
-                heroTag: null,
+              child: DesignFab(
                 onPressed: () {
                   feedBack();
                   controller.onReply(
@@ -135,7 +137,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
                   );
                 },
                 tooltip: '发表评论',
-                child: const Icon(Icons.reply),
+                child: const DesignThemeIcon(role: AppIconRole.reply),
               ),
             ),
           ),

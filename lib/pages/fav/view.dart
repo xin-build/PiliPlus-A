@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -10,7 +11,9 @@ import 'package:PiliPlus/pages/fav/topic/controller.dart';
 import 'package:PiliPlus/pages/fav/workshop/controller.dart';
 import 'package:PiliPlus/pages/fav/video/controller.dart';
 import 'package:PiliPlus/pages/fav_folder_sort/view.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,6 +45,7 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
       length: FavTabType.values.length,
       vsync: this,
       initialIndex: initialIndex,
+      animationDuration: AppMotion.tabDuration,
     );
     _tabController.addListener(listener);
   }
@@ -130,8 +134,12 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
           ),
           IconButton(
             tooltip: '工坊集市',
-            onPressed: () => Get.toNamed('/workshop'),
+            onPressed: () => RouteScope.pushNamed(context, '/workshop'),
             icon: const Icon(Icons.storefront_outlined),
+          ),
+          const MultitaskAppBarAction(
+            title: '我的收藏',
+            icon: Icons.star_rounded,
           ),
           const SizedBox(width: 6),
         ],
@@ -139,37 +147,34 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
       body: ViewSafeArea(
         child: Column(
           children: [
-            TabBar(
+            DesignTabBar(
               controller: _tabController,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              tabs: FavTabType.values
-                  .map((item) => Tab(text: item.title))
-                  .toList(),
-              onTap: (index) {
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              labels: FavTabType.values
+                  .map((item) => item.title)
+                  .toList(growable: false),
+              onSameTabTap: (index) {
                 try {
-                  if (!_tabController.indexIsChanging) {
-                    switch (FavTabType.values[index]) {
-                      case FavTabType.video:
-                        _favController.scrollController.animToTop();
-                      case FavTabType.article:
-                        RouteScope.findScoped<FavArticleController>(
-                          context,
-                        ).scrollController.animToTop();
-                      case FavTabType.topic:
-                        RouteScope.findScoped<FavTopicController>(
-                          context,
-                        ).scrollController.animToTop();
-                      case FavTabType.cheese:
-                        RouteScope.findScoped<FavCheeseController>(
-                          context,
-                        ).scrollController.animToTop();
-                      case FavTabType.workshop:
-                        RouteScope.findScoped<FavWorkshopController>(
-                          context,
-                        ).scrollController.animToTop();
-                      default:
-                    }
+                  switch (FavTabType.values[index]) {
+                    case FavTabType.video:
+                      _favController.scrollController.animToTop();
+                    case FavTabType.article:
+                      RouteScope.findScoped<FavArticleController>(
+                        context,
+                      ).scrollController.animToTop();
+                    case FavTabType.topic:
+                      RouteScope.findScoped<FavTopicController>(
+                        context,
+                      ).scrollController.animToTop();
+                    case FavTabType.cheese:
+                      RouteScope.findScoped<FavCheeseController>(
+                        context,
+                      ).scrollController.animToTop();
+                    case FavTabType.workshop:
+                      RouteScope.findScoped<FavWorkshopController>(
+                        context,
+                      ).scrollController.animToTop();
+                    default:
                   }
                 } catch (_) {}
               },

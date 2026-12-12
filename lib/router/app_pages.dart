@@ -61,7 +61,9 @@ import 'package:PiliPlus/pages/setting/pages/display_mode.dart';
 import 'package:PiliPlus/pages/setting/pages/font_setting.dart';
 import 'package:PiliPlus/pages/setting/pages/gpu_setting.dart';
 import 'package:PiliPlus/pages/setting/pages/logs.dart';
+import 'package:PiliPlus/pages/setting/pages/motion_setting.dart';
 import 'package:PiliPlus/pages/setting/pages/play_speed_set.dart';
+import 'package:PiliPlus/pages/setting/pages/playback_devices_page.dart';
 import 'package:PiliPlus/pages/setting/view.dart';
 import 'package:PiliPlus/pages/settings_search/view.dart';
 import 'package:PiliPlus/pages/space_garb/view.dart';
@@ -70,6 +72,7 @@ import 'package:PiliPlus/pages/sponsor_block/view.dart';
 import 'package:PiliPlus/pages/subscription/view.dart';
 import 'package:PiliPlus/pages/subscription_detail/view.dart';
 import 'package:PiliPlus/pages/video/view.dart';
+import 'package:PiliPlus/pages/webdav/view.dart';
 import 'package:PiliPlus/pages/webview/view.dart';
 import 'package:PiliPlus/pages/whisper/view.dart';
 import 'package:PiliPlus/pages/whisper_detail/view.dart';
@@ -81,12 +84,17 @@ import 'package:PiliPlus/pages/creator/manuscripts_page.dart';
 import 'package:PiliPlus/pages/creator/publish_edit_video_page.dart';
 import 'package:PiliPlus/pages/file_manager/view.dart';
 import 'package:PiliPlus/pages/ai_agent/view.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/router/media_route_args.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class Routes {
-  static final List<GetPage<dynamic>> getPages = [
+  static final List<GetPage<dynamic>> getPages = _rawPages
+      .map(AppGetPage<dynamic>.fromGetPage)
+      .toList(growable: false);
+
+  static final List<GetPage<dynamic>> _rawPages = [
     GetPage(name: '/', page: () => const MainApp()),
     // 首页(推荐)
     GetPage(name: '/home', page: () => const HomePage()),
@@ -141,6 +149,10 @@ class Routes {
     GetPage(name: '/displayModeSetting', page: () => const SetDisplayMode()),
     // GPU 渲染与性能设置
     GetPage(name: '/gpuSetting', page: () => const GpuSettingPage()),
+    // 动效与过渡设置
+    GetPage(name: '/motionSetting', page: () => const MotionSettingPage()),
+    // 自定义播放设备
+    GetPage(name: '/playbackDevices', page: () => const PlaybackDevicesPage()),
     //
     GetPage(name: '/articlePage', page: () => const ArticlePage()),
 
@@ -215,6 +227,7 @@ class Routes {
     GetPage(name: '/publishVideo', page: () => const PublishEditVideoPage()),
     GetPage(name: '/editVideo', page: () => const PublishEditVideoPage()),
     GetPage(name: '/fileManager', page: () => const FileManagerPage()),
+    GetPage(name: '/webdav', page: () => const WebDavSettingPage()),
     GetPage(name: '/aiAgent', page: () => const AiAgentPage()),
   ];
 }

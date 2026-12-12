@@ -1,6 +1,7 @@
 import 'dart:async' show Timer;
 import 'dart:math' show max;
 
+import 'package:PiliPlus/common/widgets/share/analytics_share_poster.dart';
 import 'package:PiliPlus/http/creator.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/user.dart';
@@ -10,8 +11,10 @@ import 'package:PiliPlus/models_new/creator/creator_models.dart';
 import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_tag/data.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/partition_utils.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -42,6 +45,7 @@ class VideoDetailedStatsSheet extends StatefulWidget {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
+      sheetAnimationStyle: AppMotion.sheetAnimStyle,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.86,
         child: VideoDetailedStatsSheet(
@@ -196,6 +200,111 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
     });
   }
 
+  void _openSharePoster(
+    VideoDetailedAnalytics a,
+    String? resolvedTname,
+  ) {
+    final b = _baselineAnalytics;
+    String? fmtDelta(int cur, int base) {
+      final d = cur - base;
+      return d > 0 ? '+$d' : null;
+    }
+
+    final tags = <String>[
+      if (resolvedTname != null && resolvedTname.isNotEmpty) resolvedTname,
+      if (a.bvid.isNotEmpty) a.bvid,
+      if (_onlineTotal != null && _onlineTotal!.isNotEmpty)
+        '实时在看 $_onlineTotal',
+      if (a.nowRank > 0) '榜第 ${a.nowRank} 名',
+      if (a.hisRank > 0) '最高第 ${a.hisRank} 名',
+      ..._tags.take(3).map((t) => '#${t.tagName}'),
+    ];
+    final maxRate = [
+      a.likeRate,
+      a.coinRate,
+      a.favRate,
+      a.shareRate,
+      a.replyRate,
+    ].fold<double>(0.01, max);
+
+    AnalyticsSharePosterDialog.show(
+      context,
+      data: AnalyticsSharePosterData(
+        badge: '视频数据战报',
+        title: a.title.isNotEmpty ? a.title : '哔哩哔哩视频详细数据',
+        subtitle:
+            '时长 ${DurationUtils.formatDuration(a.durationSec)} · 总互动率 ${a.engagementRate.toStringAsFixed(2)}% · 弹幕密度 ${a.danmakuPerMinute.toStringAsFixed(1)}/分',
+        coverUrl: a.coverUrl.isNotEmpty ? a.coverUrl : null,
+        authorName: a.authorName.isNotEmpty ? a.authorName : null,
+        authorAvatar: a.authorAvatar.isNotEmpty ? a.authorAvatar : null,
+        tags: tags,
+        metrics: [
+          AnalyticsPosterMetric(
+            label: '播放量',
+            value: _exactFormat.format(a.view),
+            delta: fmtDelta(a.view, b.view),
+          ),
+          AnalyticsPosterMetric(
+            label: '点赞数',
+            value: _exactFormat.format(a.like),
+            delta: fmtDelta(a.like, b.like),
+          ),
+          AnalyticsPosterMetric(
+            label: '投币数',
+            value: _exactFormat.format(a.coin),
+            delta: fmtDelta(a.coin, b.coin),
+          ),
+          AnalyticsPosterMetric(
+            label: '收藏数',
+            value: _exactFormat.format(a.favorite),
+            delta: fmtDelta(a.favorite, b.favorite),
+          ),
+          AnalyticsPosterMetric(
+            label: '分享数',
+            value: _exactFormat.format(a.share),
+            delta: fmtDelta(a.share, b.share),
+          ),
+          AnalyticsPosterMetric(
+            label: '评论数',
+            value: _exactFormat.format(a.reply),
+            delta: fmtDelta(a.reply, b.reply),
+          ),
+          AnalyticsPosterMetric(
+            label: '弹幕数',
+            value: _exactFormat.format(a.danmaku),
+            delta: fmtDelta(a.danmaku, b.danmaku),
+          ),
+        ],
+        bars: [
+          AnalyticsPosterBar(
+            label: '点赞率',
+            ratio: a.likeRate / maxRate,
+            valueText: '${a.likeRate.toStringAsFixed(2)}%',
+          ),
+          AnalyticsPosterBar(
+            label: '投币率',
+            ratio: a.coinRate / maxRate,
+            valueText: '${a.coinRate.toStringAsFixed(2)}%',
+          ),
+          AnalyticsPosterBar(
+            label: '收藏率',
+            ratio: a.favRate / maxRate,
+            valueText: '${a.favRate.toStringAsFixed(2)}%',
+          ),
+          AnalyticsPosterBar(
+            label: '总互动',
+            ratio: 1.0,
+            valueText: '${a.engagementRate.toStringAsFixed(2)}%',
+          ),
+        ],
+        qrUrl: a.bvid.isNotEmpty
+            ? 'https://www.bilibili.com/video/${a.bvid}'
+            : null,
+        filePrefix: 'piliplus_video_stats_${a.bvid.isNotEmpty ? a.bvid : a.aid}',
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -231,18 +340,25 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
                 setState(() => _autoRefresh = !_autoRefresh);
                 _restartLiveTimer();
               },
-              icon: Icon(
-                _autoRefresh
+              icon: DesignThemeIcon(
+                icon: _autoRefresh
                     ? Icons.sync_rounded
                     : Icons.sync_disabled_rounded,
+                role: AppIconRole.sync,
+                selected: _autoRefresh,
                 size: 20,
                 color: _autoRefresh ? cs.primary : cs.outline,
               ),
             ),
             IconButton(
+              tooltip: '生成数据分享图',
+              onPressed: () => _openSharePoster(a, resolvedTname),
+              icon: const DesignThemeIcon(role: AppIconRole.share, size: 20),
+            ),
+            IconButton(
               tooltip: '立即刷新实时数据',
               onPressed: _refreshingLive ? null : _refreshLiveTelemetry,
-              icon: const Icon(Icons.refresh_rounded, size: 20),
+              icon: const DesignThemeIcon(role: AppIconRole.refresh, size: 20),
             ),
           ],
         ),
@@ -267,8 +383,8 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.sensors_rounded,
+                        DesignThemeIcon(
+                          role: AppIconRole.live,
                           size: 14,
                           color: cs.primary,
                         ),
@@ -322,13 +438,17 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
             ),
             if (a.nowRank > 0)
               Chip(
-                avatar: Icon(Icons.trending_up, size: 16, color: cs.primary),
+                avatar: DesignThemeIcon(
+                  role: AppIconRole.trending,
+                  size: 16,
+                  color: cs.primary,
+                ),
                 label: Text('当前榜第 ${a.nowRank} 名'),
                 visualDensity: VisualDensity.compact,
               ),
             if (a.hisRank > 0)
               Chip(
-                avatar: const Icon(Icons.emoji_events_outlined, size: 16),
+                avatar: const DesignThemeIcon(role: AppIconRole.badge, size: 16),
                 label: Text('全站最高第 ${a.hisRank} 名'),
                 visualDensity: VisualDensity.compact,
               ),
@@ -397,7 +517,11 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 15, color: theme.colorScheme.primary),
+                  DesignThemeIcon(
+                    icon: icon,
+                    size: 15,
+                    color: theme.colorScheme.primary,
+                  ),
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
@@ -483,14 +607,23 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
     ColorScheme cs,
     VideoDetailedAnalytics a,
   ) {
+    final shareColor = HSLColor.fromColor(cs.primary)
+        .withHue((HSLColor.fromColor(cs.primary).hue + 145) % 360)
+        .withSaturation(0.62)
+        .toColor();
+    final replyColor = HSLColor.fromColor(cs.primary)
+        .withHue((HSLColor.fromColor(cs.primary).hue + 40) % 360)
+        .withSaturation(0.68)
+        .toColor();
     final rates = [
       ('点赞率', a.likeRate, cs.primary),
       ('投币率', a.coinRate, cs.tertiary),
       ('收藏率', a.favRate, cs.secondary),
-      ('分享率', a.shareRate, Colors.teal),
-      ('评论率', a.replyRate, Colors.orange),
+      ('分享率', a.shareRate, shareColor),
+      ('评论率', a.replyRate, replyColor),
     ];
-    final maxRate = rates.map((e) => e.$2).fold<double>(5.0, max);
+    final maxRate = rates.map((e) => e.$2).fold<double>(0.0, max);
+    final chartMaxY = maxRate > 0 ? maxRate * 1.22 : 5.0;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -520,73 +653,133 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
             ],
           ),
           const SizedBox(height: 14),
-          SizedBox(
-            height: 155,
-            child: BarChart(
-              BarChartData(
-                alignment: BarChartAlignment.spaceAround,
-                maxY: maxRate * 1.2,
-                gridData: const FlGridData(show: false),
-                borderData: FlBorderData(show: false),
-                titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  leftTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 28,
-                      getTitlesWidget: (val, _) {
-                        final idx = val.toInt();
-                        if (idx < 0 || idx >= rates.length) {
-                          return const SizedBox.shrink();
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            rates[idx].$1,
-                            style: theme.textTheme.labelSmall,
+          RepaintBoundary(
+            child: SizedBox(
+              height: 164,
+              child: BarChart(
+                BarChartData(
+                  alignment: BarChartAlignment.spaceAround,
+                  minY: 0,
+                  maxY: chartMaxY,
+                  barTouchData: BarTouchData(
+                    enabled: true,
+                    touchTooltipData: BarTouchTooltipData(
+                      getTooltipColor: (_) => cs.inverseSurface,
+                      tooltipBorderRadius: BorderRadius.circular(8),
+                      getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                        final item = rates[group.x];
+                        return BarTooltipItem(
+                          '${item.$1}\n${item.$2.toStringAsFixed(2)}%',
+                          TextStyle(
+                            color: cs.onInverseSurface,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         );
                       },
                     ),
                   ),
-                ),
-                barGroups: List.generate(rates.length, (i) {
-                  return BarChartGroupData(
-                    x: i,
-                    barRods: [
-                      BarChartRodData(
-                        toY: rates[i].$2,
-                        width: 22,
-                        color: rates[i].$3,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(6),
-                        ),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: max(0.5, chartMaxY / 3),
+                    getDrawingHorizontalLine: (_) => FlLine(
+                      color: cs.outlineVariant.withValues(alpha: 0.35),
+                      strokeWidth: 0.8,
+                      dashArray: const [3, 4],
+                    ),
+                  ),
+                  borderData: FlBorderData(show: false),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 38,
+                        interval: max(0.5, chartMaxY / 3),
+                        getTitlesWidget: (val, meta) {
+                          return SideTitleWidget(
+                            meta: meta,
+                            child: Text(
+                              '${val.toStringAsFixed(1)}%',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: cs.outline,
+                                fontSize: 10,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    ],
-                  );
-                }),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 28,
+                        getTitlesWidget: (val, _) {
+                          final idx = val.toInt();
+                          if (idx < 0 || idx >= rates.length) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              rates[idx].$1,
+                              style: theme.textTheme.labelSmall,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  barGroups: List.generate(rates.length, (i) {
+                    return BarChartGroupData(
+                      x: i,
+                      barRods: [
+                        BarChartRodData(
+                          toY: rates[i].$2,
+                          width: 22,
+                          color: rates[i].$3,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(6),
+                          ),
+                        ),
+                      ],
+                    );
+                  }),
+                ),
               ),
             ),
           ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 12,
-            runSpacing: 4,
+            runSpacing: 6,
             children: [
-              for (final (name, rate, _) in rates)
-                Text(
-                  '$name ${rate.toStringAsFixed(2)}%',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
+              for (final (name, rate, color) in rates)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      '$name ${rate.toStringAsFixed(2)}%',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               Text(
                 '币赞比 ${a.coinToLikeRatio.toStringAsFixed(1)}%',

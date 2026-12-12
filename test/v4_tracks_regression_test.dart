@@ -1324,7 +1324,11 @@ void main() {
         ];
 
       final advanced = await ctr.playNext();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      for (var i = 0;
+          i < 20 && (playlistAddCalls == 0 || ctr.oid != Int64(2002));
+          i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
       expect(advanced, isTrue);
       expect(rcmdCalls, 1);
       expect(playlistAddCalls, 1);
@@ -1365,17 +1369,18 @@ void main() {
       });
       addTearDown(() => Request.dio.httpClientAdapter = origAdapter);
 
+      const podcastTag = 'v4_podcast_test';
       Get
-        ..put<PodcastPickController>(_StubPodcastPickController())
-        ..put<PodcastRcmdController>(_StubPodcastRcmdController())
-        ..put<PodcastHistoryController>(_StubPodcastHistoryController())
-        ..put<PodcastFavController>(_StubPodcastFavController());
+        ..put<PodcastPickController>(_StubPodcastPickController(), tag: podcastTag)
+        ..put<PodcastRcmdController>(_StubPodcastRcmdController(), tag: podcastTag)
+        ..put<PodcastHistoryController>(_StubPodcastHistoryController(), tag: podcastTag)
+        ..put<PodcastFavController>(_StubPodcastFavController(), tag: podcastTag);
 
       await tester.pumpWidget(
         GetMaterialApp(
           theme: ThemeData.dark(useMaterial3: true),
           builder: FlutterSmartDialog.init(),
-          home: const PodcastPage(),
+          home: const PodcastPage(controllerTag: podcastTag),
         ),
       );
       await tester.pump(const Duration(milliseconds: 200));
@@ -1476,6 +1481,12 @@ void main() {
     testWidgets('WorkshopPage renders belowLabels, demand sheet, local filter & fav toggle natively', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final origAdapter = Request.dio.httpClientAdapter;
+      Request.dio.httpClientAdapter = _FakeHttpAdapter(
+        (_) => _jsonResponse({'code': 0, 'data': {}}),
+      );
+      addTearDown(() => Request.dio.httpClientAdapter = origAdapter);
 
       final stub = _StubWorkshopController(
         onlineResult: const [

@@ -1288,6 +1288,9 @@ class AiAgentController extends GetxService {
 
   Timer? _heartbeatTimer;
   Timer? _cronTimer;
+  Timer? _streamFlushTimer;
+  final StringBuffer _pendingStreamText = StringBuffer();
+  final StringBuffer _pendingStreamReasoning = StringBuffer();
   StreamSubscription<NoticeDeltaEvent>? _noticeSub;
   bool _heartbeatRunning = false;
   bool _cronTickRunning = false;
@@ -2751,6 +2754,7 @@ class AiAgentController extends GetxService {
   }) async {
     final myToken = ++_activeGenerationToken;
     isGenerating.value = true;
+    _clearStreamingBuffers();
     streamingText.value = '';
     streamingReasoning.value = '';
     statusMessage.value = '正在思考并调度模型...';
@@ -2811,6 +2815,7 @@ class AiAgentController extends GetxService {
       );
       statusMessage.value = '完成';
     } on AgentCancelledException {
+      _flushStreamingBuffers();
       final partial = streamingText.value.trim();
       final partialReasoning = streamingReasoning.value.trim();
       if (partial.isNotEmpty || partialReasoning.isNotEmpty) {
@@ -2830,6 +2835,7 @@ class AiAgentController extends GetxService {
       }
       statusMessage.value = '已停止生成';
     } catch (e) {
+      _flushStreamingBuffers();
       final partial = streamingText.value.trim();
       final partialReasoning = streamingReasoning.value.trim();
       _handleTurnEvent(
@@ -2854,6 +2860,7 @@ class AiAgentController extends GetxService {
       statusMessage.value = '执行出错';
     } finally {
       if (_activeGenerationToken == myToken) {
+        _clearStreamingBuffers();
         isGenerating.value = false;
         streamingText.value = '';
         streamingReasoning.value = '';
@@ -2892,6 +2899,32 @@ class AiAgentController extends GetxService {
     return res;
   }
 
+  void _clearStreamingBuffers() {
+    _streamFlushTimer?.cancel();
+    _streamFlushTimer = null;
+    _pendingStreamText.clear();
+    _pendingStreamReasoning.clear();
+  }
+
+  void _flushStreamingBuffers() {
+    _streamFlushTimer?.cancel();
+    _streamFlushTimer = null;
+    if (_pendingStreamText.isNotEmpty) {
+      streamingText.value += _pendingStreamText.toString();
+      _pendingStreamText.clear();
+    }
+    if (_pendingStreamReasoning.isNotEmpty) {
+      streamingReasoning.value += _pendingStreamReasoning.toString();
+      _pendingStreamReasoning.clear();
+    }
+  }
+
+  void _scheduleStreamingFlush() {
+    _streamFlushTimer ??= Timer(const Duration(milliseconds: 45), () {
+      _flushStreamingBuffers();
+    });
+  }
+
   void _handleTurnEvent(AgentTurnEvent ev) {
     liveEvents.add(ev);
     if (liveEvents.length > 80) {
@@ -2899,16 +2932,20 @@ class AiAgentController extends GetxService {
     }
     switch (ev.kind) {
       case AgentTurnEventKind.textDelta:
-        streamingText.value += ev.message;
+        _pendingStreamText.write(ev.message);
+        _scheduleStreamingFlush();
       case AgentTurnEventKind.reasoningDelta:
-        streamingReasoning.value += ev.message;
+        _pendingStreamReasoning.write(ev.message);
+        _scheduleStreamingFlush();
       case AgentTurnEventKind.retry:
       case AgentTurnEventKind.failover:
+        _clearStreamingBuffers();
         streamingText.value = '';
         streamingReasoning.value = '';
         if (ev.message.isNotEmpty) statusMessage.value = ev.message;
       case AgentTurnEventKind.status:
         if (ev.payload?['resetStreamText'] == true) {
+          _flushStreamingBuffers();
           streamingText.value = '';
           if (streamingReasoning.value.isNotEmpty &&
               !streamingReasoning.value.endsWith('\n\n---\n\n')) {
@@ -2919,8 +2956,10 @@ class AiAgentController extends GetxService {
       case AgentTurnEventKind.compaction:
         statusMessage.value = ev.message;
       case AgentTurnEventKind.toolCallStart:
+        _flushStreamingBuffers();
         statusMessage.value = '正在执行工具: ${ev.message}';
       case AgentTurnEventKind.toolCallDone:
+        _flushStreamingBuffers();
         statusMessage.value = '工具 ${ev.message} 完成';
       default:
         break;
@@ -3623,6 +3662,7 @@ class AiAgentController extends GetxService {
   void onClose() {
     _heartbeatTimer?.cancel();
     _cronTimer?.cancel();
+    _streamFlushTimer?.cancel();
     _noticeSub?.cancel();
     unawaited(mcpManager.disposeAll());
     super.onClose();

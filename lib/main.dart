@@ -14,6 +14,7 @@ import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/router/app_pages.dart';
 import 'package:PiliPlus/services/account_service.dart';
+import 'package:PiliPlus/services/background_task_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/gpu/gpu_device_manager.dart';
 import 'package:PiliPlus/services/logger.dart';
@@ -31,6 +32,7 @@ import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/json_file_handler.dart';
 import 'package:PiliPlus/utils/max_screen_size.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
@@ -165,6 +167,7 @@ void main() async {
     ..lazyPut(DownloadService.new)
     ..put(MessageNoticeService())
     ..put(MultitaskWindowManager(), permanent: true)
+    ..put(BackgroundTaskService(), permanent: true)
     ..put(AiAgentController(), permanent: true);
   HttpOverrides.global = _CustomHttpOverrides();
 
@@ -186,7 +189,7 @@ void main() async {
   Request.setCookie();
   RequestUtils.syncHistoryStatus();
 
-  SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
+  AppMotion.syncSmartDialogConfig();
 
   FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
 
@@ -389,19 +392,23 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (light, dark) = getAllTheme();
-    return GetMaterialApp(
-      title: Constants.appName,
-      theme: light,
-      darkTheme: dark,
-      themeMode: ThemeUtils.themeMode = Pref.themeMode,
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      locale: const Locale("zh", "CN"),
-      fallbackLocale: const Locale("zh", "CN"),
-      supportedLocales: const [Locale("zh", "CN"), Locale("en", "US")],
-      initialRoute: '/',
-      getPages: Routes.getPages,
-      defaultTransition: Pref.pageTransition,
+    return ValueListenableBuilder<int>(
+      valueListenable: AppMotion.version,
+      builder: (context, _, _) {
+        final (light, dark) = getAllTheme();
+        final transition = Pref.pageTransition;
+        return GetMaterialApp(
+          title: Constants.appName,
+          theme: light,
+          darkTheme: dark,
+          themeMode: ThemeUtils.themeMode = Pref.themeMode,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          locale: const Locale("zh", "CN"),
+          fallbackLocale: const Locale("zh", "CN"),
+          supportedLocales: const [Locale("zh", "CN"), Locale("en", "US")],
+          initialRoute: '/',
+          getPages: Routes.getPages,
+          defaultTransition: transition,
       builder: FlutterSmartDialog.init(
         toastBuilder: CustomToast.new,
         loadingBuilder: LoadingWidget.new,
@@ -415,9 +422,9 @@ class MyApp extends StatelessWidget {
         FlutterSmartDialog.observer,
         MultitaskWindowManager.routeObserver,
       ],
-      scrollBehavior: PlatformUtils.isDesktop
-          ? const CustomScrollBehavior()
-          : null,
+          scrollBehavior: const CustomScrollBehavior(),
+        );
+      },
     );
   }
 

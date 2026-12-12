@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/pages/setting/widgets/setting_ui_kit.dart';
 import 'package:PiliPlus/utils/extension/box_ext.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -37,7 +38,6 @@ class _FontSettingPageState extends State<FontSettingPage> {
 
   late final List<String> _fonts;
   late ColorScheme colorScheme;
-  late bool isPortrait;
   late ScrollController scrollController;
 
   static const double _tileHeight = 45.0;
@@ -63,7 +63,6 @@ class _FontSettingPageState extends State<FontSettingPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     colorScheme = ColorScheme.of(context);
-    isPortrait = MediaQuery.isPortraitOf(context);
     scrollController = PrimaryScrollController.of(context);
   }
 
@@ -159,8 +158,9 @@ class _FontSettingPageState extends State<FontSettingPage> {
             }),
             child: const Text('重置'),
           ),
-          TextButton(
+          FilledButton.tonal(
             onPressed: _saveFontSetting,
+            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
             child: const Text('确定'),
           ),
           const SizedBox(width: 12),
@@ -168,41 +168,59 @@ class _FontSettingPageState extends State<FontSettingPage> {
       ),
       body: SafeArea(
         top: false,
-        child: Flex(
-          direction: isPortrait ? .vertical : .horizontal,
-          children: [
-            Expanded(
-              flex: isPortrait ? 1 : 2,
-              child: Center(
-                child: Text(
-                  'abcdefghijklmnopqrstuvwxyz\n'
-                  'ABCDEFGHIJKLMNOPQRSTUVWXYZ\n'
-                  '1234567890.:,;\'"(!?)+-*/=\n'
-                  '${Platform.isWindows
-                      ? "中国智造，惠及全球"
-                      : Platform.isMacOS || Platform.isIOS
-                      ? "汉体书写信息技术标准相容"
-                      : "我能吞下玻璃而不伤身体"}\n\n'
-                  '注：部分字体可能无法应用',
-                  style: TextStyle(
-                    fontFamily: _selectedFont ?? '',
-                    fontWeight: .values[_selectedWeight],
-                    fontSize: 14 * _selectedScale,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isPortrait =
+                constraints.maxWidth < 600 ||
+                constraints.maxHeight >= constraints.maxWidth;
+            return Flex(
+              direction: isPortrait ? .vertical : .horizontal,
+              children: [
+                Expanded(
+                  flex: isPortrait ? 1 : 3,
+                  child: Padding(
+                    padding: const .all(12),
+                    child: Card(
+                      elevation: 0,
+                      margin: EdgeInsets.zero,
+                      color: colorScheme.surfaceContainerLow,
+                      shape: SettingUiStyle.cardShape(colorScheme),
+                      child: Center(
+                        child: SingleChildScrollView(
+                          padding: const .all(16),
+                          child: Text(
+                            'abcdefghijklmnopqrstuvwxyz\n'
+                            'ABCDEFGHIJKLMNOPQRSTUVWXYZ\n'
+                            '1234567890.:,;\'"(!?)+-*/=\n'
+                            '${Platform.isWindows
+                                ? "中国智造，惠及全球"
+                                : Platform.isMacOS || Platform.isIOS
+                                ? "汉体书写信息技术标准相容"
+                                : "我能吞下玻璃而不伤身体"}\n\n'
+                            '注：部分字体可能无法应用',
+                            style: TextStyle(
+                              fontFamily: _selectedFont ?? '',
+                              fontWeight: .values[_selectedWeight],
+                              fontSize: 14 * _selectedScale,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            isPortrait
-                ? Divider(
-                    height: 1,
-                    color: colorScheme.primary.withValues(alpha: 0.3),
-                  )
-                : VerticalDivider(
-                    width: 1,
-                    color: colorScheme.primary.withValues(alpha: 0.3),
-                  ),
-            Expanded(
-              child: Column(
+                isPortrait
+                    ? Divider(
+                        height: 1,
+                        color: colorScheme.primary.withValues(alpha: 0.3),
+                      )
+                    : VerticalDivider(
+                        width: 1,
+                        color: colorScheme.primary.withValues(alpha: 0.3),
+                      ),
+                Expanded(
+                  flex: isPortrait ? 1 : 2,
+                  child: Column(
                 children: [
                   Padding(
                     padding: const .symmetric(horizontal: 16, vertical: 5),
@@ -304,72 +322,82 @@ class _FontSettingPageState extends State<FontSettingPage> {
                     ),
                   ),
                   _buildItem(
-                    Row(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text('字重：', style: TextStyle(fontWeight: .bold)),
-                        const SizedBox(
-                          width: 40,
-                          child: Text(
-                            'w100',
-                            style: TextStyle(fontWeight: .w100),
-                          ),
-                        ),
-                        Expanded(
-                          child: Slider(
-                            padding: .zero,
-                            value: _selectedWeight.toDouble(),
-                            min: 0,
-                            max: 8,
-                            divisions: 8,
-                            secondaryTrackValue: _normalFontWeight.toDouble(),
-                            label: 'w${(_selectedWeight + 1) * 100}',
-                            onChanged: (value) {
-                              setState(() => _selectedWeight = value.toInt());
-                            },
-                          ),
-                        ),
-                        const SizedBox(
-                          width: 50,
-                          child: Align(
-                            alignment: .centerRight,
-                            child: Text(
-                              'w900',
-                              style: TextStyle(fontWeight: .w900),
+                        Row(
+                          children: [
+                            const Text('字重', style: TextStyle(fontWeight: .bold)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'w${(_selectedWeight + 1) * 100} (w100~w900)',
+                                textAlign: TextAlign.end,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: colorScheme.primary,
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
+                        ),
+                        Slider(
+                          padding: .zero,
+                          value: _selectedWeight.toDouble(),
+                          min: 0,
+                          max: 8,
+                          divisions: 8,
+                          secondaryTrackValue: _normalFontWeight.toDouble(),
+                          label: 'w${(_selectedWeight + 1) * 100}',
+                          onChanged: (value) {
+                            setState(() => _selectedWeight = value.toInt());
+                          },
                         ),
                       ],
                     ),
                   ),
                   _buildItem(
-                    Row(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text('字号：', style: TextStyle(fontWeight: .bold)),
-                        const SizedBox(
-                          width: 40,
-                          child: Text('小', style: TextStyle(fontSize: 11.9)),
-                        ),
-                        Expanded(
-                          child: Slider(
-                            padding: .zero,
-                            value: _selectedScale,
-                            min: 0.85,
-                            max: 1.6,
-                            divisions: 15,
-                            secondaryTrackValue: 1,
-                            label: _selectedScale == 1.0
-                                ? '默认'
-                                : _selectedScale.toStringAsFixed(2),
-                            onChanged: (value) => setState(
-                              () => _selectedScale = value.toPrecision(2),
+                        Row(
+                          children: [
+                            const Text('字号', style: TextStyle(fontWeight: .bold)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _selectedScale == 1.0
+                                    ? '默认 1.00 (0.85~1.60)'
+                                    : '${_selectedScale.toStringAsFixed(2)}x (0.85~1.60)',
+                                textAlign: TextAlign.end,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: colorScheme.primary,
+                                ),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                        const SizedBox(
-                          width: 50,
-                          child: Align(
-                            alignment: .centerRight,
-                            child: Text('大', style: TextStyle(fontSize: 22.4)),
+                        Slider(
+                          padding: .zero,
+                          value: _selectedScale,
+                          min: 0.85,
+                          max: 1.6,
+                          divisions: 15,
+                          secondaryTrackValue: 1,
+                          label: _selectedScale == 1.0
+                              ? '默认'
+                              : _selectedScale.toStringAsFixed(2),
+                          onChanged: (value) => setState(
+                            () => _selectedScale = value.toPrecision(2),
                           ),
                         ),
                       ],
@@ -379,17 +407,22 @@ class _FontSettingPageState extends State<FontSettingPage> {
               ),
             ),
           ],
-        ),
-      ),
-    );
+        );
+      },
+    ),
+  ),
+);
   }
 
   Widget _buildItem(Widget child) {
     return Container(
-      padding: const .symmetric(horizontal: 16, vertical: 5),
+      padding: const .symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
         border: Border(
-          top: BorderSide(color: colorScheme.primary.withValues(alpha: 0.3)),
+          top: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.35),
+          ),
         ),
       ),
       child: child,

@@ -10,6 +10,9 @@ import 'package:PiliPlus/plugin/pl_player/models/audio_output_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/hwdec_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_output.dart';
 import 'package:PiliPlus/services/gpu/gpu_acceleration_manager.dart';
+import 'package:PiliPlus/services/playback_device_manager.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -91,16 +94,10 @@ List<SettingsModel> get videoSettings => [
     subtitle: '若套餐含B站定向流量，则会自动使用。可查阅运营商的流量记录确认。',
     leading: const Icon(Icons.perm_data_setting_outlined),
     getTrailing: (theme) => IgnorePointer(
-      child: Transform.scale(
-        scale: 0.8,
-        alignment: Alignment.centerRight,
-        child: Switch(
-          value: true,
-          onChanged: (_) {},
-          thumbIcon: WidgetStateProperty.all(
-            const Icon(Icons.lock_outline_rounded),
-          ),
-        ),
+      child: DesignSwitch(
+        value: true,
+        compact: true,
+        onChanged: (_) {},
       ),
     ),
   ),
@@ -164,6 +161,25 @@ List<SettingsModel> get videoSettings => [
       getSubtitle: () => '当前：${Pref.audioOutput}',
       onTap: _showAudioOutputDialog,
     ),
+  NormalModel(
+    title: '自定义播放设备',
+    leading: const Icon(Icons.speaker_group_outlined),
+    getSubtitle: () {
+      final manager = PlaybackDeviceManager.instance;
+      final preferred = manager.preferredAudioProfile;
+      final count = manager.devices.value.length;
+      if (preferred != null) {
+        return '默认：${preferred.name}（共 $count 个已配置设备，视频/直播内可直接切换）';
+      }
+      return count > 0
+          ? '已配置 $count 个自定义设备，支持在视频与直播播放器内直接切换与投屏'
+          : '预设自定义音频输出与 DLNA 投屏设备，支持视频/直播内直接切换';
+    },
+    onTap: (context, setState) async {
+      await Get.toNamed('/playbackDevices');
+      setState();
+    },
+  ),
   NormalModel(
     title: '缓冲大小',
     leading: const Icon(Icons.storage_outlined),
@@ -230,7 +246,7 @@ List<SettingsModel> get videoSettings => [
 ];
 
 Future<void> _showCDNDialog(BuildContext context, VoidCallback setState) async {
-  final res = await showDialog<CDNService>(
+  final res = await showDesignDialog<CDNService>(
     context: context,
     builder: (context) => const CdnSelectDialog(),
   );
@@ -246,9 +262,10 @@ Future<void> _showLiveCDNDialog(
   VoidCallback setState,
 ) async {
   String host = Pref.liveCdnUrl ?? '';
-  String? res = await showDialog<String>(
+  String? res = await showDesignDialog<String>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.cloud,
       title: const Text('输入CDN host'),
       content: TextFormField(
         initialValue: host,
@@ -290,7 +307,7 @@ Future<void> _showVideoQaDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<int>(
+  final res = await showDesignDialog<int>(
     context: context,
     builder: (context) => SelectDialog<int>(
       title: '默认画质',
@@ -308,7 +325,7 @@ Future<void> _showVideoCellularQaDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<int>(
+  final res = await showDesignDialog<int>(
     context: context,
     builder: (context) => SelectDialog<int>(
       title: '蜂窝网络画质',
@@ -329,7 +346,7 @@ Future<void> _showAudioQaDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<int>(
+  final res = await showDesignDialog<int>(
     context: context,
     builder: (context) => SelectDialog<int>(
       title: '默认音质',
@@ -347,7 +364,7 @@ Future<void> _showAudioCellularQaDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<int>(
+  final res = await showDesignDialog<int>(
     context: context,
     builder: (context) => SelectDialog<int>(
       title: '蜂窝网络音质',
@@ -368,7 +385,7 @@ Future<void> _showLiveQaDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<int>(
+  final res = await showDesignDialog<int>(
     context: context,
     builder: (context) => SelectDialog<int>(
       title: '直播默认画质',
@@ -386,7 +403,7 @@ Future<void> _showLiveCellularQaDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<int>(
+  final res = await showDesignDialog<int>(
     context: context,
     builder: (context) => SelectDialog<int>(
       title: '蜂窝网络直播默认画质',
@@ -404,7 +421,7 @@ Future<void> _showCodecsDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<List<VideoDecodeFormatType>>(
+  final res = await showDesignDialog<List<VideoDecodeFormatType>>(
     context: context,
     builder: (context) => OrderedMultiSelectDialog<VideoDecodeFormatType>(
       title: const Text('首选解码格式'),
@@ -425,7 +442,7 @@ Future<void> _showCellularCodecsDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<List<VideoDecodeFormatType>>(
+  final res = await showDesignDialog<List<VideoDecodeFormatType>>(
     context: context,
     builder: (context) => OrderedMultiSelectDialog<VideoDecodeFormatType>(
       title: const Text('蜂窝网络首选解码格式'),
@@ -447,7 +464,7 @@ Future<void> _showAudioOutputDialog(
   VoidCallback setState,
 ) async {
   final values = {for (final e in AudioOutput.values) e.name: e.label};
-  final res = await showDialog<List<String>>(
+  final res = await showDesignDialog<List<String>>(
     context: context,
     builder: (context) => OrderedMultiSelectDialog<String>(
       title: const Text('音频输出设备'),
@@ -468,7 +485,7 @@ Future<void> _showVideoSyncDialog(
   BuildContext context,
   VoidCallback setState,
 ) async {
-  final res = await showDialog<String>(
+  final res = await showDesignDialog<String>(
     context: context,
     builder: (context) => SelectDialog<String>(
       title: '视频同步',
@@ -581,7 +598,7 @@ Future<void> _showHwDecDialog(
     for (final e in supportedHwDecTypesForPlatform())
       e.hwdec: '${e.hwdec}\n${e.desc}',
   };
-  final res = await showDialog<List<String>>(
+  final res = await showDesignDialog<List<String>>(
     context: context,
     builder: (context) => OrderedMultiSelectDialog<String>(
       title: const Text('硬解模式'),
@@ -605,7 +622,7 @@ Future<void> _showVideoOutputDialog(
   final values = {
     for (final e in supportedVoTypesForPlatform()) e.vo: '${e.vo}\n${e.desc}',
   };
-  final res = await showDialog<List<String>>(
+  final res = await showDesignDialog<List<String>>(
     context: context,
     builder: (context) => OrderedMultiSelectDialog<String>(
       title: const Text('视频输出'),
@@ -626,9 +643,10 @@ Future<void> _showVideoOutputDialog(
 
 void _showAutoSyncDialog(BuildContext context, VoidCallback setState) {
   String autosync = Pref.autosync.toString();
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.sync,
       title: const Text('自动同步'),
       content: TextFormField(
         autofocus: true,
@@ -677,9 +695,10 @@ void _showDecimalDialog(
   required double max,
 }) {
   String value = (GStorage.setting.get(key) ?? defVal).toString();
-  showDialog(
+  showDesignDialog(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => DesignAlertDialog(
+      titleIconRole: AppIconRole.tune,
       title: Text(title),
       content: TextFormField(
         autofocus: true,

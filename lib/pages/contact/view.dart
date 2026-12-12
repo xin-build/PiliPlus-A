@@ -5,6 +5,8 @@ import 'package:PiliPlus/pages/follow/child/child_view.dart';
 import 'package:PiliPlus/pages/follow_search/view.dart';
 import 'package:PiliPlus/pages/share/view.dart' show UserModel;
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,19 +60,18 @@ class _ContactPageState extends State<ContactPage>
                 Get.back(result: userModel);
               }
             },
-            icon: const Icon(Icons.search),
+            icon: const DesignThemeIcon(role: AppIconRole.search),
           ),
           const SizedBox(width: 16),
         ],
       ),
       body: Column(
         children: [
-          TabBar(
+          DesignTabBar(
             controller: _controller,
-            tabs: const [
-              Tab(text: '我的关注'),
-              Tab(text: '我的粉丝'),
-            ],
+            isScrollable: false,
+            padding: EdgeInsets.zero,
+            labels: const ['我的关注', '我的粉丝'],
           ),
           Expanded(
             child: tabBarView(

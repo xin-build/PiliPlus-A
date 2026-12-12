@@ -9,6 +9,8 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/whisper/controller.dart';
 import 'package:PiliPlus/pages/whisper/widgets/item.dart';
 import 'package:PiliPlus/services/msg_notice_service.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/extension/three_dot_ext.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
@@ -74,7 +76,7 @@ class _WhisperPageState extends State<WhisperPage> {
           Obx(() {
             final threeDotItems = _controller.threeDotItems.value;
             if (threeDotItems != null && threeDotItems.isNotEmpty) {
-              return PopupMenuButton(
+              return DesignPopupMenuButton(
                 itemBuilder: (context) {
                   return threeDotItems
                       .map(
@@ -205,8 +207,8 @@ class _WhisperPageState extends State<WhisperPage> {
                               shape: .circle,
                               color: theme.colorScheme.onInverseSurface,
                             ),
-                            child: Icon(
-                              item.icon,
+                            child: DesignThemeIcon(
+                              icon: item.icon,
                               size: 20,
                               color: theme.colorScheme.primary,
                             ),

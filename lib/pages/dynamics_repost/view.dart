@@ -167,9 +167,55 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
               child: _buildEditPlaceHolder(),
             ),
     ),
-    const SizedBox(height: 10),
+    if (!_expanded) ...[
+      const SizedBox(height: 6),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: '插入表情',
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                setState(() => _expanded = true);
+                Timer(_durtion, () {
+                  if (mounted) updatePanelType(.emoji);
+                });
+              },
+              icon: Icon(
+                Icons.emoji_emotions_outlined,
+                size: 19,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            IconButton(
+              tooltip: '@好友',
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                setState(() => _expanded = true);
+                Timer(_durtion, () {
+                  if (mounted) onMention(true);
+                });
+              },
+              icon: Icon(
+                Icons.alternate_email_rounded,
+                size: 19,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const Spacer(),
+            if (widget.replyInfo != null) replyBtn,
+          ],
+        ),
+      ),
+    ],
+    const SizedBox(height: 8),
     _buildRefWidget(),
   ];
+
+  bool get _isOriginInvalid =>
+      widget.item?.modules.moduleDynamic?.major?.blocked != null ||
+      widget.item?.type == 'DYNAMIC_TYPE_NONE';
 
   Widget _buildRefWidget() => Card(
     margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -178,39 +224,68 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
     ),
     child: Padding(
       padding: const EdgeInsets.all(10),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          if (_pic != null) ...[
-            NetworkImgLayer(
-              width: 40,
-              height: 40,
-              src: _pic,
-              borderRadius: const BorderRadius.all(
-                Radius.circular(6),
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_uname?.isNotEmpty == true)
-                  Text(
-                    '@$_uname',
-                    style: TextStyle(
-                      color: theme.colorScheme.primary,
-                      fontSize: 13,
+          if (_isOriginInvalid)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 14,
+                    color: theme.colorScheme.error,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      '原动态已失效或权限受限，转发仅附带你的评论内容',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: theme.colorScheme.error,
+                      ),
                     ),
                   ),
-                Text(
-                  _text,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+                ],
+              ),
             ),
+          Row(
+            children: [
+              if (_pic != null) ...[
+                NetworkImgLayer(
+                  width: 40,
+                  height: 40,
+                  src: _pic,
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(6),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_uname?.isNotEmpty == true)
+                      Text(
+                        '@$_uname',
+                        style: TextStyle(
+                          color: theme.colorScheme.primary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    Text(
+                      _text.isNotEmpty ? _text : '原动态内容',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -247,6 +322,7 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
     maxLines: null,
     autofocus: false,
     focusNode: focusNode,
+    onChanged: onChanged,
     onSubmitted: onSubmitted,
     decoration: InputDecoration(
       hintText: '说点什么吧',
@@ -409,94 +485,125 @@ class _RepostPanelState extends CommonRichTextPubPageState<RepostPanel>
   Widget? get customPanel => EmotePanel(onChoose: onChooseEmote);
 
   List<Map<String, dynamic>>? getRepostContent(DynamicItemModel item) {
-    try {
-      return [
-        {"raw_text": "//", "type": 1, "biz_id": ""},
-        {
-          "raw_text": "@${item.modules.moduleAuthor!.name}",
-          "type": 2,
-          "biz_id": item.modules.moduleAuthor!.mid.toString(),
-        },
-        {"raw_text": ":", "type": 1, "biz_id": ""},
-        ...item.modules.moduleDynamic!.desc!.richTextNodes!.map(
-          (e) {
-            int type;
-            String bizId;
-            switch (e.type) {
-              case 'RICH_TEXT_NODE_TYPE_EMOJI':
-                type = 9;
-                bizId = '';
-              case 'RICH_TEXT_NODE_TYPE_AT':
-                type = 2;
-                bizId = e.rid ?? '';
-              case 'RICH_TEXT_NODE_TYPE_TEXT':
-              default:
-                type = 1;
-                bizId = '';
-            }
-            return {
-              "raw_text": e.origText,
-              "type": type,
-              "biz_id": bizId,
-            };
-          },
-        ),
-      ];
-    } catch (_) {
+    final author = item.modules.moduleAuthor;
+    final authorName = author?.name?.trim() ?? '';
+    final authorMid = author?.mid?.toString() ?? '';
+    if (authorName.isEmpty) {
       return null;
     }
+    final moduleDyn = item.modules.moduleDynamic;
+    final rawNodes =
+        moduleDyn?.desc?.richTextNodes ??
+        moduleDyn?.major?.opus?.summary?.richTextNodes;
+    final fallbackText =
+        moduleDyn?.desc?.text ??
+        moduleDyn?.major?.opus?.summary?.text ??
+        '';
+    final contentNodes = <Map<String, dynamic>>[];
+    if (rawNodes != null && rawNodes.isNotEmpty) {
+      for (final e in rawNodes) {
+        final orig = e.origText ?? e.text ?? '';
+        if (orig.isEmpty) continue;
+        final (int type, String bizId) = switch (e.type) {
+          'RICH_TEXT_NODE_TYPE_EMOJI' => (9, e.origText ?? e.text ?? ''),
+          'RICH_TEXT_NODE_TYPE_AT' => (2, e.rid ?? ''),
+          'RICH_TEXT_NODE_TYPE_TOPIC' => (3, e.rid ?? ''),
+          'RICH_TEXT_NODE_TYPE_VOTE' => (4, e.rid ?? ''),
+          _ => (1, ''),
+        };
+        contentNodes.add({
+          "raw_text": orig,
+          "type": type,
+          "biz_id": bizId,
+        });
+      }
+    } else if (fallbackText.isNotEmpty) {
+      contentNodes.add({
+        "raw_text": fallbackText,
+        "type": 1,
+        "biz_id": "",
+      });
+    }
+    return [
+      {"raw_text": "//", "type": 1, "biz_id": ""},
+      {
+        "raw_text": "@$authorName",
+        "type": 2,
+        "biz_id": authorMid,
+      },
+      {"raw_text": ":", "type": 1, "biz_id": ""},
+      ...contentNodes,
+    ];
   }
 
   Future<void> _replyIfNeeded() async {
     final replyInfo = widget.replyInfo;
-    if (replyInfo == null || !_reply.value || editController.items.isEmpty) {
+    if (replyInfo == null || !_reply.value) {
       return;
     }
+    final rawMessage = editController.rawText.trim();
+    final message = rawMessage.isNotEmpty ? rawMessage : '转发动态';
     final Map<String, int> atNameToMid = {};
     for (final e in editController.items) {
       if (e.type == .at) {
-        atNameToMid[e.rawText] ??= int.parse(e.id!);
+        final mid = int.tryParse(e.id ?? '');
+        if (mid != null) {
+          atNameToMid[e.rawText] ??= mid;
+        }
       }
     }
-    final message = editController.rawText;
     final res = await VideoHttp.replyAdd(
       type: replyInfo.replyType,
       oid: replyInfo.oid,
       message: message,
       atNameToMid: atNameToMid,
     );
-    if (res is! Success) {
-      SmartDialog.showToast('评论失败: $res');
+    if (res case Error(:final errMsg)) {
+      SmartDialog.showToast(
+        errMsg?.isNotEmpty == true ? '同时评论失败: $errMsg' : '同时评论失败',
+      );
+    } else if (res is! Success) {
+      SmartDialog.showToast('同时评论失败');
     }
   }
 
   @override
   Future<void> onCustomPublish({List? pictures}) async {
     SmartDialog.showLoading();
-    _replyIfNeeded();
     List<Map<String, dynamic>>? richContent = getRichContent();
-    final hasRichText = richContent != null;
+    final hasRichText = richContent != null && richContent.isNotEmpty;
     List<Map<String, dynamic>>? repostContent = widget.item?.orig != null
         ? getRepostContent(widget.item!)
         : null;
     if (hasRichText && repostContent != null) {
       richContent.addAll(repostContent);
     }
+    final plainText = editController.text;
+    final bool isStandaloneShare =
+        widget.item == null && widget.dynIdStr == null && widget.rid == null;
+    final String? effectiveRawText = hasRichText
+        ? null
+        : isStandaloneShare && _text.isNotEmpty
+        ? (plainText.isNotEmpty ? '$plainText\n$_text' : _text)
+        : (plainText.isNotEmpty || repostContent == null ? plainText : null);
     final res = await DynamicsHttp.createDynamic(
       mid: Accounts.main.mid,
       dynIdStr: widget.item?.idStr ?? widget.dynIdStr,
       rid: widget.rid,
       dynType: widget.dynType,
-      rawText: hasRichText ? null : editController.text,
-      extraContent: richContent ?? repostContent,
+      rawText: effectiveRawText,
+      extraContent: (hasRichText ? richContent : null) ?? repostContent,
     );
+    if (res is Success && _reply.value) {
+      await _replyIfNeeded();
+    }
     SmartDialog.dismiss();
     if (res case Success(:final response)) {
       hasPub = true;
       Get.back();
       SmartDialog.showToast('转发成功');
       widget.onSuccess?.call();
-      final id = response?['dyn_id'];
+      final id = response?['dyn_id'] ?? response?['dyn_id_str'];
       RequestUtils.insertCreatedDyn(id);
       RequestUtils.checkCreatedDyn(
         id: id,

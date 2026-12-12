@@ -16,17 +16,86 @@ mixin GridMixin {
       child: VideoCardHSkeleton(),
     ),
   );
+
+  SliverGridDelegate adaptiveGridDelegate(
+    double crossAxisExtent, {
+    double mainAxisExtent = 110,
+    double minTileWidth = 360,
+  }) => Grid.adaptiveVideoCardHDelegate(
+    crossAxisExtent,
+    mainAxisExtent: mainAxisExtent,
+    minTileWidth: minTileWidth,
+  );
+
+  Widget adaptiveGridSkeleton(
+    double crossAxisExtent, {
+    double mainAxisExtent = 110,
+    double minTileWidth = 360,
+  }) => SliverGrid(
+    gridDelegate: adaptiveGridDelegate(
+      crossAxisExtent,
+      mainAxisExtent: mainAxisExtent,
+      minTileWidth: minTileWidth,
+    ),
+    delegate: const SliverSingleChildDelegate(
+      count: 10,
+      child: VideoCardHSkeleton(),
+    ),
+  );
 }
 
 abstract final class Grid {
-  static final double smallCardWidth = Pref.smallCardWidth;
+  static double get smallCardWidth => Pref.smallCardWidth;
+
+  /// 根据可用容器宽度计算合理的水平视频卡片列数，避免窄栏（如播放页左栏/分屏/小窗）
+  /// 被强行分成过窄的多列导致标题与元数据挤压截断。
+  static int computeAdaptiveCrossAxisCount(
+    double containerWidth, {
+    double minTileWidth = 360,
+    double crossAxisSpacing = 0,
+    int maxColumns = 6,
+  }) {
+    if (!containerWidth.isFinite || containerWidth <= 0) return 1;
+    final effectiveMin = max(300.0, minTileWidth);
+    final raw = ((containerWidth + crossAxisSpacing) /
+            (effectiveMin + crossAxisSpacing))
+        .floor();
+    return raw.clamp(1, maxColumns);
+  }
+
+  static SliverGridDelegateWithFixedCrossAxisCount adaptiveVideoCardHDelegate(
+    double containerWidth, {
+    double mainAxisExtent = 110,
+    double minTileWidth = 360,
+    double mainAxisSpacing = 2,
+    double crossAxisSpacing = 0,
+  }) {
+    final effectiveMin = max(minTileWidth, smallCardWidth * 1.5);
+    final crossAxisCount = computeAdaptiveCrossAxisCount(
+      containerWidth,
+      minTileWidth: effectiveMin,
+      crossAxisSpacing: crossAxisSpacing,
+    );
+    // 窄列单卡时适当增加一点高度余量，防止 2 行标题 + UP 主 + 数据芯片拥挤裁切
+    final perTileW = containerWidth / crossAxisCount;
+    final double adaptiveMainExtent = perTileW < 340
+        ? max(mainAxisExtent, 118)
+        : mainAxisExtent;
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: crossAxisCount,
+      mainAxisSpacing: mainAxisSpacing,
+      crossAxisSpacing: crossAxisSpacing,
+      mainAxisExtent: adaptiveMainExtent,
+    );
+  }
 
   static SliverGridDelegateWithMaxCrossAxisExtent videoCardHDelegate({
     double mainAxisExtent = 110,
   }) => SliverGridDelegateWithMaxCrossAxisExtent(
     mainAxisSpacing: 2,
     mainAxisExtent: mainAxisExtent,
-    maxCrossAxisExtent: Grid.smallCardWidth * 2,
+    // 确保水平卡片至少留足可读标题空间（>540dp 再拆双列，避免 480-540dp 栏拆成两列过窄）
+    maxCrossAxisExtent: max(540.0, Grid.smallCardWidth * 2),
   );
 }
 

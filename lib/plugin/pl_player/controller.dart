@@ -32,6 +32,7 @@ import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/services/gpu/gpu_device_manager.dart';
+import 'package:PiliPlus/services/playback_device_manager.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -193,6 +194,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late final tryLook = !Accounts.get(AccountType.video).isLogin && Pref.p1080;
 
   late DataSource dataSource;
+  bool _hasDataSource = false;
 
   Timer? _timer;
 
@@ -227,10 +229,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// 听视频
   late final RxBool onlyPlayAudio = false.obs;
 
-  /// 镜像
+  /// 镜像与旋转
   late final RxBool flipX = false.obs;
 
   late final RxBool flipY = false.obs;
+
+  late final RxInt videoRotation = 0.obs;
 
   final RxBool isBuffering = true.obs;
 
@@ -715,6 +719,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   void _onOrientationChanged(OrientationParams param) {
     _orientation = param.orientation;
+    if (mode == .none) return;
     if (Platform.isIOS && !visible) return;
     if (controlsLock.value) return;
     final orientation = param.orientation;
@@ -835,7 +840,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   bool get processing => _processing;
 
   // offline
-  bool get isFileSource => dataSource is FileSource;
+  bool get isFileSource => _hasDataSource && dataSource is FileSource;
 
   // 初始化资源
   Future<void> setDataSource(
@@ -869,11 +874,22 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }) async {
     try {
       _processing = true;
+      final isSameMedia =
+          (cid != null && cid == this.cid && _aid == aid && isLive == this.isLive) ||
+          (isLive && this.isLive && bvid != null && bvid == _bvid);
+      if (!isSameMedia) {
+        flipX.value = false;
+        flipY.value = false;
+        videoRotation.value = (rotate ?? 0) % 360;
+      } else if (rotate != null) {
+        videoRotation.value = rotate % 360;
+      }
       this.isLive = isLive;
       _videoType = videoType ?? VideoType.ugc;
       this.width = width;
       this.height = height;
       this.dataSource = dataSource;
+      _hasDataSource = true;
       _autoPlay = autoplay;
       // 初始化数据加载状态
       dataStatus.value = DataStatus.loading;
@@ -916,13 +932,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       if (_playerCount == 0) {
         return;
       }
-      // 配置Player 音轨、字幕等等
+      // 配置Player 音轨、字幕等等 (画面旋转统一由 Widget RotatedBox 跨端无损渲染，避免硬件解码丢帧或宽高失配)
       await _createVideoController(
         dataSource,
         seekTo,
         volume,
-        rotate,
-        keepPreviousFrame: keepPreviousFrame,
+        null,
+        keepPreviousFrame: isSameMedia ? keepPreviousFrame : false,
       );
 
       if (_playerCount == 0) {
@@ -1173,6 +1189,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     player.setMediaHeader(userAgent: BrowserUa.pc, referer: HttpString.baseUrl);
 
     _startListeners(player);
+
+    unawaited(
+      PlaybackDeviceManager.instance.applyPreferredOnInit(
+        player,
+        plPlayerController: this,
+      ),
+    );
 
     return player;
   }
@@ -1933,7 +1956,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           return landscapeLeftMode();
         }
       } else {
-        if (orientation == .landscapeLeft) {
+        if ((orientation ?? _orientation) == .landscapeLeft) {
           return landscapeLeftMode();
         } else {
           return landscapeRightMode();
@@ -1973,6 +1996,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             showSystemBar();
           }
           if (orientation == null && mode == .none) {
+            return;
+          }
+          if (orientation == null && mode == .gravity && !horizontalScreen) {
+            await fullMode();
             return;
           }
           await resetScreenRotation();
@@ -2094,6 +2121,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   void dispose() {
     // 每次减1，最后销毁
+    flipX.value = false;
+    flipY.value = false;
+    videoRotation.value = 0;
     resetScreenRotation();
     cancelLongPressTimer();
     if (!_isCloseAll && _playerCount > 1) {
@@ -2189,6 +2219,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// singleton right before expanding to full screen.
   static void reattachSingleton(PlPlayerController controller) {
     if (controller._isDisposed) return;
+    final prev = _instance;
+    if (prev != null && !identical(prev, controller) && !prev._isDisposed) {
+      // 释放被顶替的前台旧实例，防止双音频重叠泄漏
+      prev.isWindowInstance = true;
+      prev._playerCount = 1;
+      prev.dispose();
+    }
     controller.isWindowInstance = false;
     controller._playerCount += 1;
     _instance = controller;

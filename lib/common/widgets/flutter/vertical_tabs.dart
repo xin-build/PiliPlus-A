@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole, lerpDouble;
 
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/rendering.dart';
@@ -1693,8 +1694,8 @@ class _VerticalTabBarState extends State<VerticalTabBar> {
     final double offset = _tabCenteredScrollOffset(_currentIndex!);
     _scrollController!.animateTo(
       offset,
-      duration: kTabScrollDuration,
-      curve: Curves.ease,
+      duration: AppMotion.tabDuration,
+      curve: AppMotion.decelerateCurve,
     );
   }
 
@@ -1760,7 +1761,11 @@ class _VerticalTabBarState extends State<VerticalTabBar> {
 
   void _handleTap(int index) {
     assert(index >= 0 && index < widget.tabs.length);
-    _controller!.animateTo(index);
+    _controller!.animateTo(
+      index,
+      duration: AppMotion.tabDuration,
+      curve: AppMotion.decelerateCurve,
+    );
     widget.onTap?.call(index);
   }
 

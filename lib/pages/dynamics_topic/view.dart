@@ -1,5 +1,4 @@
 import 'package:PiliPlus/common/assets.dart';
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dynamic_sliver_app_bar/dynamic_sliver_app_bar.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -7,6 +6,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/selection_text.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_pinned_header.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -18,12 +18,13 @@ import 'package:PiliPlus/pages/common/fab_mixin.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/dynamic_panel.dart';
 import 'package:PiliPlus/pages/dynamics_create/view.dart';
 import 'package:PiliPlus/pages/dynamics_topic/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
-import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/waterfall.dart';
@@ -85,39 +86,24 @@ class _DynTopicPageState extends State<DynTopicPage>
                         top: 6,
                         bottom: 6,
                       ),
-                      child: Builder(
-                        builder: (context) {
-                          return ToggleButtons(
-                            fillColor: colorScheme.secondaryContainer,
-                            selectedColor: colorScheme.onSecondaryContainer,
-                            constraints: const BoxConstraints(
-                              minWidth: 54,
-                              minHeight: 24,
-                            ),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            borderRadius: const .all(.circular(25)),
-                            onPressed: (index) {
-                              _controller.onSort(allSortBy[index].sortBy!);
-                              (context as Element).markNeedsBuild();
-                            },
-                            isSelected: allSortBy
-                                .map((e) => e.sortBy == _controller.sortBy)
+                      child: StatefulBuilder(
+                        builder: (context, setStripState) {
+                          return DesignChoiceStrip<int>(
+                            padding: EdgeInsets.zero,
+                            showTrack: false,
+                            value: _controller.sortBy,
+                            options: allSortBy
+                                .map(
+                                  (e) => DesignSegmentedOption<int>(
+                                    value: e.sortBy!,
+                                    label: e.sortName!,
+                                  ),
+                                )
                                 .toList(),
-                            children: allSortBy.map((e) {
-                              return Text(
-                                e.sortName!,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  height: 1,
-                                ),
-                                strutStyle: const StrutStyle(
-                                  height: 1,
-                                  leading: 0,
-                                  fontSize: 13,
-                                ),
-                                textScaler: TextScaler.noScaling,
-                              );
-                            }).toList(),
+                            onChanged: (value) {
+                              _controller.onSort(value);
+                              setStripState(() {});
+                            },
                           );
                         },
                       ),
@@ -147,7 +133,7 @@ class _DynTopicPageState extends State<DynTopicPage>
             right: kFloatingActionButtonMargin + padding.right,
             bottom: kFloatingActionButtonMargin + padding.bottom,
           ),
-          child: FloatingActionButton.extended(
+          child: DesignFab(
             onPressed: () {
               if (_controller.isLogin) {
                 CreateDynPanel.onCreateDyn(
@@ -161,8 +147,8 @@ class _DynTopicPageState extends State<DynTopicPage>
                 SmartDialog.showToast('账号未登录');
               }
             },
-            icon: const Icon(CustomIcons.topic_tag, size: 20),
             label: const Text('参与话题'),
+            child: const DesignThemeIcon(role: AppIconRole.tag, size: 20),
           ),
         ),
       ),
@@ -314,10 +300,23 @@ class _DynTopicPageState extends State<DynTopicPage>
         ),
         actions: [
           IconButton(
-            onPressed: () => ShareUtils.shareText(
-              '${_controller.topicName} https://m.bilibili.com/topic-detail?topic_id=${_controller.topicId}',
-            ),
-            // https://www.bilibili.com/v/topic/detail?topic_id=${_controller.topicId}
+            tooltip: '分享话题',
+            onPressed: () {
+              BiliShareSheet.show(
+                context,
+                payload: BiliSharePayload(
+                  type: BiliShareType.topic,
+                  title: _controller.topicName.isNotEmpty
+                      ? '#${_controller.topicName}#'
+                      : 'Bilibili 话题',
+                  url:
+                      'https://m.bilibili.com/topic-detail?topic_id=${_controller.topicId}',
+                  badgeLabel: 'Bilibili 话题',
+                  oid: _controller.topicId.toString(),
+                  shareOrigin: 'dynamic',
+                ),
+              );
+            },
             icon: const Icon(MdiIcons.share),
           ),
           PopupMenuButton(

@@ -3,10 +3,13 @@ import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/motion_widgets.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -39,6 +42,7 @@ class _RcmdPageState extends State<RcmdPage>
         key: controller.refreshKey,
         onRefresh: controller.onRefresh,
         child: CustomScrollView(
+          cacheExtent: 600,
           controller: controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
@@ -60,12 +64,10 @@ class _RcmdPageState extends State<RcmdPage>
             right: kFloatingActionButtonMargin,
             bottom: 80 + kFloatingActionButtonMargin,
           ),
-          child: FloatingActionButton(
+          child: DesignFab(
             tooltip: '刷新',
             onPressed: controller.toTopAndRefresh,
-            backgroundColor: colorScheme.secondaryContainer,
-            foregroundColor: colorScheme.onSecondaryContainer,
-            child: const Icon(Icons.refresh),
+            child: const DesignThemeIcon(role: AppIconRole.refresh, size: 20),
           ),
         ),
       );
@@ -119,7 +121,7 @@ class _RcmdPageState extends State<RcmdPage>
                     final actualIndex = index > controller.lastRefreshAt!
                         ? index - 1
                         : index;
-                    return VideoCardV(
+                    final card = VideoCardV(
                       videoItem: response[actualIndex],
                       onRemove: () {
                         if (controller.lastRefreshAt != null &&
@@ -132,13 +134,19 @@ class _RcmdPageState extends State<RcmdPage>
                           ..refresh();
                       },
                     );
+                    return actualIndex < 12
+                        ? MotionFadeSlideItem(index: actualIndex, child: card)
+                        : card;
                   } else {
-                    return VideoCardV(
+                    final card = VideoCardV(
                       videoItem: response[index],
                       onRemove: () => controller.loadingState
                         ..value.data!.removeAt(index)
                         ..refresh(),
                     );
+                    return index < 12
+                        ? MotionFadeSlideItem(index: index, child: card)
+                        : card;
                   }
                 },
                 itemCount: controller.lastRefreshAt != null

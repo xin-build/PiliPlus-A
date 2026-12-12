@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:PiliPlus/ai_agent/backends/openai_backend.dart';
+import 'package:PiliPlus/ai_agent/container/debian_container_service.dart';
 import 'package:PiliPlus/ai_agent/core/error_and_failover.dart';
 import 'package:PiliPlus/ai_agent/core/reasoning_parser.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:path/path.dart' as p;
@@ -36,32 +38,62 @@ class AgyAcpBackend {
     return 'agy';
   }
 
-  /// 探测本地 `agy` 是否可用并支持 `acp`
+  static bool _shouldUseContainerRuntime(AgentChannel channel) {
+    final container = DebianContainerService.instance;
+    final cmdHint = channel.acpWorkingDir?.trim() ?? '';
+    if (cmdHint.startsWith('container://')) return true;
+    return container.isEnabled &&
+        (container.isRunning || !(Platform.isWindows || Platform.isLinux || Platform.isMacOS));
+  }
+
+  /// 探测本地或 Debian 虚拟容器内 `agy` 是否可用并支持 `acp`
   static Future<({bool available, String executable, String detail})> probe({
     AgentChannel? channel,
     AgentModelProfile? model,
   }) async {
+    final effChannel =
+        channel ??
+        const AgentChannel(
+          id: 'acp',
+          name: 'AGY ACP',
+          kind: AgentChannelKind.agyAcp,
+        );
+    final effModel = model ?? const AgentModelProfile(modelId: 'acp-default');
+
+    if (_shouldUseContainerRuntime(effChannel) ||
+        DebianContainerService.testExecutorOverride != null &&
+            DebianContainerService.instance.isEnabled) {
+      final res = await DebianContainerService.instance.probeAntigravityAcp();
+      if (res.available) {
+        return (
+          available: true,
+          executable: 'debian-container:agy',
+          detail: 'Debian 容器联动就绪: ${res.detail}',
+        );
+      }
+      if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+        return (
+          available: false,
+          executable: 'debian-container:agy',
+          detail: '容器内 ACP 尚未就绪 (${res.detail})，请在 AI Agent -> Linux 容器 中安装 Antigravity',
+        );
+      }
+    }
+
     if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
       return const (
         available: false,
         executable: 'agy',
-        detail: '移动端暂不支持本地 CLI 子进程 ACP，已支持自动切备用云端模型',
+        detail: '请在「AI Agent -> Linux 容器」开启 Debian 容器并安装 agy，即可在移动端调用 ACP',
       );
     }
-    final exe = resolveAgyExecutable(
-      channel ??
-          const AgentChannel(
-            id: 'acp',
-            name: 'AGY ACP',
-            kind: AgentChannelKind.agyAcp,
-          ),
-      model ?? const AgentModelProfile(modelId: 'acp-default'),
-    )!;
+    final exe = resolveAgyExecutable(effChannel, effModel)!;
     try {
       final res = await Process.run(
         exe,
         const ['acp', '--help'],
         runInShell: Platform.isWindows,
+        environment: AgentProxyService.instance.envVarsForSubprocess(),
       ).timeout(const Duration(seconds: 6));
       final out = '${res.stdout}\n${res.stderr}'.trim();
       return (
@@ -81,11 +113,21 @@ class AgyAcpBackend {
     List<AgentToolSchema> tools = const [],
     void Function(AgentTurnEvent event)? onEvent,
   }) async {
+    if (_shouldUseContainerRuntime(channel)) {
+      return _completeChatViaDebianContainer(
+        channel: channel,
+        model: model,
+        messages: messages,
+        tools: tools,
+        onEvent: onEvent,
+      );
+    }
+
     if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
       throw const AgentHttpException(
         statusCode: 400,
-        body: 'unsupported platform for acp stdio',
-        message: 'AGY ACP 本地进程仅支持桌面端（Windows/macOS/Linux），正在自动降级备用模型',
+        body: 'container disabled on mobile for acp stdio',
+        message: '移动端请先在「AI Agent -> Linux 容器」开启并启动 Debian 后调用 AGY ACP，当前已自动切换备用云端模型',
       );
     }
 
@@ -115,6 +157,7 @@ class AgyAcpBackend {
         exe,
         args,
         workingDirectory: cwd,
+        environment: AgentProxyService.instance.envVarsForSubprocess(),
         runInShell: Platform.isWindows && !exe.contains('\\') && !exe.contains('/'),
       );
     } catch (e) {
@@ -386,6 +429,197 @@ class AgyAcpBackend {
       await errSub.cancel();
       process.kill();
     }
+  }
+
+  /// 通过虚拟 Debian 容器内部 `agy acp --stdio` 联动执行 JSON-RPC 2.0 对话
+  Future<AgentMessage> _completeChatViaDebianContainer({
+    required AgentChannel channel,
+    required AgentModelProfile model,
+    required List<AgentMessage> messages,
+    List<AgentToolSchema> tools = const [],
+    void Function(AgentTurnEvent event)? onEvent,
+  }) async {
+    final container = DebianContainerService.instance;
+    if (!container.isEnabled) {
+      throw const AgentHttpException(
+        statusCode: 400,
+        body: 'debian container disabled',
+        message: '虚拟 Debian 容器未开启，无法调用容器内 AGY ACP',
+      );
+    }
+    if (!container.isRunning) {
+      final boot = await container.startContainer();
+      if (!boot.ok) {
+        throw AgentHttpException(
+          statusCode: 500,
+          body: boot.message,
+          message: '启动 Debian 容器失败: ${boot.message}',
+        );
+      }
+    }
+
+    final promptBlocks = _buildAcpPromptBlocks(messages, tools);
+    final rpcLines = [
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': 1,
+        'method': 'initialize',
+        'params': {
+          'protocolVersion': 1,
+          'clientCapabilities': {
+            'fs': {'readTextFile': false, 'writeTextFile': false},
+            'terminal': false,
+          },
+          'clientInfo': {
+            'name': '${Constants.appName}-DebianContainer',
+            'version': BuildConfig.versionName == 'SNAPSHOT'
+                ? '2.2.1.1'
+                : BuildConfig.versionName,
+          },
+        },
+      }),
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': 2,
+        'method': 'session/new',
+        'params': {
+          'cwd': container.config.value.workingDir,
+          'mcpServers': const <dynamic>[],
+        },
+      }),
+      jsonEncode({
+        'jsonrpc': '2.0',
+        'id': 3,
+        'method': 'session/prompt',
+        'params': {
+          'sessionId': r'$SESSION_ID',
+          'prompt': promptBlocks,
+        },
+      }),
+    ];
+
+    final extraArgs = <String>[
+      if (channel.acpDangerouslySkipPermissions) '--dangerously-skip-permissions',
+      ...model.acpArgs,
+      if (model.modelId.isNotEmpty &&
+          model.modelId != 'acp-default' &&
+          model.modelId != 'auto' &&
+          !model.acpArgs.contains('--model')) ...[
+        '--model',
+        model.modelId,
+      ],
+    ];
+
+    final res = await container.runAcpStdioPayload(
+      jsonRpcLines: rpcLines,
+      extraAgyArgs: extraArgs,
+      timeout: Duration(seconds: channel.timeoutSeconds.clamp(30, 300)),
+    );
+    if (!res.ok && res.stdout.trim().isEmpty) {
+      throw AgentHttpException(
+        statusCode: 500,
+        body: res.stderr,
+        message: '容器内 AGY ACP 调用失败 (exit=${res.exitCode}): ${res.combinedOutput}',
+      );
+    }
+
+    final textBuf = StringBuffer();
+    final reasonBuf = StringBuffer();
+    final streamParser = ReasoningStreamParser();
+    String fallbackPromptText = '';
+
+    for (final rawLine in const LineSplitter().convert(res.stdout)) {
+      final line = rawLine.trim();
+      if (line.isEmpty) continue;
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(line);
+      } catch (_) {
+        continue;
+      }
+      if (decoded is! Map) continue;
+      final msg = decoded.cast<String, dynamic>();
+      if (msg['method'] == 'session/update') {
+        final update =
+            (msg['params']?['update'] as Map?)?.cast<String, dynamic>() ??
+            const {};
+        final kind = update['sessionUpdate']?.toString() ?? '';
+        final content = update['content'];
+        if (kind == 'agent_message_chunk' && content is Map) {
+          final txt = content['text']?.toString() ?? '';
+          if (txt.isNotEmpty) {
+            final parsed = streamParser.addChunk(txt);
+            if (parsed.reasoningDelta.isNotEmpty) {
+              reasonBuf.write(parsed.reasoningDelta);
+              onEvent?.call(
+                AgentTurnEvent(
+                  kind: AgentTurnEventKind.reasoningDelta,
+                  message: parsed.reasoningDelta,
+                ),
+              );
+            }
+            if (parsed.textDelta.isNotEmpty) {
+              textBuf.write(parsed.textDelta);
+              onEvent?.call(
+                AgentTurnEvent(
+                  kind: AgentTurnEventKind.textDelta,
+                  message: parsed.textDelta,
+                ),
+              );
+            }
+          }
+        } else if (kind == 'agent_thought_chunk' && content is Map) {
+          final txt = content['text']?.toString() ?? '';
+          if (txt.isNotEmpty) {
+            reasonBuf.write(txt);
+            onEvent?.call(
+              AgentTurnEvent(
+                kind: AgentTurnEventKind.reasoningDelta,
+                message: txt,
+              ),
+            );
+          }
+        }
+      } else if (msg['id'] == 3 && msg['result'] is Map) {
+        final r = msg['result'] as Map;
+        if (r['text'] != null) {
+          fallbackPromptText = r['text'].toString().trim();
+        }
+      }
+    }
+
+    final flushed = streamParser.finish();
+    if (flushed.reasoningDelta.isNotEmpty) reasonBuf.write(flushed.reasoningDelta);
+    if (flushed.textDelta.isNotEmpty) textBuf.write(flushed.textDelta);
+
+    final finalText = textBuf.toString().trim().isNotEmpty
+        ? textBuf.toString().trim()
+        : (fallbackPromptText.isNotEmpty
+              ? fallbackPromptText
+              : res.stdout.trim());
+
+    final split = ReasoningStreamParser.extractComplete(finalText);
+    if (split.reasoning.isNotEmpty && reasonBuf.isEmpty) {
+      reasonBuf.write(split.reasoning);
+    }
+    final parsed = _extractToolBridgeCalls(
+      split.cleanText.isNotEmpty ? split.cleanText : finalText,
+    );
+    final parts = <AgentMessagePart>[
+      if (reasonBuf.isNotEmpty)
+        AgentMessagePart.reasoning(reasonBuf.toString().trim()),
+      if (parsed.cleanText.isNotEmpty) AgentMessagePart.text(parsed.cleanText),
+      ...parsed.toolCalls,
+    ];
+
+    return AgentMessage(
+      id: 'asst_container_acp_${DateTime.now().microsecondsSinceEpoch}',
+      role: AgentMessageRole.assistant,
+      parts: parts.isEmpty ? [AgentMessagePart.text('')] : parts,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      modelUsed: model.modelId,
+      channelUsed: '${channel.name} (Debian Container ACP)',
+    );
   }
 
   List<Map<String, dynamic>> _buildAcpPromptBlocks(

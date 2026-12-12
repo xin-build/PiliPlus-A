@@ -342,6 +342,9 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
       default:
         return;
     }
+    _item.removeWhere(
+      (e) => e.id == mediaItem.id || (herotag.isNotEmpty && e.id.endsWith(herotag)),
+    );
     _item.add(mediaItem);
     setMediaItem(mediaItem);
   }

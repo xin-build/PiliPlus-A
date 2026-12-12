@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/pages/fav/note/child_view.dart';
 import 'package:PiliPlus/pages/fav/note/controller.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,50 +37,23 @@ class _FavNotePageState extends State<FavNotePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Expanded(
-              child: TabBar(
-                overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-                splashFactory: NoSplash.splashFactory,
+              child: DesignTabBar(
                 isScrollable: true,
-                tabAlignment: TabAlignment.start,
                 controller: _tabController,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
-                dividerHeight: 0,
-                indicatorWeight: 0,
-                indicatorPadding: const EdgeInsets.symmetric(
-                  horizontal: 3,
-                  vertical: 8,
-                ),
-                indicator: BoxDecoration(
-                  color: theme.colorScheme.secondaryContainer,
-                  borderRadius: const BorderRadius.all(Radius.circular(20)),
-                ),
-                indicatorSize: TabBarIndicatorSize.tab,
-                labelStyle:
-                    TabBarTheme.of(
-                      context,
-                    ).labelStyle?.copyWith(fontSize: 14) ??
-                    const TextStyle(fontSize: 14),
-                labelColor: theme.colorScheme.onSecondaryContainer,
-                unselectedLabelColor: theme.colorScheme.outline,
-                tabs: const [
-                  Tab(text: '未发布笔记'),
-                  Tab(text: '公开笔记'),
-                ],
-                onTap: (index) {
+                labels: const ['未发布笔记', '公开笔记'],
+                onSameTabTap: (index) {
                   try {
-                    if (!_tabController.indexIsChanging) {
-                      RouteScope.findScoped<FavNoteController>(
-                        context,
-                        index == 0 ? 'false' : 'true',
-                      ).scrollController.animToTop();
-                    }
+                    RouteScope.findScoped<FavNoteController>(
+                      context,
+                      index == 0 ? 'false' : 'true',
+                    ).scrollController.animToTop();
                   } catch (_) {}
                 },
               ),

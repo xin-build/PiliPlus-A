@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -358,8 +359,158 @@ void main() {
         await pumpUntil(Update.checkUpdate(false));
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.text('🎉 发现新版本'), findsOneWidget);
+        expect(find.text('发现新版本'), findsOneWidget);
         expect(find.textContaining('Atom fallback works'), findsOneWidget);
+
+        await pumpUntil(SmartDialog.dismiss());
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+
+    test('parseAtomReleases & formatReleaseNotes clean HTML tables, double entities & Markdown', () {
+      const atom = '''
+<feed><entry>
+  <link rel="alternate" href="https://github.com/xin-build/PiliPlus-A/releases/tag/v2.2.1.1"/>
+  <title>PiliPlus-A v2.2.1.1</title>
+  <updated>2026-12-04T23:47:43Z</updated>
+  <content type="html">&lt;h2&gt;&lt;g-emoji class=&quot;g-emoji&quot;&gt;&#x1F4E6;&lt;/g-emoji&gt; 全平台产物清单&lt;/h2&gt;
+&lt;p&gt;设置 -&amp;amp;gt; 数据与备份 &amp;mdash; 导出&lt;/p&gt;
+&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;平台&lt;/th&gt;&lt;th&gt;产物文件&lt;/th&gt;&lt;th&gt;说明&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;
+&lt;tbody&gt;&lt;tr&gt;&lt;td&gt;&lt;strong&gt;Android&lt;/strong&gt;&lt;/td&gt;&lt;td&gt;&lt;code&gt;app-arm64.apk&lt;/code&gt;&lt;/td&gt;&lt;td&gt;主流设备&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;</content>
+</entry></feed>
+''';
+      final releases = Update.parseAtomReleases(atom);
+      expect(releases, hasLength(1));
+      final body = releases.first['body'] as String;
+      expect(body, contains('📦 全平台产物清单'));
+      expect(body, contains('设置 -> 数据与备份 — 导出'));
+      expect(body, contains('• Android · app-arm64.apk — 主流设备'));
+      expect(body, isNot(contains('Androidapp-arm64.apk主流设备')));
+
+      final noContentAtom = Update.parseAtomReleases('''
+<feed><entry>
+  <link rel="alternate" href="https://github.com/xin-build/PiliPlus-A/releases/tag/v2.2.0"/>
+  <title>v2.2.0</title>
+  <updated>2026-11-20T00:00:00Z</updated>
+  <content type="html">No content.</content>
+</entry></feed>
+''');
+      expect(noContentAtom.first['body'], isEmpty);
+
+      const md = '''
+## 更新日志
+- **优化** 启动速度与[动画体验](https://example.com)
+| 平台 | 文件 | 说明 |
+| :--- | :--- | :--- |
+| Windows | `PiliPlus.zip` | 便携版 |
+''';
+      final formattedMd = Update.formatReleaseNotes(md);
+      expect(formattedMd, contains('• 优化 启动速度与动画体验'));
+      expect(formattedMd, contains('• Windows · PiliPlus.zip — 便携版'));
+    });
+
+    test('parseReleaseTagHtml extracts canonical tag, body, prerelease flag & assets', () {
+      const html = '''
+<html><head>
+<meta property="og:url" content="https://github.com/xin-build/PiliPlus-A/releases/tag/v2.2.1.2-rc.1" />
+</head><body><main>
+<h1>PiliPlus-A v2.2.1.2-rc.1</h1>
+<span>Pre-release</span>
+<relative-time datetime="2026-12-05T10:00:00Z">Dec 5, 2026</relative-time>
+<div class="markdown-body tmp-my-3"><p>Web HTML <strong>release</strong> notes</p></div>
+<a href="/xin-build/PiliPlus-A/releases/download/v2.2.1.2-rc.1/PiliPlus_windows_2.2.1.2-rc.1%2B41_x64_portable.zip">zip</a>
+</main></body></html>
+''';
+      final parsed = Update.parseReleaseTagHtml(html);
+      expect(parsed, isNotNull);
+      expect(parsed!['tag_name'], 'v2.2.1.2-rc.1');
+      expect(parsed['prerelease'], isTrue);
+      expect(parsed['body'], 'Web HTML release notes');
+      expect((parsed['assets'] as List), hasLength(1));
+    });
+
+    testWidgets(
+      'checkUpdate enriches empty Atom entry from web tag HTML and fits 360px mobile screen',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 780));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        var restRequests = 0;
+        Update.testCurrentVersionLoader = Future.value((
+          version: '2.2.1',
+          buildCode: 39,
+          buildTime: 0,
+        ));
+        Update.testFetcher = (url) async {
+          if (url.contains('api.github.com')) {
+            restRequests++;
+            return Response<dynamic>(
+              requestOptions: RequestOptions(path: url),
+              statusCode: 403,
+              data: jsonEncode({'message': 'API rate limit exceeded'}),
+            );
+          }
+          if (url.endsWith('/releases.atom')) {
+            return Response<dynamic>(
+              requestOptions: RequestOptions(path: url),
+              statusCode: 200,
+              data: '''
+<feed><entry>
+  <link rel="alternate" href="https://github.com/xin-build/PiliPlus-A/releases/tag/v2.2.1.1"/>
+  <title>v2.2.1.1</title>
+  <updated>2026-12-04T23:47:43Z</updated>
+  <content type="html">No content.</content>
+</entry></feed>
+''',
+            );
+          }
+          if (url.endsWith('/releases/tag/v2.2.1.1')) {
+            return Response<dynamic>(
+              requestOptions: RequestOptions(path: url),
+              statusCode: 200,
+              data: '''
+<html><head><meta property="og:url" content="https://github.com/xin-build/PiliPlus-A/releases/tag/v2.2.1.1" /></head>
+<body><main>
+<relative-time datetime="2026-12-04T23:47:43Z"></relative-time>
+<div class="markdown-body"><p>完整版更新日志已自动拉取</p></div>
+<a href="/xin-build/PiliPlus-A/releases/download/v2.2.1.1/PiliPlus_windows_2.2.1.1%2B40_x64_portable.zip">zip</a>
+</main></body></html>
+''',
+            );
+          }
+          return Response<dynamic>(
+            requestOptions: RequestOptions(path: url),
+            statusCode: 404,
+            data: '',
+          );
+        };
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: ThemeData.dark(useMaterial3: true),
+            builder: FlutterSmartDialog.init(),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        );
+        await tester.pump();
+
+        Future<void> pumpUntil(Future<void> future) async {
+          var done = false;
+          future.whenComplete(() => done = true);
+          for (int i = 0; i < 60 && !done; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          expect(done, isTrue);
+        }
+
+        await pumpUntil(Update.checkUpdate(false));
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(restRequests, 1);
+        expect(find.text('发现新版本'), findsOneWidget);
+        expect(find.textContaining('完整版更新日志已自动拉取'), findsOneWidget);
+        expect(tester.takeException(), isNull);
 
         await pumpUntil(SmartDialog.dismiss());
         await tester.pumpWidget(const SizedBox.shrink());
@@ -399,5 +550,374 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'isSameOrNewer treats 3-part pubspec version with same or newer buildCode as up to date for 4-part hotfix tag',
+      () {
+        expect(
+          Update.isSameOrNewer(
+            latestTag: 'v2.2.1.1',
+            latestBuildCode: 40,
+            currentVersion: '2.2.1',
+            currentBuildCode: 40,
+          ),
+          isTrue,
+        );
+        expect(
+          Update.isSameOrNewer(
+            latestTag: 'v2.2.1.1',
+            latestBuildCode: 40,
+            currentVersion: '2.2.1',
+            currentBuildCode: 41,
+          ),
+          isTrue,
+        );
+        expect(
+          Update.isSameOrNewer(
+            latestTag: 'v2.2.1.1',
+            latestBuildCode: 40,
+            currentVersion: '2.2.1',
+            currentBuildCode: 39,
+          ),
+          isFalse,
+        );
+        expect(
+          Update.isSameOrNewer(
+            latestTag: 'v2.2.1.1',
+            latestBuildCode: 41,
+            currentVersion: '2.2.1',
+            currentBuildCode: 40,
+          ),
+          isFalse,
+        );
+        expect(
+          Update.isSameOrNewer(
+            latestTag: 'v2.2.1.1',
+            latestBuildCode: 0,
+            latestTime: 1000,
+            currentVersion: '2.2.1',
+            currentBuildCode: 0,
+            currentBuildTime: 1000,
+          ),
+          isTrue,
+        );
+        expect(
+          Update.isSameOrNewer(
+            latestTag: 'v2.2.1.1',
+            latestBuildCode: 40,
+            currentVersion: 'SNAPSHOT',
+            currentBuildCode: 40,
+          ),
+          isTrue,
+        );
+        expect(
+          Update.isSameOrNewer(
+            latestTag: 'v2.2.1.1',
+            latestBuildCode: 40,
+            currentVersion: 'SNAPSHOT',
+            currentBuildCode: 39,
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'checkUpdate prefers /releases/latest HTML over atom when REST API returns 403 and enforces Release URL',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1000, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final requestedUrls = <String>[];
+        Update.testCurrentVersionLoader = Future.value((
+          version: '2.2.1',
+          buildCode: 39,
+          buildTime: 0,
+        ));
+        Update.testFetcher = (url) async {
+          requestedUrls.add(url);
+          if (url.contains('api.github.com')) {
+            return Response<dynamic>(
+              requestOptions: RequestOptions(path: url),
+              statusCode: 403,
+              data: jsonEncode({'message': 'API rate limit exceeded'}),
+            );
+          }
+          if (url.endsWith('/releases/latest')) {
+            return Response<dynamic>(
+              requestOptions: RequestOptions(path: url),
+              statusCode: 200,
+              data: '''
+<html><head>
+<meta property="og:url" content="/xin-build/PiliPlus-A/releases/tag/v2.2.2" />
+</head><body><main>
+<h1>PiliPlus-A v2.2.2</h1>
+<relative-time datetime="2026-12-05T12:00:00Z"></relative-time>
+<div class="markdown-body tmp-my-3"><p>直连 Release 页面获取更新日志</p></div>
+</main></body></html>
+''',
+            );
+          }
+          if (url.contains('/releases/expanded_assets/v2.2.2')) {
+            return Response<dynamic>(
+              requestOptions: RequestOptions(path: url),
+              statusCode: 200,
+              data: '<a href="/xin-build/PiliPlus-A/releases/download/v2.2.2/PiliPlus_windows_2.2.2%2B41_x64_portable.zip">zip</a>',
+            );
+          }
+          return Response<dynamic>(
+            requestOptions: RequestOptions(path: url),
+            statusCode: 404,
+            data: '',
+          );
+        };
+
+        await tester.pumpWidget(
+          GetMaterialApp(
+            theme: ThemeData.dark(useMaterial3: true),
+            builder: FlutterSmartDialog.init(),
+            home: const Scaffold(body: SizedBox.expand()),
+          ),
+        );
+        await tester.pump();
+
+        Future<void> pumpUntil(Future<void> future) async {
+          var done = false;
+          future.whenComplete(() => done = true);
+          for (int i = 0; i < 60 && !done; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          expect(done, isTrue);
+        }
+
+        await pumpUntil(Update.checkUpdate(false));
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(
+          requestedUrls.any((u) => u.endsWith('/releases/latest')),
+          isTrue,
+        );
+        expect(
+          requestedUrls.any((u) => u == 'https://github.com/xin-build/PiliPlus-A'),
+          isFalse,
+        );
+        expect(find.text('发现新版本'), findsOneWidget);
+        expect(find.textContaining('v2.2.2+41'), findsOneWidget);
+        expect(find.textContaining('直连 Release 页面获取更新日志'), findsOneWidget);
+
+        await pumpUntil(SmartDialog.dismiss());
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+
+    test(
+      'resolveCurrentVersionInfo honors FLUTTER_BUILD_NAME and rejects Win32 PE 1.0.0 fallback',
+      () async {
+        final fromEnvOverPeFallback = await Update.resolveCurrentVersionInfo(
+          buildConfigName: 'SNAPSHOT',
+          buildConfigCode: 1,
+          buildConfigTime: 0,
+          flutterBuildName: '2.2.1.1',
+          flutterBuildNumber: '40',
+          packageInfoLoader: () async => PackageInfo(
+            appName: 'PiliPlus-A',
+            packageName: 'PiliPlus-A',
+            version: '1.0.0',
+            buildNumber: '1',
+          ),
+        );
+        expect(fromEnvOverPeFallback.version, '2.2.1.1');
+        expect(fromEnvOverPeFallback.buildCode, 40);
+
+        final fromMockPackageInfo = await Update.resolveCurrentVersionInfo(
+          buildConfigName: 'SNAPSHOT',
+          buildConfigCode: 1,
+          buildConfigTime: 0,
+          flutterBuildName: '',
+          flutterBuildNumber: '',
+          packageInfoLoader: () async => PackageInfo(
+            appName: 'PiliPlus-A',
+            packageName: 'PiliPlus-A',
+            version: '2.2.1',
+            buildNumber: '40',
+          ),
+        );
+        expect(fromMockPackageInfo.version, '2.2.1');
+        expect(fromMockPackageInfo.buildCode, 40);
+
+        final fromExplicitBuildConfig = await Update.resolveCurrentVersionInfo(
+          buildConfigName: '2.2.1.1',
+          buildConfigCode: 40,
+          buildConfigTime: 1764654000,
+          flutterBuildName: '1.0.0',
+          flutterBuildNumber: '1',
+          packageInfoLoader: () async => PackageInfo(
+            appName: 'PiliPlus-A',
+            packageName: 'PiliPlus-A',
+            version: '1.0.0',
+            buildNumber: '1',
+          ),
+        );
+        expect(fromExplicitBuildConfig.version, '2.2.1.1');
+        expect(fromExplicitBuildConfig.buildCode, 40);
+        expect(fromExplicitBuildConfig.buildTime, 1764654000);
+      },
+    );
+
+    test(
+      'formatReleaseNotes cleans mixed GitHub Markdown and inline HTML without leaking markers',
+      () {
+        const mixedBody = '''
+# PiliPlus-A v2.2.1.1 (2.2.1+40)
+
+> 基于上游 [bggRGjQaUbCoE/PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) `v2.2.1` ([`217fb54f5`](https://github.com/bggRGjQaUbCoE/PiliPlus/commit/217fb54f5)) 同步发布。
+
+---
+
+## ⚠️ Android 安装与覆盖升级说明
+
+- **版本与签名信息**:
+  - Package Name: `com.example.piliplus.a`
+  - Android Manifest: `versionName = 2.2.1.1`, `versionCode = 40`
+
+<details>
+<summary>展开更新明细</summary>
+
+- 修复 `<Tag>` 渲染与 <a href="https://example.com">发布页</a><br>支持 Windows &amp; Android
+
+</details>
+''';
+        final plain = Update.formatReleaseNotes(mixedBody);
+        expect(plain, contains('PiliPlus-A v2.2.1.1 (2.2.1+40)'));
+        expect(plain, contains('▍ 基于上游 bggRGjQaUbCoE/PiliPlus v2.2.1 (217fb54f5) 同步发布。'));
+        expect(plain, contains('⚠️ Android 安装与覆盖升级说明'));
+        expect(plain, contains('• 版本与签名信息:'));
+        expect(plain, contains('  • Package Name: com.example.piliplus.a'));
+        expect(plain, contains('展开更新明细'));
+        expect(plain, contains('• 修复 <Tag> 渲染与 发布页'));
+        expect(plain, contains('支持 Windows & Android'));
+
+        expect(plain, isNot(contains('# PiliPlus-A')));
+        expect(plain, isNot(contains('## ⚠️')));
+        expect(plain, isNot(contains('---')));
+        expect(plain, isNot(contains('**')));
+        expect(plain, isNot(contains('`')));
+        expect(plain, isNot(contains('<details>')));
+        expect(plain, isNot(contains('<summary>')));
+        expect(plain, isNot(contains('https://github.com')));
+      },
+    );
+
+    testWidgets(
+      'checkUpdate dialog renders rich Markdown headings, quotes, dividers, tables & links without raw markers',
+      (tester) async {
+        for (final size in [const Size(1000, 720), const Size(360, 780)]) {
+          await tester.binding.setSurfaceSize(size);
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+
+          Update.testCurrentVersionLoader = Future.value((
+            version: '2.2.0',
+            buildCode: 39,
+            buildTime: 0,
+          ));
+          Update.testFetcher = (url) async {
+            if (url.contains('api.github.com')) {
+              return Response<dynamic>(
+                requestOptions: RequestOptions(path: url),
+                statusCode: 200,
+                data: jsonEncode({
+                  'tag_name': 'v2.2.1.1',
+                  'draft': false,
+                  'prerelease': false,
+                  'published_at': '2026-12-01T21:40:00Z',
+                  'html_url':
+                      'https://github.com/xin-build/PiliPlus-A/releases/tag/v2.2.1.1',
+                  'body': '''
+# PiliPlus-A v2.2.1.1 (2.2.1+40)
+
+> 基于上游 [bggRGjQaUbCoE/PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) `v2.2.1` ([`217fb54f5`](https://github.com/bggRGjQaUbCoE/PiliPlus/commit/217fb54f5)) 同步发布。
+
+---
+
+## ⚠️ Android 安装与覆盖升级说明
+
+- **版本与签名信息**:
+  - Package Name: `com.example.piliplus.a`
+
+| 平台 | 文件 | 说明 |
+| :--- | :--- | :--- |
+| Windows | `PiliPlus_windows_2.2.1.1+40_x64_portable.zip` | 便携版 |
+
+<details>
+<summary>更多改动</summary>
+
+- 修复版本检测
+
+</details>
+''',
+                  'assets': [
+                    {
+                      'name': 'PiliPlus_windows_2.2.1.1+40_x64_portable.zip',
+                      'browser_download_url':
+                          'https://example.com/PiliPlus_windows_2.2.1.1%2B40_x64_portable.zip',
+                    },
+                  ],
+                }),
+              );
+            }
+            return Response<dynamic>(
+              requestOptions: RequestOptions(path: url),
+              statusCode: 404,
+              data: '',
+            );
+          };
+
+          await tester.pumpWidget(
+            GetMaterialApp(
+              theme: ThemeData.dark(useMaterial3: true),
+              builder: FlutterSmartDialog.init(),
+              home: const Scaffold(body: SizedBox.expand()),
+            ),
+          );
+          await tester.pump();
+
+          Future<void> pumpUntil(Future<void> future) async {
+            var done = false;
+            future.whenComplete(() => done = true);
+            for (int i = 0; i < 60 && !done; i++) {
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+            expect(done, isTrue);
+          }
+
+          await pumpUntil(Update.checkUpdate(false));
+          await tester.pump(const Duration(milliseconds: 200));
+
+          expect(find.text('发现新版本'), findsOneWidget);
+          expect(find.textContaining('v2.2.1.1+40'), findsWidgets);
+          expect(find.textContaining('当前 2.2.0+39'), findsOneWidget);
+          expect(find.byType(Divider), findsOneWidget);
+          expect(find.byType(Table), findsOneWidget);
+
+          expect(find.textContaining('PiliPlus-A v2.2.1.1'), findsWidgets);
+          expect(find.textContaining('bggRGjQaUbCoE/PiliPlus'), findsOneWidget);
+          expect(find.textContaining('com.example.piliplus.a'), findsOneWidget);
+          expect(find.textContaining('更多改动'), findsOneWidget);
+          expect(find.textContaining('修复版本检测'), findsOneWidget);
+
+          expect(find.textContaining('# PiliPlus-A'), findsNothing);
+          expect(find.textContaining('## ⚠️'), findsNothing);
+          expect(find.textContaining('**版本与签名信息**'), findsNothing);
+          expect(find.textContaining('<details>'), findsNothing);
+          expect(find.textContaining('](https://'), findsNothing);
+          expect(tester.takeException(), isNull);
+
+          await pumpUntil(SmartDialog.dismiss());
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(seconds: 3));
+        }
+      },
+    );
   });
 }

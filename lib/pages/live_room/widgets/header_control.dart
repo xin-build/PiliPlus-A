@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/draggable_sheet/dyn.dart';
 import 'package:PiliPlus/common/widgets/marquee.dart';
+import 'package:PiliPlus/common/widgets/playback_device_sheet.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/setting/models/play_settings.dart'
     show showPlayerVolumeDialog;
@@ -14,15 +15,14 @@ import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
 import 'package:PiliPlus/utils/android/android_helper.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:collection/collection.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 class LiveHeaderControl extends StatefulWidget {
@@ -119,7 +119,11 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
             ComBtn(
               height: btnHeight,
               tooltip: '返回',
-              icon: const Icon(FontAwesomeIcons.arrowLeft, size: 15),
+              icon: const DesignThemeIcon(
+                role: AppIconRole.back,
+                size: 16,
+                color: Colors.white,
+              ),
               onTap: () {
                 if (plPlayerController.isDesktopPip) {
                   plPlayerController.exitDesktopPip();
@@ -137,17 +141,12 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
               return ComBtn(
                 height: btnHeight,
                 tooltip: '${isAlwaysOnTop ? '取消' : ''}置顶',
-                icon: isAlwaysOnTop
-                    ? const Icon(
-                        size: 18,
-                        Icons.push_pin,
-                        color: Colors.white,
-                      )
-                    : const Icon(
-                        size: 18,
-                        Icons.push_pin_outlined,
-                        color: Colors.white,
-                      ),
+                icon: DesignThemeIcon(
+                  role: AppIconRole.pin,
+                  selected: isAlwaysOnTop,
+                  size: 18,
+                  color: Colors.white,
+                ),
                 onTap: () => plPlayerController.setAlwaysOnTop(!isAlwaysOnTop),
               );
             }),
@@ -155,9 +154,9 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
             ComBtn(
               height: btnHeight,
               tooltip: '发弹幕',
-              icon: const Icon(
+              icon: const DesignThemeIcon(
+                role: AppIconRole.comment,
                 size: 18,
-                Icons.comment_outlined,
                 color: Colors.white,
               ),
               onTap: widget.onSendDanmaku,
@@ -171,9 +170,9 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
               mediaArguments: liveController.roomId,
               viewportSize: MediaQuery.sizeOf(context),
             ),
-            icon: const Icon(
+            icon: const DesignThemeIcon(
+              role: AppIconRole.pip,
               size: 18,
-              Icons.picture_in_picture_alt_rounded,
               color: Colors.white,
             ),
           ),
@@ -192,32 +191,30 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
                   viewportSize: MediaQuery.sizeOf(context),
                 );
               },
-              icon: const Icon(
+              icon: const DesignThemeIcon(
+                role: AppIconRole.pip,
                 size: 18,
-                Icons.picture_in_picture_outlined,
                 color: Colors.white,
               ),
             ),
           Obx(
-            () => ComBtn(
-              height: btnHeight,
-              tooltip: '仅播放音频',
-              onTap: () {
-                plPlayerController.onlyPlayAudio.toggle();
-                widget.onPlayAudio();
-              },
-              icon: plPlayerController.onlyPlayAudio.value
-                  ? const Icon(
-                      size: 18,
-                      MdiIcons.musicCircle,
-                      color: Colors.white,
-                    )
-                  : const Icon(
-                      size: 18,
-                      MdiIcons.musicCircleOutline,
-                      color: Colors.white,
-                    ),
-            ),
+            () {
+              final onlyAudio = plPlayerController.onlyPlayAudio.value;
+              return ComBtn(
+                height: btnHeight,
+                tooltip: '仅播放音频',
+                onTap: () {
+                  plPlayerController.onlyPlayAudio.toggle();
+                  widget.onPlayAudio();
+                },
+                icon: DesignThemeIcon(
+                  role: AppIconRole.music,
+                  selected: onlyAudio,
+                  size: 18,
+                  color: Colors.white,
+                ),
+              );
+            },
           ),
           if (PlatformUtils.isMobile)
             Obx(() {
@@ -227,17 +224,12 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
                 height: btnHeight,
                 tooltip: '${continuePlayInBackground ? '关闭' : ''}后台播放',
                 onTap: plPlayerController.setContinuePlayInBackground,
-                icon: continuePlayInBackground
-                    ? const Icon(
-                        size: 18,
-                        Icons.play_circle,
-                        color: Colors.white,
-                      )
-                    : const Icon(
-                        size: 18,
-                        Icons.play_circle_outline,
-                        color: Colors.white,
-                      ),
+                icon: DesignThemeIcon(
+                  role: AppIconRole.play,
+                  selected: continuePlayInBackground,
+                  size: 18,
+                  color: Colors.white,
+                ),
               );
             }),
           ComBtn(
@@ -248,9 +240,9 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
               isFullScreen: isFullScreen,
               isLive: true,
             ),
-            icon: const Icon(
+            icon: const DesignThemeIcon(
+              role: AppIconRole.timer,
               size: 18,
-              Icons.schedule,
               color: Colors.white,
             ),
           ),
@@ -264,11 +256,31 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
                 itemBuilder: (context) => [
                   PopupMenuItem(
                     height: 35,
+                    onTap: () {
+                      final rootCtx = Get.context;
+                      if (rootCtx == null) return;
+                      showPlaybackDeviceSheet(
+                        rootCtx,
+                        plPlayerController: plPlayerController,
+                        mediaUrl: liveController.videoUrl,
+                        mediaTitle: liveController.title.value,
+                      );
+                    },
+                    child: const Row(
+                      spacing: 8,
+                      children: [
+                        DesignThemeIcon(role: AppIconRole.soundbar, size: 17),
+                        Text('播放与投屏设备', style: TextStyle(fontSize: 14)),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    height: 35,
                     onTap: _showLiveStreamDialog,
                     child: const Row(
                       spacing: 8,
                       children: [
-                        Icon(Icons.alt_route, size: 17),
+                        DesignThemeIcon(role: AppIconRole.swap, size: 17),
                         Text('切换路线', style: TextStyle(fontSize: 14)),
                       ],
                     ),
@@ -278,7 +290,7 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
                     child: const Row(
                       spacing: 8,
                       children: [
-                        Icon(Icons.info_outline, size: 17),
+                        DesignThemeIcon(role: AppIconRole.about, size: 17),
                         Text('播放信息', style: TextStyle(fontSize: 14)),
                       ],
                     ),
@@ -293,7 +305,10 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
                       child: Row(
                         spacing: 8,
                         children: [
-                          const Icon(Icons.volume_up, size: 17),
+                          const DesignThemeIcon(
+                            role: AppIconRole.speaker,
+                            size: 17,
+                          ),
                           Text(
                             '播放器音量: ${player.getProperty('volume').subLength(3)}%',
                             style: const TextStyle(fontSize: 14),

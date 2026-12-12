@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
+import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
 import 'package:PiliPlus/grpc/audio.dart';
 import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pb.dart'
     show
@@ -72,7 +73,7 @@ class AudioController extends GetxController
     if (scoped && context != null) {
       return RouteScope.putScoped(
         context,
-        () => AudioController().._pendingArgs = args,
+        () => AudioController(isScoped: true).._pendingArgs = args,
         baseTag: Utils.generateRandomString(8),
       );
     }
@@ -91,6 +92,11 @@ class AudioController extends GetxController
     );
   }
 
+  AudioController({this.isScoped = false});
+
+  final bool isScoped;
+  List<DetailItem>? _initialPlaylist;
+
   static Future<void> stopAndCloseActive() async {
     activeInstance.value = null;
     if (Get.isRegistered<AudioController>(tag: activeTag)) {
@@ -102,23 +108,26 @@ class AudioController extends GetxController
 
   late Int64 id;
   late Int64 oid;
-  late List<Int64> subId;
-  late int itemType;
+  List<Int64> subId = const [];
+  int itemType = 1;
   Int64? extraId;
   late final PlaylistSource from;
   @override
-  late final bool isUgc = itemType == 1;
+  bool get isUgc => itemType == 1;
 
   final audioItem = Rxn<DetailItem>();
   final RxInt playlistVersion = 0.obs;
   final RxBool isAudioPlaying = false.obs;
+  final RxBool isLoading = true.obs;
+  final RxnString loadError = RxnString();
 
   bool _hasInit = false;
   bool _isLoadingPrev = false;
   bool _isLoadingNext = false;
+  int _trackSwitchSeq = 0;
   @override
   Player? player;
-  late int cacheAudioQa;
+  int cacheAudioQa = Pref.defaultAudioQa;
 
   late bool isDragging = false;
   final RxInt position = RxInt(0);
@@ -199,11 +208,15 @@ class AudioController extends GetxController
     GStorage.setting.put(SettingBoxKey.desktopVolume, volume.toPrecision(3));
   }
 
+  bool get _ownsGlobalHandlers => !isScoped || identical(activeInstance.value, this);
+
   @override
   void onInit() {
     super.onInit();
     final args = _pendingArgs ?? (RouteScope.argumentsOf() as Map? ?? const {});
-    activeInstance.value = this;
+    if (!isScoped || activeInstance.value == null) {
+      activeInstance.value = this;
+    }
     oid = Int64(args['oid']);
     final id = args['id'];
     this.id = id != null ? Int64(id) : oid;
@@ -211,6 +224,15 @@ class AudioController extends GetxController
     itemType = args['itemType'];
     from = args['from'];
     _start = args['start'];
+    if (args['initialPlaylist'] case List<DetailItem> initList
+        when initList.isNotEmpty) {
+      _initialPlaylist = List<DetailItem>.from(initList);
+      playlist = List<DetailItem>.from(initList);
+      final idx = playlist!.indexWhere((e) => e.item.oid == oid);
+      index = idx != -1 ? idx : 0;
+      _updateCurrItem(playlist![index!]);
+      playlistVersion.value++;
+    }
     final int? extraId = args['extraId'];
     if (extraId != null) {
       this.extraId = Int64(extraId);
@@ -235,25 +257,28 @@ class AudioController extends GetxController
       );
     }
     ConnectivityUtils.isWiFi.then((isWiFi) {
+      if (isClosed) return;
       cacheAudioQa = isWiFi ? Pref.defaultAudioQa : Pref.defaultAudioQaCellular;
       if (!hasAudioUrl) {
         _queryPlayUrl();
       }
     });
-    videoPlayerServiceHandler
-      ?..onPlay = onPlay
-      ..onPause = onPause
-      ..onSeek = onSeek
-      ..onSkipToNext = playNext
-      ..onSkipToPrevious = playPrev
-      ..isPlaying = () => player?.state.playing ?? false;
+    if (_ownsGlobalHandlers) {
+      videoPlayerServiceHandler
+        ?..onPlay = onPlay
+        ..onPause = onPause
+        ..onSeek = onSeek
+        ..onSkipToNext = playNext
+        ..onSkipToPrevious = playPrev
+        ..isPlaying = () => player?.state.playing ?? false;
+    }
 
     animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 200),
     );
 
-    if (shutdownTimerService.isActive) {
+    if (_ownsGlobalHandlers && shutdownTimerService.isActive) {
       shutdownTimerService
         ..onPause = onPause
         ..isPlaying = isPlaying;
@@ -295,11 +320,21 @@ class AudioController extends GetxController
     hasLike.value = item.stat.hasLike_7;
     coinNum.value = item.stat.hasCoin_8 ? 2 : 0;
     hasFav.value = item.stat.hasFav;
-    videoPlayerServiceHandler?.onVideoDetailChange(
-      item,
-      (subId.firstOrNull ?? oid).toInt(),
-      hashCode.toString(),
-    );
+    if (_ownsGlobalHandlers) {
+      videoPlayerServiceHandler?.onVideoDetailChange(
+        item,
+        (subId.firstOrNull ?? oid).toInt(),
+        hashCode.toString(),
+      );
+    }
+    if (isLogin) {
+      unawaited(
+        AudioGrpc.playHistoryAdd(
+          item: item.item,
+          duration: item.arc.duration,
+        ),
+      );
+    }
   }
 
   Future<void> _queryPlayList({
@@ -340,13 +375,23 @@ class AudioController extends GetxController
               response.reachEnd || paginationReply.next.isEmpty
                   ? null
                   : paginationReply.next;
-          playlist = response.list.toList();
-          if (playlist!.isNotEmpty) {
+          final serverList = response.list.toList();
+          if (serverList.isNotEmpty) {
+            playlist = serverList;
             final idx = playlist!.indexWhere((e) => e.item.oid == oid);
             index = idx != -1 ? idx : 0;
             _updateCurrItem(playlist![index!]);
+            playlistVersion.value++;
+          } else if (_initialPlaylist != null && _initialPlaylist!.isNotEmpty) {
+            playlist = List<DetailItem>.from(_initialPlaylist!);
+            final idx = playlist!.indexWhere((e) => e.item.oid == oid);
+            index = idx != -1 ? idx : 0;
+            _updateCurrItem(playlist![index!]);
+            playlistVersion.value++;
+          } else {
+            playlist = const [];
+            playlistVersion.value++;
           }
-          playlistVersion.value++;
         } else if (isLoadPrev) {
           _prev =
               response.reachStart || response.paginationReply.prev.isEmpty
@@ -392,28 +437,66 @@ class AudioController extends GetxController
     }
   }
 
+  Future<void> retryLoad() async {
+    loadError.value = null;
+    isLoading.value = true;
+    if (playlist == null || playlist!.isEmpty) {
+      await _queryPlayList(isInit: true);
+    }
+    await _queryPlayUrl();
+  }
+
   @pragma('vm:notify-debugger-on-exception')
-  void _querySponsorBlock() {
-    if (isUgc && enableSponsorBlock) {
+  void _querySponsorBlock({
+    Int64? targetOid,
+    List<Int64>? targetSubId,
+    int? targetItemType,
+  }) {
+    final effectiveOid = targetOid ?? oid;
+    final effectiveSub = targetSubId ?? subId;
+    final effectiveType = targetItemType ?? itemType;
+    if (effectiveType == 1 && enableSponsorBlock && effectiveSub.isNotEmpty) {
       try {
-        final bvid = IdUtils.av2bv(oid.toInt());
-        final cid = subId.first.toInt();
+        final bvid = IdUtils.av2bv(effectiveOid.toInt());
+        final cid = effectiveSub.first.toInt();
         querySponsorBlock(bvid: bvid, cid: cid);
       } catch (_) {}
     }
   }
 
-  Future<bool> _queryPlayUrl() async {
-    _querySponsorBlock();
-    final res = await AudioGrpc.audioPlayUrl(
-      itemType: itemType,
-      oid: oid,
-      subId: subId,
+  Future<bool> _queryPlayUrl({
+    Int64? targetOid,
+    List<Int64>? targetSubId,
+    int? targetItemType,
+  }) async {
+    final effectiveOid = targetOid ?? oid;
+    final effectiveSub = targetSubId ?? subId;
+    final effectiveType = targetItemType ?? itemType;
+    if (audioItem.value == null) {
+      isLoading.value = true;
+      loadError.value = null;
+    }
+    _querySponsorBlock(
+      targetOid: effectiveOid,
+      targetSubId: effectiveSub,
+      targetItemType: effectiveType,
     );
+    final res = await AudioGrpc.audioPlayUrl(
+      itemType: effectiveType,
+      oid: effectiveOid,
+      subId: effectiveSub,
+    );
+    if (isClosed) return false;
     if (res case Success(:final response)) {
+      isLoading.value = false;
+      loadError.value = null;
       _onPlay(response);
       return true;
     } else {
+      isLoading.value = false;
+      if (audioItem.value == null && res is Error) {
+        loadError.value = res.errMsg ?? '加载音频播放地址失败';
+      }
       res.toast();
       return false;
     }
@@ -465,6 +548,8 @@ class AudioController extends GetxController
   }) async {
     await _initPlayerIfNeeded();
     if (player == null) return;
+    isLoading.value = false;
+    loadError.value = null;
     player!.setMediaHeader(
       userAgent: ua,
       // mpv cannot clear referer option
@@ -474,12 +559,16 @@ class AudioController extends GetxController
       Media(url, start: _start, extras: audioFilterExtras(volume)),
       play: false,
     );
+    if (speed != 1.0) {
+      await player!.setRate(speed);
+    }
     await onPlay();
     _start = null;
   }
 
   PlayerStatus _playerStatus = .paused;
   void _updatePlaybackState({Duration? position, String? debugLabel}) {
+    if (!_ownsGlobalHandlers || player == null) return;
     videoPlayerServiceHandler?.onUpdateState(
       _playerStatus,
       false,
@@ -734,20 +823,48 @@ class AudioController extends GetxController
               PiliAndroidHelper.openUrl(audioUrl);
             },
           ),
-          if (PlatformUtils.isMobile)
-            DialogOption(
-              child: const Text('分享视频', style: TextStyle(fontSize: 14)),
+          DialogOption(
+            child: const Text('分享面板与好友', style: TextStyle(fontSize: 14)),
               onPressed: () {
+                final hostContext = Get.context ?? context;
                 Get.back();
                 if (audioItem.value case DetailItem(
                   :final arc,
                   :final owner,
                 )) {
-                  ShareUtils.shareText(
-                    '${arc.title} '
-                    'UP主: ${owner.name}'
-                    ' - $audioUrl',
+                  BiliShareSheet.show(
+                    hostContext,
+                    payload: BiliSharePayload(
+                      type: BiliShareType.music,
+                      title: arc.title,
+                      subtitle: 'UP主: ${owner.name}',
+                      coverUrl: arc.cover,
+                      url: audioUrl,
+                      badgeLabel: 'Bilibili 听视频',
+                      aid: isUgc ? oid.toInt() : null,
+                      bvid: isUgc ? IdUtils.av2bv(oid.toInt()) : null,
+                      oid: oid.toString(),
+                      shareOrigin: isUgc ? 'vinfo_player' : 'audio',
+                      onRepostDynamic: isLogin
+                          ? () {
+                              showModalBottomSheet(
+                                context: hostContext,
+                                isScrollControlled: true,
+                                useSafeArea: true,
+                                builder: (_) => RepostPanel(
+                                  rid: oid.toInt(),
+                                  dynType: isUgc ? 8 : 256,
+                                  pic: arc.cover,
+                                  title: arc.title,
+                                  uname: owner.name,
+                                ),
+                              );
+                            }
+                          : null,
+                    ),
                   );
+                } else {
+                  ShareUtils.shareText(audioUrl);
                 }
               },
             ),
@@ -823,16 +940,25 @@ class AudioController extends GetxController
     if (nextPart) {
       if (audioItem.value case DetailItem(:final parts)) {
         if (parts.length > 1) {
-          final subId = this.subId.firstOrNull;
-          final nextIndex = parts.indexWhere((e) => e.subId == subId) + 1;
+          final currentSubId = this.subId.firstOrNull;
+          final nextIndex = parts.indexWhere((e) => e.subId == currentSubId) + 1;
           if (nextIndex != 0 && nextIndex < parts.length) {
-            final nextPart = parts[nextIndex];
-            oid = nextPart.oid;
-            this.subId = [nextPart.subId];
-            final res = await _queryPlayUrl();
-            if (res) {
-              _videoDetailController = null;
+            final nextPartItem = parts[nextIndex];
+            final seq = ++_trackSwitchSeq;
+            final res = await _queryPlayUrl(
+              targetOid: nextPartItem.oid,
+              targetSubId: [nextPartItem.subId],
+            );
+            if (!res || seq != _trackSwitchSeq || isClosed) {
+              return false;
             }
+            oid = nextPartItem.oid;
+            this.subId = [nextPartItem.subId];
+            _videoDetailController = null;
+            if (audioItem.value case final cur?) {
+              _updateCurrItem(cur);
+            }
+            _updatePlaybackState(position: Duration.zero);
             return true;
           }
         }
@@ -887,24 +1013,31 @@ class AudioController extends GetxController
   void playIndex(int index, {List<Int64>? subId}) {
     if (playlist == null || index < 0 || index >= playlist!.length) return;
     if (index == this.index && subId == null) return;
-    this.index = index;
-    final audioItem = playlist![index];
-    final item = audioItem.item;
-    oid = item.oid;
-    this.subId =
+    final targetItem = playlist![index];
+    final item = targetItem.item;
+    final nextOid = item.oid;
+    final nextSubId =
         subId ??
         (item.subId.isNotEmpty
             ? item.subId
-            : (audioItem.parts.isNotEmpty
-                  ? [audioItem.parts.first.subId]
+            : (targetItem.parts.isNotEmpty
+                  ? [targetItem.parts.first.subId]
                   : [item.oid]));
-    itemType = item.itemType;
-    playlistVersion.value++;
-    _queryPlayUrl().then((res) {
-      if (res) {
-        _videoDetailController = null;
-        _updateCurrItem(audioItem);
-      }
+    final nextType = item.itemType;
+    final seq = ++_trackSwitchSeq;
+    _queryPlayUrl(
+      targetOid: nextOid,
+      targetSubId: nextSubId,
+      targetItemType: nextType,
+    ).then((res) {
+      if (!res || seq != _trackSwitchSeq || isClosed) return;
+      this.index = index;
+      oid = nextOid;
+      this.subId = nextSubId;
+      itemType = nextType;
+      playlistVersion.value++;
+      _videoDetailController = null;
+      _updateCurrItem(targetItem);
     });
   }
 
@@ -1024,23 +1157,26 @@ class AudioController extends GetxController
 
   @override
   void onClose() {
+    final ownsHandlers = _ownsGlobalHandlers;
     if (identical(activeInstance.value, this)) {
       activeInstance.value = null;
     }
     _stopStatusTimer();
-    shutdownTimerService
-      ..onPause = null
-      ..isPlaying = null
-      ..reset();
-    videoPlayerServiceHandler
-      ?..onPlay = null
-      ..onPause = null
-      ..onSeek = null
-      ..onSkipToNext = null
-      ..onSkipToPrevious = null
-      ..isPlaying = null
-      ..onVideoDetailDispose(hashCode.toString())
-      ..clearIfNeeded();
+    if (ownsHandlers) {
+      shutdownTimerService
+        ..onPause = null
+        ..isPlaying = null
+        ..reset();
+      videoPlayerServiceHandler
+        ?..onPlay = null
+        ..onPause = null
+        ..onSeek = null
+        ..onSkipToNext = null
+        ..onSkipToPrevious = null
+        ..isPlaying = null
+        ..onVideoDetailDispose(hashCode.toString())
+        ..clearIfNeeded();
+    }
     _subscriptions?.forEach((e) => e.cancel());
     _subscriptions?.clear();
     _subscriptions = null;

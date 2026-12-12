@@ -1,10 +1,14 @@
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/creator.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/creator/creator_models.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -43,7 +47,11 @@ class _ManuscriptsPageState extends State<ManuscriptsPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _statusTabs.length, vsync: this);
+    _tabController = TabController(
+      length: _statusTabs.length,
+      vsync: this,
+      animationDuration: AppMotion.tabDuration,
+    );
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) {
         _reload();
@@ -105,24 +113,26 @@ class _ManuscriptsPageState extends State<ManuscriptsPage>
 
   Future<void> _deleteItem(CreatorManuscriptItem item, int index) async {
     String smsCode = '';
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDesignDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: const Text('删除稿件'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('确定永久删除《${item.title}》(av${item.aid})？此操作不可撤回。'),
-            const SizedBox(height: 12),
-            TextField(
-              decoration: const InputDecoration(
-                labelText: '短信验证码 (如账户风控要求时填写，可留空尝试)',
-                border: OutlineInputBorder(),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('确定永久删除《${item.title}》(av${item.aid})？此操作不可撤回。'),
+              const SizedBox(height: 12),
+              TextField(
+                decoration: const InputDecoration(
+                  labelText: '短信验证码 (如账户风控要求时填写，可留空尝试)',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => smsCode = v.trim(),
               ),
-              onChanged: (v) => smsCode = v.trim(),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -157,18 +167,26 @@ class _ManuscriptsPageState extends State<ManuscriptsPage>
           IconButton(
             tooltip: '发布新视频',
             onPressed: () async {
-              final res = await Get.toNamed('/publishVideo');
+              final res = await RouteScope.pushNamed(context, '/publishVideo');
               if (res == true) _reload();
             },
-            icon: const Icon(Icons.add_circle_outline),
+            icon: DesignThemeIcon.adapt(const Icon(Icons.add_circle_outline)),
           ),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: [for (final (label, _) in _statusTabs) Tab(text: label)],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(44),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: DesignTabBar(
+              controller: _tabController,
+              labels: [for (final (label, _) in _statusTabs) label],
+            ),
+          ),
         ),
       ),
-      body: Column(
+      body: SafeArea(
+        top: false,
+        child: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
@@ -178,13 +196,19 @@ class _ManuscriptsPageState extends State<ManuscriptsPage>
               onSubmitted: (_) => _reload(),
               decoration: InputDecoration(
                 hintText: '搜索自己发布的稿件标题或关键词',
-                prefixIcon: const Icon(Icons.search),
+                prefixIcon: const DesignThemeIcon(
+                  role: AppIconRole.search,
+                  icon: Icons.search,
+                ),
                 suffixIcon: IconButton(
                   onPressed: () {
                     _searchController.clear();
                     _reload();
                   },
-                  icon: const Icon(Icons.clear),
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.close,
+                    icon: Icons.clear,
+                  ),
                 ),
                 isDense: true,
                 border: OutlineInputBorder(
@@ -194,35 +218,25 @@ class _ManuscriptsPageState extends State<ManuscriptsPage>
             ),
           ),
           if (_partitions.isNotEmpty)
-            SizedBox(
-              height: 42,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  ChoiceChip(
-                    label: const Text('全部分区'),
-                    selected: _selectedTid == 0,
-                    onSelected: (_) {
-                      setState(() => _selectedTid = 0);
-                      _reload();
-                    },
-                  ),
-                  const SizedBox(width: 6),
-                  for (final p in _partitions) ...[
-                    ChoiceChip(
-                      label: Text(
-                        p.count > 0 ? '${p.name} (${p.count})' : p.name,
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 2),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: DesignChoiceStrip<int>(
+                  value: _selectedTid,
+                  onChanged: (tid) {
+                    setState(() => _selectedTid = tid);
+                    _reload();
+                  },
+                  options: [
+                    const DesignSegmentedOption<int>(value: 0, label: '全部分区'),
+                    for (final p in _partitions)
+                      DesignSegmentedOption<int>(
+                        value: p.tid,
+                        label: p.count > 0 ? '${p.name} (${p.count})' : p.name,
                       ),
-                      selected: _selectedTid == p.tid,
-                      onSelected: (_) {
-                        setState(() => _selectedTid = p.tid);
-                        _reload();
-                      },
-                    ),
-                    const SizedBox(width: 6),
                   ],
-                ],
+                ),
               ),
             ),
           Expanded(
@@ -264,6 +278,7 @@ class _ManuscriptsPageState extends State<ManuscriptsPage>
                           ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -371,9 +386,19 @@ class _ManuscriptsPageState extends State<ManuscriptsPage>
         Wrap(
           spacing: 8,
           children: [
-            ActionChip(
-              avatar: const Icon(Icons.edit_outlined, size: 15),
-              label: const Text('编辑信息'),
+            DesignActionChip(
+              label: const Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  DesignThemeIcon(
+                    role: AppIconRole.edit,
+                    icon: Icons.edit_outlined,
+                    size: 15,
+                  ),
+                  Text('编辑信息'),
+                ],
+              ),
               onPressed: () async {
                 final updated = await Get.toNamed(
                   '/editVideo',
@@ -382,18 +407,39 @@ class _ManuscriptsPageState extends State<ManuscriptsPage>
                 if (updated == true) _reload();
               },
             ),
-            ActionChip(
-              avatar: const Icon(Icons.bar_chart_rounded, size: 15),
-              label: const Text('详细数据'),
+            DesignActionChip(
+              label: const Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  DesignThemeIcon(
+                    role: AppIconRole.analytics,
+                    icon: Icons.bar_chart_rounded,
+                    size: 15,
+                  ),
+                  Text('详细数据'),
+                ],
+              ),
               onPressed: () => PageUtils.handleWebview(
                 item.statsUrl ??
                     'https://member.bilibili.com/studio/gabriel/data-center/detail?aid=${item.aid}',
                 inApp: true,
               ),
             ),
-            ActionChip(
-              avatar: Icon(Icons.delete_outline, size: 15, color: cs.error),
-              label: Text('删除', style: TextStyle(color: cs.error)),
+            DesignActionChip(
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  DesignThemeIcon(
+                    role: AppIconRole.delete,
+                    icon: Icons.delete_outline,
+                    size: 15,
+                    color: cs.error,
+                  ),
+                  Text('删除', style: TextStyle(color: cs.error)),
+                ],
+              ),
               onPressed: () => _deleteItem(item, index),
             ),
           ],

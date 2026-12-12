@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/mall.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/mall/mall_models.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -13,7 +17,7 @@ Future<MallAddressItem?> showMallAddressManagerDialog(
   BuildContext context, {
   bool selectMode = false,
 }) {
-  return showDialog<MallAddressItem?>(
+  return showDesignDialog<MallAddressItem?>(
     context: context,
     builder: (ctx) => _MallAddressManagerDialog(selectMode: selectMode),
   );
@@ -47,7 +51,7 @@ class _MallAddressManagerDialogState extends State<_MallAddressManagerDialog> {
   }
 
   Future<void> _openEditor([MallAddressItem? existing]) async {
-    final saved = await showDialog<bool>(
+    final saved = await showDesignDialog<bool>(
       context: context,
       builder: (ctx) => _MallAddressEditDialog(existing: existing),
     );
@@ -72,24 +76,41 @@ class _MallAddressManagerDialogState extends State<_MallAddressManagerDialog> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return AlertDialog(
+    return DesignAlertDialog(
+      maxWidth: 520,
       title: Row(
         children: [
-          Icon(Icons.location_on_outlined, color: cs.primary),
+          DesignThemeIcon.adapt(
+            Icon(Icons.location_on_outlined, color: cs.primary),
+          ),
           const SizedBox(width: 8),
-          Text(widget.selectMode ? '选择收货地址' : '收货地址管理'),
-          const Spacer(),
+          Expanded(
+            child: Text(
+              widget.selectMode ? '选择收货地址' : '收货地址管理',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
           FilledButton.tonalIcon(
             onPressed: _busy ? null : () => _openEditor(),
-            icon: const Icon(Icons.add_rounded, size: 17),
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            icon: const DesignThemeIcon(role: AppIconRole.add, size: 17),
             label: const Text('新增地址'),
           ),
         ],
       ),
-      content: SizedBox(
-        width: 520,
-        height: 400,
-        child: switch (_state) {
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: math.min(520.0, MediaQuery.sizeOf(context).width - 48),
+          maxHeight: math.min(400.0, MediaQuery.sizeOf(context).height * 0.62),
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: switch (_state) {
           Loading() => const Center(child: CircularProgressIndicator()),
           Error(:final errMsg) => Center(
               child: Column(
@@ -113,7 +134,7 @@ class _MallAddressManagerDialogState extends State<_MallAddressManagerDialog> {
                       const SizedBox(height: 10),
                       FilledButton.icon(
                         onPressed: () => _openEditor(),
-                        icon: const Icon(Icons.add_rounded),
+                        icon: const DesignThemeIcon(role: AppIconRole.add),
                         label: const Text('添加第一个收货地址'),
                       ),
                     ],
@@ -124,7 +145,8 @@ class _MallAddressManagerDialogState extends State<_MallAddressManagerDialog> {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (_, idx) {
                     final addr = response[idx];
-                    return Card.outlined(
+                    return DesignSurfaceCard(
+                      padding: EdgeInsets.zero,
                       child: ListTile(
                         onTap: widget.selectMode
                             ? () => Navigator.of(context).pop(addr)
@@ -164,13 +186,16 @@ class _MallAddressManagerDialogState extends State<_MallAddressManagerDialog> {
                             IconButton(
                               tooltip: '编辑',
                               onPressed: _busy ? null : () => _openEditor(addr),
-                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              icon: const DesignThemeIcon(
+                                role: AppIconRole.edit,
+                                size: 18,
+                              ),
                             ),
                             IconButton(
                               tooltip: '删除',
                               onPressed: _busy ? null : () => _delete(addr),
-                              icon: Icon(
-                                Icons.delete_outline_rounded,
+                              icon: DesignThemeIcon(
+                                role: AppIconRole.delete,
                                 size: 18,
                                 color: cs.error,
                               ),
@@ -182,6 +207,7 @@ class _MallAddressManagerDialogState extends State<_MallAddressManagerDialog> {
                   },
                 ),
         },
+        ),
       ),
       actions: [
         TextButton(
@@ -299,11 +325,17 @@ class _MallAddressEditDialogState extends State<_MallAddressEditDialog> {
   Widget build(BuildContext context) {
     final cities = _prov?.children ?? const <MallDistrictNode>[];
     final areas = _city?.children ?? const <MallDistrictNode>[];
-    return AlertDialog(
+    return DesignAlertDialog(
+      titleIconRole: AppIconRole.location,
       title: Text(widget.existing == null ? '新增收货地址' : '编辑收货地址'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: math.min(440.0, MediaQuery.sizeOf(context).width - 48),
+          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -327,85 +359,106 @@ class _MallAddressEditDialogState extends State<_MallAddressEditDialog> {
               ),
               if (_provinces.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<MallDistrictNode>(
-                        initialValue: _prov,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: '省',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final p in _provinces)
-                            DropdownMenuItem(value: p, child: Text(p.name)),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final provField = DropdownButtonFormField<MallDistrictNode>(
+                      initialValue: _prov,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: '省',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        for (final p in _provinces)
+                          DropdownMenuItem(value: p, child: Text(p.name)),
+                      ],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        final c = v.children.isNotEmpty
+                            ? v.children.first
+                            : null;
+                        final a = (c != null && c.children.isNotEmpty)
+                            ? c.children.first
+                            : null;
+                        setState(() {
+                          _prov = v;
+                          _city = c;
+                          _area = a;
+                        });
+                      },
+                    );
+                    final cityField = cities.isNotEmpty
+                        ? DropdownButtonFormField<MallDistrictNode>(
+                            initialValue: _city,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: '市',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              for (final c in cities)
+                                DropdownMenuItem(value: c, child: Text(c.name)),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              final a = v.children.isNotEmpty
+                                  ? v.children.first
+                                  : null;
+                              setState(() {
+                                _city = v;
+                                _area = a;
+                              });
+                            },
+                          )
+                        : null;
+                    final areaField = areas.isNotEmpty
+                        ? DropdownButtonFormField<MallDistrictNode>(
+                            initialValue: _area,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: '区/县',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              for (final a in areas)
+                                DropdownMenuItem(value: a, child: Text(a.name)),
+                            ],
+                            onChanged: (v) => setState(() => _area = v),
+                          )
+                        : null;
+                    if (constraints.maxWidth < 340) {
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          provField,
+                          if (cityField != null) ...[
+                            const SizedBox(height: 8),
+                            cityField,
+                          ],
+                          if (areaField != null) ...[
+                            const SizedBox(height: 8),
+                            areaField,
+                          ],
                         ],
-                        onChanged: (v) {
-                          if (v == null) return;
-                          final c = v.children.isNotEmpty
-                              ? v.children.first
-                              : null;
-                          final a = (c != null && c.children.isNotEmpty)
-                              ? c.children.first
-                              : null;
-                          setState(() {
-                            _prov = v;
-                            _city = c;
-                            _area = a;
-                          });
-                        },
-                      ),
-                    ),
-                    if (cities.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: DropdownButtonFormField<MallDistrictNode>(
-                          initialValue: _city,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: '市',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final c in cities)
-                              DropdownMenuItem(value: c, child: Text(c.name)),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            final a = v.children.isNotEmpty
-                                ? v.children.first
-                                : null;
-                            setState(() {
-                              _city = v;
-                              _area = a;
-                            });
-                          },
-                        ),
-                      ),
-                    ],
-                    if (areas.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: DropdownButtonFormField<MallDistrictNode>(
-                          initialValue: _area,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: '区/县',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          items: [
-                            for (final a in areas)
-                              DropdownMenuItem(value: a, child: Text(a.name)),
-                          ],
-                          onChanged: (v) => setState(() => _area = v),
-                        ),
-                      ),
-                    ],
-                  ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: provField),
+                        if (cityField != null) ...[
+                          const SizedBox(width: 6),
+                          Expanded(child: cityField),
+                        ],
+                        if (areaField != null) ...[
+                          const SizedBox(width: 6),
+                          Expanded(child: areaField),
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ],
               const SizedBox(height: 10),
@@ -420,7 +473,7 @@ class _MallAddressEditDialogState extends State<_MallAddressEditDialog> {
                 ),
               ),
               const SizedBox(height: 6),
-              SwitchListTile(
+              DesignSwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('设为默认收货地址'),
                 value: _isDefault,
@@ -428,6 +481,7 @@ class _MallAddressEditDialogState extends State<_MallAddressEditDialog> {
               ),
             ],
           ),
+        ),
         ),
       ),
       actions: [
@@ -449,7 +503,7 @@ Future<MallBuyerItem?> showMallBuyerManagerDialog(
   BuildContext context, {
   bool selectMode = false,
 }) {
-  return showDialog<MallBuyerItem?>(
+  return showDesignDialog<MallBuyerItem?>(
     context: context,
     builder: (ctx) => _MallBuyerManagerDialog(selectMode: selectMode),
   );
@@ -487,60 +541,66 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
     final idCardCtr = TextEditingController();
     final telCtr = TextEditingController();
     int idType = 0;
-    final saved = await showDialog<bool>(
+    final saved = await showDesignDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
+        builder: (ctx, setD) => DesignAlertDialog(
           title: const Text('添加实名购买人'),
-          content: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtr,
-                  decoration: const InputDecoration(
-                    labelText: '真实姓名',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.min(380.0, MediaQuery.sizeOf(ctx).width - 48),
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.68,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtr,
+                    decoration: const InputDecoration(
+                      labelText: '真实姓名',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int>(
-                  initialValue: idType,
-                  decoration: const InputDecoration(
-                    labelText: '证件类型',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int>(
+                    initialValue: idType,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: '证件类型',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 0, child: Text('身份证')),
+                      DropdownMenuItem(value: 1, child: Text('护照')),
+                      DropdownMenuItem(value: 2, child: Text('港澳通行证')),
+                      DropdownMenuItem(value: 3, child: Text('台胞证')),
+                    ],
+                    onChanged: (v) => setD(() => idType = v ?? 0),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 0, child: Text('身份证')),
-                    DropdownMenuItem(value: 1, child: Text('护照')),
-                    DropdownMenuItem(value: 2, child: Text('港澳通行证')),
-                    DropdownMenuItem(value: 3, child: Text('台胞证')),
-                  ],
-                  onChanged: (v) => setD(() => idType = v ?? 0),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: idCardCtr,
-                  decoration: const InputDecoration(
-                    labelText: '证件号码',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: idCardCtr,
+                    decoration: const InputDecoration(
+                      labelText: '证件号码',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: telCtr,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: '手机号',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: telCtr,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: '手机号',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -593,24 +653,43 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return AlertDialog(
+    return DesignAlertDialog(
+      maxWidth: 520,
       title: Row(
         children: [
-          Icon(Icons.badge_outlined, color: cs.primary),
+          DesignThemeIcon.adapt(
+            Icon(Icons.badge_outlined, color: cs.primary),
+          ),
           const SizedBox(width: 8),
-          Text(widget.selectMode ? '选择实名购买人' : '常用购买人信息'),
-          const Spacer(),
+          Expanded(
+            child: Text(
+              widget.selectMode ? '选择实名购买人' : '常用购买人信息',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
           FilledButton.tonalIcon(
             onPressed: _busy ? null : _addBuyer,
-            icon: const Icon(Icons.person_add_outlined, size: 17),
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            icon: DesignThemeIcon.adapt(
+              const Icon(Icons.person_add_outlined, size: 17),
+            ),
             label: const Text('新增购买人'),
           ),
         ],
       ),
-      content: SizedBox(
-        width: 480,
-        height: 360,
-        child: switch (_state) {
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: math.min(480.0, MediaQuery.sizeOf(context).width - 48),
+          maxHeight: math.min(360.0, MediaQuery.sizeOf(context).height * 0.6),
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: switch (_state) {
           Loading() => const Center(child: CircularProgressIndicator()),
           Error(:final errMsg) => Center(
               child: Column(
@@ -631,7 +710,7 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
                       const SizedBox(height: 8),
                       FilledButton.icon(
                         onPressed: _addBuyer,
-                        icon: const Icon(Icons.add),
+                        icon: const DesignThemeIcon(role: AppIconRole.add),
                         label: const Text('添加购买人'),
                       ),
                     ],
@@ -642,7 +721,8 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (_, idx) {
                     final b = response[idx];
-                    return Card.outlined(
+                    return DesignSurfaceCard(
+                      padding: EdgeInsets.zero,
                       child: ListTile(
                         onTap: widget.selectMode
                             ? () => Navigator.of(context).pop(b)
@@ -655,8 +735,8 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
                         trailing: IconButton(
                           tooltip: '删除',
                           onPressed: _busy ? null : () => _deleteBuyer(b),
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
+                          icon: DesignThemeIcon(
+                            role: AppIconRole.delete,
                             size: 18,
                             color: cs.error,
                           ),
@@ -666,6 +746,7 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
                   },
                 ),
         },
+        ),
       ),
       actions: [
         TextButton(
@@ -679,7 +760,7 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
 
 /// 订单物流实时轨迹查看弹窗
 Future<void> showMallExpressDialog(BuildContext context, int orderId) {
-  return showDialog<void>(
+  return showDesignDialog<void>(
     context: context,
     builder: (ctx) => _MallExpressDialog(orderId: orderId),
   );
@@ -713,12 +794,17 @@ class _MallExpressDialogState extends State<_MallExpressDialog> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return AlertDialog(
+    return DesignAlertDialog(
+      titleIconRole: AppIconRole.about,
       title: Text('订单 #${widget.orderId} 物流详情'),
-      content: SizedBox(
-        width: 480,
-        height: 360,
-        child: switch (_state) {
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: math.min(480.0, MediaQuery.sizeOf(context).width - 48),
+          maxHeight: math.min(360.0, MediaQuery.sizeOf(context).height * 0.6),
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: switch (_state) {
           Loading() => const Center(child: CircularProgressIndicator()),
           Error(:final errMsg) => Center(
               child: Column(
@@ -735,7 +821,8 @@ class _MallExpressDialogState extends State<_MallExpressDialog> {
               : ListView(
                   children: [
                     for (final info in response) ...[
-                      Card.outlined(
+                      DesignSurfaceCard(
+                        padding: EdgeInsets.zero,
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Column(
@@ -743,10 +830,12 @@ class _MallExpressDialogState extends State<_MallExpressDialog> {
                             children: [
                               Row(
                                 children: [
-                                  Icon(
-                                    Icons.local_shipping_outlined,
-                                    size: 18,
-                                    color: cs.primary,
+                                  DesignThemeIcon.adapt(
+                                    Icon(
+                                      Icons.local_shipping_outlined,
+                                      size: 18,
+                                      color: cs.primary,
+                                    ),
                                   ),
                                   const SizedBox(width: 6),
                                   Expanded(
@@ -757,15 +846,31 @@ class _MallExpressDialogState extends State<_MallExpressDialog> {
                                       ),
                                     ),
                                   ),
-                                  if (info.trackingNo.isNotEmpty)
-                                    TextButton.icon(
-                                      onPressed: () =>
-                                          Utils.copyText(info.trackingNo),
-                                      icon: const Icon(Icons.copy, size: 14),
-                                      label: Text(info.trackingNo),
-                                    ),
                                 ],
                               ),
+                              if (info.trackingNo.isNotEmpty)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    onPressed: () =>
+                                        Utils.copyText(info.trackingNo),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                    ),
+                                    icon: const DesignThemeIcon(
+                                      role: AppIconRole.copy,
+                                      size: 14,
+                                    ),
+                                    label: Text(
+                                      info.trackingNo,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
                               if (info.latestContext.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
@@ -812,6 +917,7 @@ class _MallExpressDialogState extends State<_MallExpressDialog> {
                   ],
                 ),
         },
+        ),
       ),
       actions: [
         FilledButton(
@@ -829,7 +935,7 @@ Future<void> showNativeCartCheckoutDialog(
   required List<MallCartLineItem> items,
   VoidCallback? onCompleted,
 }) {
-  return showDialog<void>(
+  return showDesignDialog<void>(
     context: context,
     builder: (ctx) => _NativeCartCheckoutDialog(
       items: items,
@@ -859,11 +965,61 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
   Map<String, dynamic>? _previewData;
   MallAddressItem? _selectedAddr;
   MallBuyerItem? _selectedBuyer;
+  int _selectedCouponId = 0;
+  final TextEditingController _remarkCtr = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _initCheckout();
+  }
+
+  @override
+  void dispose() {
+    _remarkCtr.dispose();
+    super.dispose();
+  }
+
+  List<({int id, String title})> _extractCoupons(
+    Map<String, dynamic> preview,
+    Map<String, dynamic> presale,
+  ) {
+    final out = <({int id, String title})>[];
+    final seen = <int>{};
+    void addMap(dynamic raw) {
+      if (raw is! Map) return;
+      final id = MallGoodsItem.parseInt(
+        raw['couponId'] ?? raw['couponUserId'] ?? raw['id'],
+      );
+      if (id <= 0 || !seen.add(id)) return;
+      final name = (raw['couponName'] ?? raw['title'] ?? raw['name'] ?? '可用优惠券')
+          .toString()
+          .trim();
+      final discountCent = MallGoodsItem.parseInt(
+        raw['discountAmount'] ?? raw['discount'] ?? raw['couponMoney'],
+      );
+      final desc = discountCent > 0
+          ? '$name (减¥${(discountCent / 100.0).toStringAsFixed(2)})'
+          : name;
+      out.add((id: id, title: desc));
+    }
+
+    for (final listObj in [
+      presale['couponList'],
+      presale['couponVOList'],
+      presale['availableCoupons'],
+      preview['couponList'],
+      preview['couponVOList'],
+    ]) {
+      if (listObj is List) {
+        for (final e in listObj) {
+          addMap(e);
+        }
+      }
+    }
+    addMap(presale['couponInfo']);
+    addMap(preview['couponInfo']);
+    return out;
   }
 
   Future<void> _initCheckout() async {
@@ -888,6 +1044,8 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
       items: widget.items,
       addressId: _selectedAddr?.id ?? 0,
       buyerId: _selectedBuyer?.id ?? 0,
+      couponId: _selectedCouponId,
+      remark: _remarkCtr.text,
       isPresale: hasPresale,
     );
 
@@ -927,10 +1085,21 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
   }
 
   Future<void> _submitOrder() async {
+    if (_selectedAddr == null || _selectedAddr!.id <= 0) {
+      SmartDialog.showToast('请先添加或选择收货地址');
+      return;
+    }
     final preview = _previewData ?? const {};
     final presaleInfo = preview['presaleInfo'] is Map
         ? (preview['presaleInfo'] as Map).cast<String, dynamic>()
         : preview;
+    final buyerRequired =
+        presaleInfo['needBuyer'] == true ||
+        presaleInfo['buyerRequired'] == true;
+    if (buyerRequired && (_selectedBuyer == null || _selectedBuyer!.id <= 0)) {
+      SmartDialog.showToast('所选商品需要实名购买人信息，请先选择或添加');
+      return;
+    }
     final seed = presaleInfo['orderCreateRequest'] is Map
         ? Map<String, dynamic>.from(
             (presaleInfo['orderCreateRequest'] as Map).cast<String, dynamic>(),
@@ -938,6 +1107,7 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
         : <String, dynamic>{};
     final payMoneyCent = presaleInfo['payMoney'];
     final vtoken = seed['vtoken'] ?? presaleInfo['vtoken'] ?? preview['vtoken'];
+    final trimmedRemark = _remarkCtr.text.trim();
     setState(() => _submitting = true);
     final res = await MallHttp.createOrder(
       isPresale: widget.items.any((e) => e.isPresale),
@@ -947,14 +1117,20 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
         'source': 'cart',
         'msource': 'mall',
         'sourceType': seed['sourceType'] ?? 2,
-        'shopId': widget.items.first.shopId,
+        'shopId': seed['shopId'] ?? widget.items.first.shopId,
         if (vtoken != null && vtoken.toString().isNotEmpty) 'vtoken': vtoken,
-        if (_selectedAddr != null && _selectedAddr!.id > 0) ...{
-          'addressId': _selectedAddr!.id,
-          'distId': _selectedAddr!.id,
-        },
+        'addressId': _selectedAddr!.id,
+        'distId': _selectedAddr!.id,
         if (_selectedBuyer != null && _selectedBuyer!.id > 0)
           'buyerId': _selectedBuyer!.id,
+        if (_selectedCouponId > 0) ...{
+          'couponId': _selectedCouponId,
+          'couponUserId': _selectedCouponId,
+        },
+        if (trimmedRemark.isNotEmpty) ...{
+          'remark': trimmedRemark,
+          'userRemark': trimmedRemark,
+        },
         if (payMoneyCent != null) 'payMoney': payMoneyCent,
         'items': seed['items'] ??
             [
@@ -974,7 +1150,7 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
     setState(() => _submitting = false);
     if (res case Success(:final response)) {
       if (response.orderId > 0) {
-        await MallHttp.pollOrderResult(response.orderId);
+        await MallHttp.pollOrderResultUntilReady(response.orderId);
       }
       widget.onCompleted?.call();
       if (!mounted) return;
@@ -985,10 +1161,11 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
             : '下单成功，正在前往收银台',
       );
       if (response.payUrl.isNotEmpty) {
-        Get.toNamed(
+        await Get.toNamed(
           '/webview',
           parameters: {'url': response.payUrl, 'uaType': 'biliApp'},
         );
+        widget.onCompleted?.call();
       }
     } else if (res case Error(:final errMsg)) {
       SmartDialog.showToast(errMsg ?? '提交订单失败');
@@ -1010,12 +1187,25 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
     final totalYuan = (payCent is num && payCent > 0)
         ? (payCent / 100.0).toStringAsFixed(2)
         : fallbackSum.toStringAsFixed(2);
+    final coupons = _extractCoupons(
+      preview ?? const <String, dynamic>{},
+      presaleInfo,
+    );
+    final buyerRequired =
+        presaleInfo['needBuyer'] == true ||
+        presaleInfo['buyerRequired'] == true;
 
-    return AlertDialog(
+    return DesignAlertDialog(
+      maxWidth: 520,
       title: Text('确认购物车合并结算 (${widget.items.length} 款)'),
-      content: SizedBox(
-        width: 500,
-        child: _loading
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: math.min(500.0, MediaQuery.sizeOf(context).width - 48),
+          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+        ),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: _loading
             ? const SizedBox(
                 height: 180,
                 child: Center(child: CircularProgressIndicator()),
@@ -1042,12 +1232,15 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Card.outlined(
+                    DesignSurfaceCard(
+                      padding: EdgeInsets.zero,
                       child: ListTile(
                         dense: true,
-                        leading: Icon(
-                          Icons.location_on_outlined,
-                          color: cs.primary,
+                        leading: DesignThemeIcon.adapt(
+                          Icon(
+                            Icons.location_on_outlined,
+                            color: cs.primary,
+                          ),
                         ),
                         title: Text(
                           _selectedAddr != null
@@ -1072,10 +1265,13 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Card.outlined(
+                    DesignSurfaceCard(
+                      padding: EdgeInsets.zero,
                       child: ListTile(
                         dense: true,
-                        leading: Icon(Icons.badge_outlined, color: cs.primary),
+                        leading: DesignThemeIcon.adapt(
+                          Icon(Icons.badge_outlined, color: cs.primary),
+                        ),
                         title: Text(
                           _selectedBuyer != null
                               ? '购买人: ${_selectedBuyer!.name}'
@@ -1147,13 +1343,54 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
                         ),
                       ),
                     const Divider(height: 16),
+                    if (coupons.isNotEmpty) ...[
+                      DropdownButtonFormField<int>(
+                        initialValue: coupons.any((c) => c.id == _selectedCouponId)
+                            ? _selectedCouponId
+                            : 0,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: '优惠券抵扣',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem(value: 0, child: Text('不使用优惠券')),
+                          for (final c in coupons)
+                            DropdownMenuItem(value: c.id, child: Text(c.title)),
+                        ],
+                        onChanged: _submitting
+                            ? null
+                            : (v) {
+                                setState(() => _selectedCouponId = v ?? 0);
+                                _initCheckout();
+                              },
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    TextField(
+                      controller: _remarkCtr,
+                      enabled: !_submitting,
+                      maxLength: 100,
+                      decoration: const InputDecoration(
+                        labelText: '订单留言（选填）',
+                        hintText: '如有特殊配送需求可填于此',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
-                        const Text(
-                          '预计合计应付',
-                          style: TextStyle(fontWeight: FontWeight.w600),
+                        Expanded(
+                          child: Text(
+                            buyerRequired
+                                ? '预计合计应付（需实名购买人）'
+                                : '预计合计应付',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
                         ),
-                        const Spacer(),
                         Text(
                           '¥$totalYuan',
                           style: TextStyle(
@@ -1167,6 +1404,7 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
                   ],
                 ),
               ),
+        ),
       ),
       actions: [
         TextButton(
