@@ -1453,10 +1453,22 @@ class DebianContainerService {
           stderrEncoding: null,
         ).timeout(timeout);
         sw.stop();
+        var rawStderr = _decodeWslBytes(res.stderr);
+        if (res.exitCode == 0 && rawStderr.isNotEmpty) {
+          rawStderr = const LineSplitter()
+              .convert(rawStderr)
+              .where(
+                (line) =>
+                    !line.trimLeft().startsWith('wsl:') &&
+                    !line.contains('localhost 代理配置') &&
+                    !line.contains('localhost proxy'),
+              )
+              .join('\n');
+        }
         final result = ContainerExecResult(
           exitCode: res.exitCode,
           stdout: _decodeWslBytes(res.stdout),
-          stderr: _decodeWslBytes(res.stderr),
+          stderr: rawStderr,
           durationMs: sw.elapsedMilliseconds,
           backendUsed: 'windows_wsl',
         );

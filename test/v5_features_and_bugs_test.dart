@@ -1589,7 +1589,7 @@ proxies:
         expect(yaml, contains('external-controller: 127.0.0.1:29090'));
         expect(yaml, contains('enhanced-mode: fake-ip'));
         expect(yaml, contains('respect-rules: true'));
-        expect(yaml, contains('prefer-h3: true'));
+        expect(yaml, contains('prefer-h3: false'));
         expect(yaml, contains('sniffer:'));
         expect(yaml, contains('geodata-mode: true'));
         expect(yaml, contains('rule-providers:'));
@@ -1994,6 +1994,48 @@ proxies:
         );
         expect(quietRes.ok, isTrue);
         expect(container.consoleLogs.length, beforeCount);
+
+        // Live-verified Mihomo & sing-box config compatibility checks:
+        // 1) Mihomo: no removed global-client-fingerprint, #DIRECT DNS detours, ws-opts Host preserved
+        // 2) sing-box 1.14+: no detour on direct DNS, no deprecated independent_cache, tls & skip-cert-verify honored
+        final proxy = AgentProxyService.instance;
+        final prevProxy = proxy.config.value;
+        addTearDown(() => proxy.updateConfig((_) => prevProxy));
+        final wsYaml = '''
+proxies:
+  - {name: "WS-Header", type: vless, server: cdn.example.com, port: 443, uuid: "11111111-2222-3333-4444-555555555555", tls: true, servername: "origin.example.com", network: ws, ws-opts: {path: /ws, headers: {Host: origin.example.com}}}
+  - {name: "Hy2-Self", type: hysteria2, server: hy.example.com, port: 443, password: "pass", sni: "www.apple.com", skip-cert-verify: true}
+''';
+        final liveNodes = AgentProxyService.parseSubscriptionContent(wsYaml);
+        await proxy.updateConfig(
+          (_) => AgentProxyConfig(
+            enabled: true,
+            nodes: liveNodes,
+            activeNodeId: liveNodes.first.id,
+          ),
+        );
+        final mihomoYaml = proxy.generateCoreConfigContent(ProxyCoreKind.mihomo);
+        expect(mihomoYaml, isNot(contains('global-client-fingerprint:')));
+        expect(mihomoYaml, contains('https://dns.alidns.com/dns-query#DIRECT'));
+        expect(mihomoYaml, contains('headers: {Host: "origin.example.com"}'));
+        expect(mihomoYaml, contains('DOMAIN,dns.alidns.com,DIRECT'));
+
+        final sbJson =
+            jsonDecode(proxy.generateCoreConfigContent(ProxyCoreKind.singBox))
+                as Map<String, dynamic>;
+        final sbDns = sbJson['dns'] as Map<String, dynamic>;
+        expect(sbDns.containsKey('independent_cache'), isFalse);
+        final sbServers = (sbDns['servers'] as List).whereType<Map>().toList();
+        final localDns = sbServers.firstWhere((s) => s['tag'] == 'local-dns');
+        expect(localDns.containsKey('detour'), isFalse);
+        final outs = (sbJson['outbounds'] as List).whereType<Map>().toList();
+        final wsOut = outs.firstWhere((o) => o['tag'] == 'WS-Header');
+        expect((wsOut['tls'] as Map)['enabled'], isTrue);
+        expect((wsOut['tls'] as Map)['utls'], isA<Map>());
+        expect((wsOut['transport'] as Map)['headers'], {'Host': 'origin.example.com'});
+        final hyOut = outs.firstWhere((o) => o['tag'] == 'Hy2-Self');
+        expect((hyOut['tls'] as Map)['insecure'], isTrue);
+        expect((hyOut['tls'] as Map).containsKey('utls'), isFalse);
       },
     );
   });

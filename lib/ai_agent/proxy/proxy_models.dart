@@ -396,7 +396,7 @@ class ProxyDnsConfig {
     this.fakeIpRange = '198.18.0.1/16',
     this.fakeIpFilter = defaultFakeIpFilter,
     this.respectRules = true,
-    this.preferH3 = true,
+    this.preferH3 = false,
     this.useHosts = true,
     this.useSystemHosts = false,
     this.defaultNameserver = defaultBootstrapDns,
@@ -531,7 +531,7 @@ class ProxyDnsConfig {
         (json['fakeIpFilter'] as List?)?.map((e) => '$e').toList() ??
         defaultFakeIpFilter,
     respectRules: json['respectRules'] as bool? ?? true,
-    preferH3: json['preferH3'] as bool? ?? true,
+    preferH3: json['preferH3'] as bool? ?? false,
     useHosts: json['useHosts'] as bool? ?? true,
     useSystemHosts: json['useSystemHosts'] as bool? ?? false,
     defaultNameserver:

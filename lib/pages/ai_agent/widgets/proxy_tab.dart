@@ -1887,7 +1887,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                 DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('启用内核 DNS 解析引擎 (DoH + HTTP/3 + Respect-Rules)'),
+                  title: const Text('启用内核 DNS 解析引擎 (DoH + Fake-IP + Respect-Rules)'),
                   subtitle: Text(
                     '监听 :${cfg.dns.listenPort} · Fake-IP: ${cfg.dns.fakeIpRange} · 国内 ${cfg.dns.nameserver.length} / 海外 Fallback ${cfg.dns.fallback.length}',
                   ),
@@ -1895,6 +1895,18 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                   onChanged: (v) => unawaited(
                     _svc.updateConfig(
                       (c) => c.copyWith(dns: c.dns.copyWith(enable: v)),
+                    ),
+                  ),
+                ),
+                DesignSwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('DNS 优先使用 HTTP/3 (DoH3 · 默认关闭防 UDP 限速超时)'),
+                  subtitle: const Text('若运营商阻断或限速 QUIC 443 端口建议关闭，改用稳定 TLS DoH'),
+                  value: cfg.dns.preferH3,
+                  onChanged: (v) => unawaited(
+                    _svc.updateConfig(
+                      (c) => c.copyWith(dns: c.dns.copyWith(preferH3: v)),
                     ),
                   ),
                 ),

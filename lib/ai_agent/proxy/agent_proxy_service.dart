@@ -2027,7 +2027,6 @@ class AgentProxyService {
         ..writeln('tcp-concurrent: ${adv.tcpConcurrent}')
         ..writeln('find-process-mode: ${adv.findProcessMode}')
         ..writeln('keep-alive-interval: ${adv.keepAliveInterval}')
-        ..writeln('global-client-fingerprint: ${adv.globalClientFingerprint}')
         ..writeln('external-controller: 127.0.0.1:$effCtrl');
       if (adv.controllerSecret.trim().isNotEmpty) {
         buf.writeln('secret: "${adv.controllerSecret.trim()}"');
@@ -2083,26 +2082,28 @@ class AgentProxyService {
       if (dns.defaultNameserver.isNotEmpty) {
         buf.writeln('  default-nameserver:');
         for (final d in dns.defaultNameserver) {
-          buf.writeln('    - "$d"');
+          buf.writeln('    - "${_withMihomoDnsDetour(d, 'DIRECT')}"');
         }
       }
       if (dns.nameserver.isNotEmpty) {
         buf.writeln('  nameserver:');
         for (final d in dns.nameserver) {
-          buf.writeln('    - "$d"');
+          buf.writeln('    - "${_withMihomoDnsDetour(d, 'DIRECT')}"');
         }
       }
       if (dns.proxyServerNameserver.isNotEmpty) {
         buf.writeln('  proxy-server-nameserver:');
         for (final d in dns.proxyServerNameserver) {
-          buf.writeln('    - "$d"');
+          buf.writeln('    - "${_withMihomoDnsDetour(d, 'DIRECT')}"');
         }
       }
       if (dns.fallback.isNotEmpty) {
         buf
           ..writeln('  fallback:');
         for (final d in dns.fallback) {
-          buf.writeln('    - "$d"');
+          buf.writeln(
+            '    - "${pool.isNotEmpty ? _withMihomoDnsDetour(d, 'PROXY') : d}"',
+          );
         }
         buf
           ..writeln('  fallback-filter:')
@@ -2214,6 +2215,11 @@ class AgentProxyService {
       }
 
       buf.writeln('rules:');
+      buf
+        ..writeln('  - DOMAIN,dns.alidns.com,DIRECT')
+        ..writeln('  - DOMAIN,doh.pub,DIRECT')
+        ..writeln('  - IP-CIDR,223.5.5.5/32,DIRECT,no-resolve')
+        ..writeln('  - IP-CIDR,119.29.29.29/32,DIRECT,no-resolve');
       for (final b in cfg.bypassDomains) {
         if (b.contains('/')) {
           buf.writeln('  - IP-CIDR,$b,DIRECT,no-resolve');
@@ -2400,13 +2406,12 @@ class AgentProxyService {
               _buildSingBoxDnsServer(
                 'local-dns',
                 dns.nameserver.firstOrNull ?? 'https://dns.alidns.com/dns-query',
-                detour: 'direct',
                 domainResolver: 'bootstrap-dns',
               ),
               _buildSingBoxDnsServer(
                 'remote-dns',
                 dns.fallback.firstOrNull ?? 'https://dns.google/dns-query',
-                detour: pool.isNotEmpty ? 'proxy' : 'direct',
+                detour: pool.isNotEmpty ? 'proxy' : null,
                 domainResolver: 'local-dns',
               ),
               if (dns.enhancedMode == ProxyDnsEnhancedMode.fakeIp)
@@ -2431,7 +2436,6 @@ class AgentProxyService {
                 ? 'local-dns'
                 : 'remote-dns',
             'strategy': dns.ipv6 ? 'prefer_ipv6' : 'ipv4_only',
-            'independent_cache': true,
           },
         'inbounds': [
           {
@@ -2540,6 +2544,12 @@ class AgentProxyService {
     return const JsonEncoder.withIndent('  ').convert(xrayDoc);
   }
 
+  static String _withMihomoDnsDetour(String raw, String detour) {
+    final s = raw.trim();
+    if (s.isEmpty || s.contains('#')) return s;
+    return '$s#$detour';
+  }
+
   static String _extractSingBoxIpOrHost(String raw) {
     final s = raw.trim();
     if (s.contains('://')) {
@@ -2565,7 +2575,7 @@ class AgentProxyService {
         'server': host,
         if (u != null && u.path.isNotEmpty && u.path != '/dns-query')
           'path': u.path,
-        if (detour != null) 'detour': detour,
+        if (detour != null && detour != 'direct') 'detour': detour,
         if (!isIp && domainResolver != null) 'domain_resolver': domainResolver,
       };
     }
@@ -2577,7 +2587,7 @@ class AgentProxyService {
         'tag': tag,
         'type': 'tls',
         'server': host,
-        if (detour != null) 'detour': detour,
+        if (detour != null && detour != 'direct') 'detour': detour,
         if (!isIp && domainResolver != null) 'domain_resolver': domainResolver,
       };
     }
@@ -2586,7 +2596,7 @@ class AgentProxyService {
       'tag': tag,
       'type': 'udp',
       'server': host,
-      if (detour != null) 'detour': detour,
+      if (detour != null && detour != 'direct') 'detour': detour,
     };
   }
 
@@ -2752,8 +2762,15 @@ class AgentProxyService {
       final wo = pMap['ws-opts'] is Map
           ? (pMap['ws-opts'] as Map).cast<String, dynamic>()
           : const <String, dynamic>{};
+      final woHeaders = wo['headers'] is Map
+          ? (wo['headers'] as Map).cast<String, dynamic>()
+          : const <String, dynamic>{};
       final path = strParam(['path']) ?? wo['path']?.toString() ?? '/';
-      final hostHeader = strParam(['host']) ?? '';
+      final hostHeader =
+          strParam(['host']) ??
+          woHeaders['Host']?.toString().trim() ??
+          woHeaders['host']?.toString().trim() ??
+          '';
       fields.add('network: ws');
       fields.add(
         'ws-opts: {path: ${_yamlQuoted(path)}${hostHeader.isNotEmpty ? ', headers: {Host: ${_yamlQuoted(hostHeader)}}' : ''}}',
@@ -2845,6 +2862,17 @@ class AgentProxyService {
       ];
     }
 
+    bool boolParam(List<String> keys) {
+      for (final k in keys) {
+        final raw = pMap[k];
+        if (raw is bool) return raw;
+        final s = raw?.toString().trim().toLowerCase();
+        if (s == 'true' || s == '1') return true;
+        if (s == 'false' || s == '0') return false;
+      }
+      return false;
+    }
+
     final sec = strParam(['security', 'tls'])?.toLowerCase() ?? '';
     final pbk = strParam(['pbk']) ??
         (pMap['reality-opts'] is Map
@@ -2854,24 +2882,40 @@ class AgentProxyService {
         (pMap['reality-opts'] is Map
             ? (pMap['reality-opts'] as Map)['short-id']?.toString() ?? ''
             : '');
-    if ((sec == 'tls' ||
-            sec == 'reality' ||
-            pbk != null ||
-            pMap['tls'] == true ||
-            n.protocol == ProxyProtocol.trojan ||
-            n.protocol == ProxyProtocol.hysteria2 ||
-            n.protocol == ProxyProtocol.tuic) &&
+    final tlsEnabled = sec == 'tls' ||
+        sec == 'reality' ||
+        pbk != null ||
+        boolParam(['tls']) ||
+        n.protocol == ProxyProtocol.trojan ||
+        n.protocol == ProxyProtocol.hysteria2 ||
+        n.protocol == ProxyProtocol.tuic;
+    if (tlsEnabled &&
         n.protocol != ProxyProtocol.socks5 &&
         n.protocol != ProxyProtocol.http &&
         n.protocol != ProxyProtocol.wireguard) {
       final fp =
           strParam(['fp', 'client-fingerprint']) ?? adv.globalClientFingerprint;
+      final insecure =
+          adv.globalSkipCertVerify ||
+          boolParam(['skip-cert-verify', 'allowInsecure', 'insecure']);
+      final rawAlpn = pMap['alpn'];
+      final alpnList = rawAlpn is List
+          ? rawAlpn.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList()
+          : (strParam(['alpn']) ?? '')
+                .split(',')
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty)
+                .toList();
       out['tls'] = {
         'enabled': true,
         if (strParam(['sni', 'servername', 'host']) != null)
           'server_name': strParam(['sni', 'servername', 'host']),
-        if (adv.globalSkipCertVerify) 'insecure': true,
-        if (fp.isNotEmpty)
+        if (insecure) 'insecure': true,
+        if (alpnList.isNotEmpty) 'alpn': alpnList,
+        // sing-box QUIC protocols (hysteria2 / tuic) forbid uTLS at dial time
+        if (fp.isNotEmpty &&
+            n.protocol != ProxyProtocol.hysteria2 &&
+            n.protocol != ProxyProtocol.tuic)
           'utls': {'enabled': true, 'fingerprint': fp},
         if ((sec == 'reality' || pbk != null) && pbk != null)
           'reality': {'enabled': true, 'public_key': pbk, 'short_id': sid},
@@ -2919,8 +2963,15 @@ class AgentProxyService {
         : const <String, dynamic>{};
     final pbk = pMap['pbk']?.toString() ?? ro['public-key']?.toString() ?? '';
     final sid = pMap['sid']?.toString() ?? ro['short-id']?.toString() ?? '';
+    bool xrayBool(String k) {
+      final raw = pMap[k];
+      if (raw is bool) return raw;
+      final s = raw?.toString().trim().toLowerCase();
+      return s == 'true' || s == '1';
+    }
+
     final rawSec = pMap['security']?.toString().toLowerCase() ??
-        (pMap['tls'] == true ? 'tls' : '');
+        (xrayBool('tls') ? 'tls' : '');
     final sec = pbk.isNotEmpty ? 'reality' : rawSec;
     final net = pMap['type']?.toString().toLowerCase() ??
         pMap['network']?.toString().toLowerCase() ??
@@ -2980,7 +3031,11 @@ class AgentProxyService {
         if (sec.isNotEmpty) 'security': sec,
         if (sec == 'tls')
           'tlsSettings': {
-            'allowInsecure': adv.globalSkipCertVerify,
+            'allowInsecure':
+                adv.globalSkipCertVerify ||
+                xrayBool('skip-cert-verify') ||
+                xrayBool('allowInsecure') ||
+                xrayBool('insecure'),
             if (sni.isNotEmpty) 'serverName': sni,
             if (fp.isNotEmpty) 'fingerprint': fp,
           },
@@ -2992,11 +3047,21 @@ class AgentProxyService {
             if (sid.isNotEmpty) 'shortId': sid,
           },
         if (net == 'ws')
-          'wsSettings': {
-            'path': pMap['path']?.toString() ?? wo['path']?.toString() ?? '/',
-            if ((pMap['host']?.toString() ?? '').isNotEmpty)
-              'headers': {'Host': pMap['host'].toString()},
-          },
+          'wsSettings': () {
+            final woHeaders = wo['headers'] is Map
+                ? (wo['headers'] as Map).cast<String, dynamic>()
+                : const <String, dynamic>{};
+            final hostHdr =
+                (pMap['host']?.toString() ?? '').trim().isNotEmpty
+                    ? pMap['host'].toString().trim()
+                    : (woHeaders['Host']?.toString().trim() ??
+                          woHeaders['host']?.toString().trim() ??
+                          '');
+            return {
+              'path': pMap['path']?.toString() ?? wo['path']?.toString() ?? '/',
+              if (hostHdr.isNotEmpty) 'headers': {'Host': hostHdr},
+            };
+          }(),
         if (net == 'grpc')
           'grpcSettings': {
             'serviceName':
@@ -3114,13 +3179,15 @@ class AgentProxyService {
   static Future<bool> _waitForLocalPortListening(
     int port,
     Process proc, {
-    Duration timeout = const Duration(milliseconds: 2400),
+    Duration timeout = const Duration(seconds: 25),
+    VoidCallback? onPoll,
   }) async {
     var exited = false;
     unawaited(proc.exitCode.then((_) => exited = true));
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
       if (exited) return false;
+      onPoll?.call();
       try {
         final s = await Socket.connect(
           InternetAddress.loopbackIPv4,
@@ -3130,7 +3197,7 @@ class AgentProxyService {
         await s.close();
         return true;
       } catch (_) {}
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
     }
     return false;
   }
@@ -3339,22 +3406,40 @@ class AgentProxyService {
       );
       _desktopProcess = proc;
       _stdoutSub = proc.stdout
-          .transform(utf8.decoder)
+          .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
           .listen(_appendLog);
       _stderrSub = proc.stderr
-          .transform(utf8.decoder)
+          .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
           .listen(_appendLog);
 
-      final listening = await _waitForLocalPortListening(ports.mixed, proc);
+      statusMessage.value = '正在启动 ${cfg.activeCore.label}...';
+      final listening = await _waitForLocalPortListening(
+        ports.mixed,
+        proc,
+        onPoll: () {
+          if (runtimeLogs.isNotEmpty) {
+            final last = runtimeLogs.last;
+            if (last.contains('GeoSite') ||
+                last.contains('GeoIP') ||
+                last.contains('MMDB') ||
+                last.contains('download')) {
+              statusMessage.value = '正在拉取地理规则库并初始化内核，请稍候...';
+            }
+          }
+        },
+      );
       if (!listening) {
         _desktopProcess = null;
         try {
           proc.kill();
         } catch (_) {}
         isRunning.value = false;
-        final tail = runtimeLogs.isNotEmpty ? ' · ${runtimeLogs.last}' : '';
+        final usefulLogs = runtimeLogs.where(
+          (l) => !l.contains('内核未能在') && !l.contains('启动内核失败'),
+        );
+        final tail = usefulLogs.isNotEmpty ? ' · ${usefulLogs.last}' : '';
         statusMessage.value = '内核未能在 127.0.0.1:${ports.mixed} 就绪$tail';
         _appendLog(statusMessage.value);
         return (ok: false, message: statusMessage.value);
