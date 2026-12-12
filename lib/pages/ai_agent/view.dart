@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:PiliPlus/ai_agent/core/context_compactor.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/prompts/agent_prompts.dart';
 import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
 import 'package:PiliPlus/common/widgets/motion_widgets.dart';
 import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
@@ -1721,7 +1722,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 Expanded(
                   child: Text(
                     isLogin
-                        ? 'UID ${Accounts.main.mid} 已连接'
+                        ? '${snap['self_name'] ?? 'UID ${Accounts.main.mid}'} 已连接'
                         : '账号未登录（仅可读）',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1753,6 +1754,19 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 fontSize: 11,
               ),
             ),
+            if (snap['container_summary'] != null ||
+                snap['proxy_summary'] != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                '环境: 容器${snap['container_summary'] ?? '关'} · 代理${snap['proxy_summary'] ?? '关'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontSize: 10.5,
+                ),
+              ),
+            ],
             if (nextSec != null) ...[
               const SizedBox(height: 4),
               Text(
@@ -2242,44 +2256,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
   }
 
   Widget _buildWelcomeEmptyState(ThemeData theme, ColorScheme cs) {
-    final starters = [
-      (
-        icon: Icons.mark_unread_chat_alt_outlined,
-        title: '巡检未读与一键处理',
-        desc: '读取当前 @我、回复、私信并生成高情商回复方案',
-        prompt: '请先调用 bili_get_client_state(refresh_notices: true) 和 bili_get_notifications，帮我总结最新未读评论/@/私信，并给出逐条回复建议。',
-      ),
-      (
-        icon: Icons.local_fire_department_outlined,
-        title: '全站实时热门与分区洞察',
-        desc: '拉取 B 站实时热门榜与当前细分 V2 分区趋势',
-        prompt: '请调用 bili_get_hot_and_partition_videos 查看当前 B 站综合热门前 10 条（含实时分区标签），帮我分析今天最火的内容选题。',
-      ),
-      (
-        icon: Icons.smart_display_outlined,
-        title: '实时深度看视频',
-        desc: '结合在线人数、高能弹幕、字幕与视频关键帧分析内容',
-        prompt: '请先检查我当前正在播放的视频（bili_get_client_state）；如果正在播放，就拉取它的实时在线人数、高频弹幕与 AI 字幕并做深度总结。',
-      ),
-      (
-        icon: Icons.video_settings_outlined,
-        title: '投稿数据与智能分区诊断',
-        desc: '查看最近稿件实时数据并推荐最合适的细分投稿分区',
-        prompt: '请帮我列出创作中心最新稿件与详细数据，分析播放/点赞/投币表现，并检查稿件分区是否最优。',
-      ),
-      (
-        icon: Icons.subtitles_outlined,
-        title: '字幕逐字稿与高能片段导出',
-        desc: '提取完整字幕文本、15秒高能弹幕峰与 SponsorBlock 并写入工作区',
-        prompt: '请检查我当前播放的视频（若未播放请从观看历史选最近一条），用 bili_get_video_danmaku_and_subtitle 提取完整字幕全文、高能弹幕热点和 SponsorBlock 片段，保存为 workspace://video_notes.md 并汇报。',
-      ),
-      (
-        icon: Icons.schedule_send_outlined,
-        title: '规划执行、定时任务与自创技能',
-        desc: '拆解步骤清单、创建后台周期 Cron 巡检或编写专属 Skill',
-        prompt: '请先调用 update_plan 展示你的规划能力，并查看我当前的 workspace:// 文件列表与定时任务状态（schedule_agent_task），推荐 2 个适合我日常 B 站使用的自动化巡检方案。',
-      ),
-    ];
+    final starters = AgentPromptPresets.allSlashAndWelcomePresets
+        .where((e) => e.showInWelcome && e.promptTemplate != null)
+        .toList();
 
     return Center(
       child: SingleChildScrollView(
@@ -2330,64 +2309,49 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 children: starters.map((s) {
                   return SizedBox(
                     width: 320,
-                    child: Material(
-                      color: cs.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () => _sendMessage(s.prompt),
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: cs.outlineVariant.withValues(alpha: 0.45),
+                    child: DesignSurfaceCard(
+                      padding: const EdgeInsets.all(14),
+                      onTap: () => _sendMessage(s.promptTemplate!),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: cs.primaryContainer,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: DesignThemeIcon.adapt(
+                              Icon(
+                                s.icon,
+                                size: 18,
+                                color: cs.onPrimaryContainer,
+                              ),
                             ),
                           ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: cs.primaryContainer,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: DesignThemeIcon.adapt(
-                                  Icon(
-                                    s.icon,
-                                    size: 18,
-                                    color: cs.onPrimaryContainer,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.title,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: cs.onSurface,
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      s.title,
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            color: cs.onSurface,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      s.desc,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ],
+                                const SizedBox(height: 3),
+                                Text(
+                                  s.desc,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   );
@@ -3418,6 +3382,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
             valueListenable: _inputCtr,
             builder: (context, val, _) => ComposerAutocompleteOverlay(
               inputText: val.text,
+              skills: _ctr.skillRegistry.skills,
               onSelect: (item) => unawaited(_handleAutocompleteSelect(item)),
             ),
           ),
@@ -3594,27 +3559,21 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     );
                     _inputFocus.requestFocus();
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: '请帮我巡检当前 B 站所有未读消息、@与私信，汇总重要互动并准备批量回复。',
-                      child: Text('/triage 巡检未读与互动'),
-                    ),
-                    PopupMenuItem(
-                      value: '请启动多线程并发回复工具，安全处理未读评论与私信（避开高风险内容）。',
-                      child: Text('/burst 多线程并发回复'),
-                    ),
-                    PopupMenuItem(
-                      value: '请获取我当前的 B 站创作中心最新稿件详细数据与热门视频榜单，并推荐下一个高潜选题和 V2 分区。',
-                      child: Text('/creator 创作数据与选题诊断'),
-                    ),
-                    PopupMenuItem(
-                      value: '请深度观看我当前播放的视频（结合实时在线、高频弹幕、字幕与抽帧），给出重点时间轴和精彩槽点。',
-                      child: Text('/watch 深度看当前视频'),
-                    ),
-                    PopupMenuItem(
-                      value: '请读取热门榜各分区占比与新分区标签（tid_v2），帮我的视频标题与标签推荐最合适的投稿分区。',
-                      child: Text('/partition 智能识别投稿分区'),
-                    ),
+                  itemBuilder: (_) => [
+                    for (final preset in AgentPromptPresets
+                        .allSlashAndWelcomePresets
+                        .where(
+                          (e) =>
+                              e.showInQuickMenu && e.promptTemplate != null,
+                        ))
+                      PopupMenuItem(
+                        value: preset.promptTemplate!,
+                        child: Text(
+                          preset.title.startsWith('/')
+                              ? preset.title
+                              : '${preset.trigger} ${preset.title}',
+                        ),
+                      ),
                   ],
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -3654,26 +3613,30 @@ class _AiAgentPageState extends State<AiAgentPage> {
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
-                          for (final item in const [
-                            ('总结未读互动', '请帮我汇总当前未读通知、评论与私信中的重点内容，给出优先处理建议。'),
-                            ('分析热榜趋势', '请抓取当前 B 站热门榜，拆解热门主题分布并推荐高潜力选题。'),
-                            ('深度看视频', '请结合弹幕、字幕与关键帧，深度梳理我正在看的视频内容。'),
-                            ('演练沙箱清理', '请列出待审核的工作区沙箱演练动作并检查是否存在风险操作。'),
-                          ])
+                          for (final item in AgentPromptPresets
+                              .allSlashAndWelcomePresets
+                              .where(
+                                (e) =>
+                                    e.showInQuickBar &&
+                                    e.promptTemplate != null,
+                              ))
                             Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: DesignActionChip(
                                 label: Text(
-                                  item.$1,
+                                  item.title,
                                   style: theme.textTheme.labelSmall,
                                 ),
                                 onPressed: generating
                                     ? null
                                     : () {
-                                        _inputCtr.text = item.$2;
+                                        _inputCtr.text = item.promptTemplate!;
                                         _inputCtr.selection =
                                             TextSelection.fromPosition(
-                                          TextPosition(offset: item.$2.length),
+                                          TextPosition(
+                                            offset:
+                                                item.promptTemplate!.length,
+                                          ),
                                         );
                                         _inputFocus.requestFocus();
                                       },

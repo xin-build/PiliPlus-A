@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -34,17 +35,32 @@ class SearchText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     late final colorScheme = ColorScheme.of(context);
+    final tokens = AppDesign.of(context);
     final hasLongPress = onLongPress != null;
-    return Material(
-      color: bgColor ?? colorScheme.onInverseSurface,
-      borderRadius: borderRadius,
-      child: InkWell(
-        onTap: () => onTap?.call(text),
+    final Color defaultBg = tokens.isFluent
+        ? tokens.sidebarColor
+        : (tokens.isMiuix
+              ? tokens.elevatedFillColor
+              : colorScheme.onInverseSurface);
+    final ShapeBorder? chipShape = tokens.isFluent
+        ? RoundedRectangleBorder(
+            borderRadius: borderRadius,
+            side: BorderSide(color: tokens.hairlineColor),
+          )
+        : (tokens.useSquircle
+              ? RoundedSuperellipseBorder(borderRadius: borderRadius)
+              : null);
+    return Semantics(
+      button: onTap != null,
+      child: DesignInteractive(
+        backgroundColor: bgColor ?? defaultBg,
+        borderRadius: borderRadius,
+        shape: chipShape,
+        onTap: onTap == null ? null : () => onTap?.call(text),
         onLongPress: hasLongPress ? () => onLongPress!(text) : null,
         onSecondaryTap: hasLongPress && !PlatformUtils.isMobile
             ? () => onLongPress!(text)
             : null,
-        borderRadius: borderRadius,
         child: Padding(
           padding: padding,
           child: Text(

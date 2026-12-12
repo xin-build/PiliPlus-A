@@ -503,7 +503,7 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                           Text(
                             '预计应付: ¥$subtotal',
                             style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                              color: const Color(0xFFFF6699),
+                              color: Theme.of(ctx).colorScheme.primary,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -896,7 +896,7 @@ class _MallItemDetailPanelState extends State<MallItemDetailPanel> {
                   Text(
                     priceText.isNotEmpty ? '¥$priceText' : '价格同步中',
                     style: theme.textTheme.headlineSmall?.copyWith(
-                      color: const Color(0xFFFF6699),
+                      color: cs.primary,
                       fontWeight: FontWeight.w900,
                     ),
                   ),

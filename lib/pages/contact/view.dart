@@ -4,6 +4,7 @@ import 'package:PiliPlus/pages/fan/view.dart';
 import 'package:PiliPlus/pages/follow/child/child_view.dart';
 import 'package:PiliPlus/pages/follow_search/view.dart';
 import 'package:PiliPlus/pages/share/view.dart' show UserModel;
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
@@ -49,7 +50,7 @@ class _ContactPageState extends State<ContactPage>
           IconButton(
             onPressed: () async {
               final UserModel? userModel = await Navigator.of(context).push(
-                GetPageRoute(
+                AppGetPageRoute(
                   page: () => FollowSearchPage(
                     mid: mid,
                     isFromSelect: widget.isFromSelect,

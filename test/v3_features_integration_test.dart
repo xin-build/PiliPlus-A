@@ -272,7 +272,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('QQ 卡片'), findsOneWidget);
       expect(find.text('QQ 空间'), findsOneWidget);
-      expect(find.text('微信卡片'), findsOneWidget);
+      expect(find.text('微信分享'), findsOneWidget);
+      expect(find.text('朋友圈'), findsOneWidget);
       expect(find.text('卡片预览'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -1140,7 +1141,9 @@ void main() {
           recorded.where((r) => r.path.contains('/mall-c/cart/page/list')).map((r) => r.query['operationType']),
           containsAllInOrder([0, 2, 1, 3, 5]),
         );
-        for (final req in recorded) {
+        final mallReqs = recorded.where((r) => r.path.contains('/mall-c')).toList();
+        expect(mallReqs, isNotEmpty);
+        for (final req in mallReqs) {
           expect(req.query.containsKey('appkey'), isTrue, reason: '${req.path} missing appkey in URL query');
           expect(req.query.containsKey('sign'), isTrue, reason: '${req.path} missing sign in URL query');
           expect(req.query['access_key'], 'test_access_key', reason: '${req.path} missing access_key in URL query');

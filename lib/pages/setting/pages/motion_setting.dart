@@ -386,6 +386,30 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                     ),
                     const Divider(height: 1),
                     DesignSwitchListTile(
+                      title: const Text('预见式返回动画 (Android 14+ & 全端)'),
+                      subtitle: const Text('系统手势与子页返回时呈现跟手缩放圆角与底层视差透视'),
+                      value: AppMotion.predictiveBackEnabled,
+                      onChanged: enabled
+                          ? (v) => _updatePref(
+                              SettingBoxKey.motionPredictiveBack,
+                              v,
+                            )
+                          : null,
+                    ),
+                    if (enabled && AppMotion.predictiveBackEnabled) ...[
+                      const Divider(height: 1),
+                      DesignSwitchListTile(
+                        title: const Text('屏幕左边缘侧滑预见返回'),
+                        subtitle: const Text('在子页面左边缘向右拖滑直接触发线性跟手缩放返回预览'),
+                        value: AppMotion.edgeSwipeBackEnabled,
+                        onChanged: (v) => _updatePref(
+                          SettingBoxKey.motionEdgeSwipeBack,
+                          v,
+                        ),
+                      ),
+                    ],
+                    const Divider(height: 1),
+                    DesignSwitchListTile(
                       title: const Text('共享元素 Hero 动画'),
                       subtitle: const Text('点击看图及画廊放大时平滑衔接原位置缩放过渡'),
                       value: Pref.motionHeroEnabled,

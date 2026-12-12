@@ -87,7 +87,6 @@ class _SearchResultPageState extends State<SearchResultPage>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tokens = AppDesign.of(context);
     void openSearchEditor() {
       if (_isFromSearch) {
@@ -104,8 +103,8 @@ class _SearchResultPageState extends State<SearchResultPage>
         titleSpacing: 6,
         shape: Border(
           bottom: BorderSide(
-            color: theme.dividerColor.withValues(alpha: 0.08),
-            width: 1,
+            color: tokens.hairlineColor,
+            width: tokens.isFluent ? 1 : 0.6,
           ),
         ),
         title: DesignSearchBox(
@@ -126,14 +125,15 @@ class _SearchResultPageState extends State<SearchResultPage>
               controller: _tabController,
               tabs: activeValues
                   .map(
-                    (item) => Obx(
-                      () {
+                    (item) => Tab(
+                      child: Obx(() {
                         int count = _searchResultController.count[item] ?? -1;
-                        return Tab(
-                          text:
-                              '${item.label}${count != -1 ? ' ${count > 99 ? '99+' : count}' : ''}',
+                        return Text(
+                          '${item.label}${count != -1 ? ' ${count > 99 ? '99+' : count}' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         );
-                      },
+                      }),
                     ),
                   )
                   .toList(),

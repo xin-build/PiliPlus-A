@@ -20,6 +20,21 @@ import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+T _resolvePodcastController<T extends GetxController>(
+  T Function() create, {
+  required String? explicitTag,
+  required String fallbackTag,
+}) {
+  if (explicitTag == null && Get.isRegistered<T>()) {
+    return Get.find<T>();
+  }
+  final effectiveTag = explicitTag ?? fallbackTag;
+  if (Get.isRegistered<T>(tag: effectiveTag)) {
+    return Get.find<T>(tag: effectiveTag);
+  }
+  return Get.put<T>(create(), tag: effectiveTag);
+}
+
 class PodcastPage extends StatefulWidget {
   const PodcastPage({super.key, this.controllerTag});
 
@@ -38,10 +53,12 @@ class _PodcastPageState extends State<PodcastPage>
   bool _showOnlineSearch = false;
   late final String _effectiveTag =
       widget.controllerTag ?? 'podcast_${identityHashCode(this)}';
-  late final PodcastSearchController _searchController = Get.put(
-    PodcastSearchController(),
-    tag: _effectiveTag,
-  );
+  late final PodcastSearchController _searchController =
+      _resolvePodcastController(
+        PodcastSearchController.new,
+        explicitTag: widget.controllerTag,
+        fallbackTag: _effectiveTag,
+      );
 
   @override
   void initState() {
@@ -201,15 +218,18 @@ class _PodcastPageState extends State<PodcastPage>
                       controller: _tabController,
                       children: [
                         _PickFeedTab(
-                          controllerTag: _effectiveTag,
+                          explicitTag: widget.controllerTag,
+                          fallbackTag: _effectiveTag,
                           filterQuery: _filterQuery,
                         ),
                         _RcmdPlaylistTab(
-                          controllerTag: _effectiveTag,
+                          explicitTag: widget.controllerTag,
+                          fallbackTag: _effectiveTag,
                           filterQuery: _filterQuery,
                         ),
                         _LibraryTab(
-                          controllerTag: _effectiveTag,
+                          explicitTag: widget.controllerTag,
+                          fallbackTag: _effectiveTag,
                           filterQuery: _filterQuery,
                         ),
                       ],
@@ -358,8 +378,8 @@ class _OnlinePodcastSearchView extends StatelessWidget {
                               controller.onLoadMore();
                             }
                             final SearchVideoItemModel item = response[index];
-                            return Card(
-                              margin: EdgeInsets.zero,
+                            return DesignSurfaceCard(
+                              padding: EdgeInsets.zero,
                               child: _PodcastTrackTile(
                                 cover: item.cover ?? '',
                                 title: item.title,
@@ -396,9 +416,14 @@ class _OnlinePodcastSearchView extends StatelessWidget {
 }
 
 class _PickFeedTab extends StatefulWidget {
-  const _PickFeedTab({this.controllerTag, required this.filterQuery});
+  const _PickFeedTab({
+    this.explicitTag,
+    required this.fallbackTag,
+    required this.filterQuery,
+  });
 
-  final String? controllerTag;
+  final String? explicitTag;
+  final String fallbackTag;
   final RxString filterQuery;
 
   @override
@@ -407,9 +432,10 @@ class _PickFeedTab extends StatefulWidget {
 
 class _PickFeedTabState extends State<_PickFeedTab>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  late final PodcastPickController _controller = Get.put(
-    PodcastPickController(),
-    tag: widget.controllerTag,
+  late final PodcastPickController _controller = _resolvePodcastController(
+    PodcastPickController.new,
+    explicitTag: widget.explicitTag,
+    fallbackTag: widget.fallbackTag,
   );
 
   @override
@@ -506,82 +532,81 @@ class _PickCardView extends StatelessWidget {
     if (archives.isEmpty) {
       return const SizedBox.shrink();
     }
-    final tokens = AppDesign.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      color: tokens.cardColor,
-      shape: tokens.cardShape(),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                DesignThemeIcon.adapt(
-                  Icon(
-                    Icons.graphic_eq_rounded,
-                    size: 18,
-                    color: theme.colorScheme.primary,
-                  ),
+    return DesignSurfaceCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              DesignThemeIcon.adapt(
+                Icon(
+                  Icons.graphic_eq_rounded,
+                  size: 18,
+                  color: theme.colorScheme.primary,
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    header?.title.isNotEmpty == true
-                        ? header!.title
-                        : (card.cardName.isNotEmpty ? card.cardName : '精选播单'),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (archives.isNotEmpty)
-                  TextButton.icon(
-                    onPressed: () =>
-                        PodcastLauncher.playPickArchive(card, archives.first.arc),
-                    icon: DesignThemeIcon.adapt(
-                      const Icon(Icons.play_arrow_rounded, size: 18),
-                    ),
-                    label: const Text('连播'),
-                  ),
-              ],
-            ),
-            if (header != null && header.desc.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
                 child: Text(
-                  header.desc,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.outline,
+                  header?.title.isNotEmpty == true
+                      ? header!.title
+                      : (card.cardName.isNotEmpty ? card.cardName : '精选播单'),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-            ...archives.map((mod) {
-              final arc = mod.arc;
-              return _PodcastTrackTile(
-                cover: arc.cover,
-                title: arc.title,
-                author: arc.owner.name,
-                duration: arc.duration.toInt(),
-                viewText: arc.statView > 0
-                    ? NumUtils.numFormat(arc.statView)
-                    : arc.statViewVtText,
-                reason: mod.pickReason,
-                onTap: () => PodcastLauncher.playPickArchive(card, arc),
-              );
-            }),
-          ],
-        ),
+              if (archives.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () =>
+                      PodcastLauncher.playPickArchive(card, archives.first.arc),
+                  icon: DesignThemeIcon.adapt(
+                    const Icon(Icons.play_arrow_rounded, size: 18),
+                  ),
+                  label: const Text('连播'),
+                ),
+            ],
+          ),
+          if (header != null && header.desc.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                header.desc,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.outline,
+                ),
+              ),
+            ),
+          ...archives.map((mod) {
+            final arc = mod.arc;
+            return _PodcastTrackTile(
+              cover: arc.cover,
+              title: arc.title,
+              author: arc.owner.name,
+              duration: arc.duration.toInt(),
+              viewText: arc.statView > 0
+                  ? NumUtils.numFormat(arc.statView)
+                  : arc.statViewVtText,
+              reason: mod.pickReason,
+              onTap: () => PodcastLauncher.playPickArchive(card, arc),
+            );
+          }),
+        ],
       ),
     );
   }
 }
 
 class _RcmdPlaylistTab extends StatefulWidget {
-  const _RcmdPlaylistTab({this.controllerTag, required this.filterQuery});
+  const _RcmdPlaylistTab({
+    this.explicitTag,
+    required this.fallbackTag,
+    required this.filterQuery,
+  });
 
-  final String? controllerTag;
+  final String? explicitTag;
+  final String fallbackTag;
   final RxString filterQuery;
 
   @override
@@ -590,9 +615,10 @@ class _RcmdPlaylistTab extends StatefulWidget {
 
 class _RcmdPlaylistTabState extends State<_RcmdPlaylistTab>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  late final PodcastRcmdController _controller = Get.put(
-    PodcastRcmdController(),
-    tag: widget.controllerTag,
+  late final PodcastRcmdController _controller = _resolvePodcastController(
+    PodcastRcmdController.new,
+    explicitTag: widget.explicitTag,
+    fallbackTag: widget.fallbackTag,
   );
 
   @override
@@ -733,74 +759,67 @@ class _RcmdPlaylistTabState extends State<_RcmdPlaylistTab>
                     final tokens = AppDesign.of(context);
                     return SizedBox(
                       width: 210,
-                      child: Card(
-                        margin: EdgeInsets.zero,
+                      child: DesignSurfaceCard(
                         color: tokens.isMaterial
                             ? cs.surfaceContainerLow
                             : tokens.cardColor,
-                        shape: tokens.cardShape(),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(tokens.cardRadius),
-                          onTap: () => _onTapTopCard(tc),
-                          child: Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Row(
-                              children: [
-                                if (thumb.isNotEmpty)
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: NetworkImgLayer(
-                                      src: thumb,
-                                      width: 48,
-                                      height: 48,
-                                    ),
-                                  )
-                                else
-                                  CircleAvatar(
-                                    radius: 22,
-                                    backgroundColor: cs.primaryContainer,
-                                    child: DesignThemeIcon.adapt(
-                                      Icon(
-                                        Icons.headphones_rounded,
-                                        color: cs.primary,
-                                        size: 20,
-                                      ),
-                                    ),
-                                  ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        tc.title.isNotEmpty
-                                            ? tc.title
-                                            : '快捷入口',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      if (subText.isNotEmpty)
-                                        Text(
-                                          subText,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                        ),
-                                    ],
+                        padding: const EdgeInsets.all(8),
+                        onTap: () => _onTapTopCard(tc),
+                        child: Row(
+                          children: [
+                            if (thumb.isNotEmpty)
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: NetworkImgLayer(
+                                  src: thumb,
+                                  width: 48,
+                                  height: 48,
+                                ),
+                              )
+                            else
+                              CircleAvatar(
+                                radius: 22,
+                                backgroundColor: cs.primaryContainer,
+                                child: DesignThemeIcon.adapt(
+                                  Icon(
+                                    Icons.headphones_rounded,
+                                    color: cs.primary,
+                                    size: 20,
                                   ),
                                 ),
-                              ],
+                              ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    tc.title.isNotEmpty
+                                        ? tc.title
+                                        : '快捷入口',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (subText.isNotEmpty)
+                                    Text(
+                                      subText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     );
@@ -865,9 +884,14 @@ class _RcmdPlaylistTabState extends State<_RcmdPlaylistTab>
 }
 
 class _LibraryTab extends StatefulWidget {
-  const _LibraryTab({this.controllerTag, required this.filterQuery});
+  const _LibraryTab({
+    this.explicitTag,
+    required this.fallbackTag,
+    required this.filterQuery,
+  });
 
-  final String? controllerTag;
+  final String? explicitTag;
+  final String fallbackTag;
   final RxString filterQuery;
 
   @override
@@ -876,13 +900,15 @@ class _LibraryTab extends StatefulWidget {
 
 class _LibraryTabState extends State<_LibraryTab>
     with AutomaticKeepAliveClientMixin, GridMixin {
-  late final PodcastHistoryController _historyCtr = Get.put(
-    PodcastHistoryController(),
-    tag: widget.controllerTag,
+  late final PodcastHistoryController _historyCtr = _resolvePodcastController(
+    PodcastHistoryController.new,
+    explicitTag: widget.explicitTag,
+    fallbackTag: widget.fallbackTag,
   );
-  late final PodcastFavController _favCtr = Get.put(
-    PodcastFavController(),
-    tag: widget.controllerTag,
+  late final PodcastFavController _favCtr = _resolvePodcastController(
+    PodcastFavController.new,
+    explicitTag: widget.explicitTag,
+    fallbackTag: widget.fallbackTag,
   );
   bool _showHistory = true;
 
@@ -1017,8 +1043,8 @@ class _LibraryTabState extends State<_LibraryTab>
                       separatorBuilder: (_, _) => const SizedBox(height: 6),
                       itemBuilder: (context, index) {
                         final folder = filtered[index];
-                        return Card(
-                          margin: EdgeInsets.zero,
+                        return DesignSurfaceCard(
+                          padding: EdgeInsets.zero,
                           child: ListTile(
                             leading: NetworkImgLayer(
                               src: folder.cover,
@@ -1222,8 +1248,8 @@ class _DetailTrackCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Obx(() {
       final activeCtr = AudioController.activeInstance.value;
-      return Card(
-        margin: EdgeInsets.zero,
+      return DesignSurfaceCard(
+        padding: EdgeInsets.zero,
         child: _PodcastTrackTile(
           cover: item.arc.cover,
           title: item.arc.title,

@@ -511,7 +511,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField).last, '/sch');
       await tester.pump();
-      expect(find.text('/schedule 查看或创建定时任务'), findsOneWidget);
+      expect(find.text('/schedule 规划执行、定时任务与自创技能'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField).last, '/fil');
       await tester.pump();
@@ -519,7 +519,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField).last, '/sub');
       await tester.pump();
-      expect(find.text('/subtitles 提取当前或指定视频字幕全文'), findsOneWidget);
+      expect(find.text('/subtitles 字幕逐字稿与高能片段导出'), findsOneWidget);
 
       // Verify live plan checklist renders in streaming bubble
       ctr.currentPlanSteps.assignAll(const [

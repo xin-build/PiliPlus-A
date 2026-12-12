@@ -942,10 +942,10 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
                   children: [
                     if (_usingFallbackPartitions) ...[
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        color: cs.secondaryContainer.withValues(alpha: 0.65),
-                        child: Padding(
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: DesignSurfaceCard(
+                          color: cs.secondaryContainer.withValues(alpha: 0.65),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 10,

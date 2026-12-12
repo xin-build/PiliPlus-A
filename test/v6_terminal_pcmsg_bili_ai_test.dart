@@ -5,25 +5,36 @@ import 'dart:typed_data' show Uint8List;
 
 import 'package:PiliPlus/ai_agent/container/container_models.dart';
 import 'package:PiliPlus/ai_agent/container/debian_container_service.dart';
+import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/prompts/agent_prompts.dart';
+import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
 import 'package:PiliPlus/common/widgets/ai_account_badge.dart';
+import 'package:PiliPlus/common/widgets/custom_icon.dart';
+import 'package:PiliPlus/common/widgets/share/analytics_share_poster.dart';
 import 'package:PiliPlus/http/init.dart';
+import 'package:PiliPlus/http/share.dart';
 import 'package:PiliPlus/models/common/theme/ui_design_style.dart';
 import 'package:PiliPlus/models/member/info.dart';
 import 'package:PiliPlus/models/user/info.dart';
+import 'package:PiliPlus/models_new/mall/mall_models.dart';
+import 'package:PiliPlus/models_new/search/search_trending/list.dart';
 import 'package:PiliPlus/models_new/space/space/card.dart';
 import 'package:PiliPlus/models_new/space/space/data.dart';
 import 'package:PiliPlus/models_new/space/space/pr_info.dart';
 import 'package:PiliPlus/models_new/space/space/sys_notice.dart';
 import 'package:PiliPlus/pages/ai_agent/widgets/container_terminal.dart';
+import 'package:PiliPlus/pages/search/widgets/hot_keyword.dart';
 import 'package:PiliPlus/pages/whisper/view.dart';
 import 'package:PiliPlus/plugin/pl_player/models/speed_lock_hint.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/speed_lock_arrows.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/services/msg_notice_service.dart';
+import 'package:PiliPlus/services/share_card_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -658,6 +669,221 @@ void main() {
       expect(
         miuixDark.switchTheme.thumbIcon?.resolve({WidgetState.selected}),
         isNull,
+      );
+    });
+
+    testWidgets('Coin icon never falls back to ID or linear_scale and paints custom coin glyph across all themes', (
+      tester,
+    ) async {
+      expect(AppThemeIcons.materialFor(AppIconRole.coin), isNot(Icons.linear_scale));
+      expect(AppThemeIcons.materialFor(AppIconRole.coin), isNot(CustomIcons.identifier_circle));
+
+      for (final style in UiDesignStyle.values) {
+        await AppDesign.setStyle(style);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeUtils.getThemeData(
+              colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+              isDynamic: false,
+              isDark: true,
+            ),
+            home: const Scaffold(
+              body: Center(
+                child: DesignThemeIcon(role: AppIconRole.coin, selected: true),
+              ),
+            ),
+          ),
+        );
+        expect(find.byType(CustomPaint), findsAtLeastNWidgets(1));
+      }
+    });
+
+    testWidgets('SliverHotKeyword wraps _HotKeywordGrid in SliverToBoxAdapter and DesignTabBar tracks dynamic width', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                SliverHotKeyword(
+                  hotSearchList: [
+                    SearchTrendingItemModel(keyword: 'Flutter', showName: 'Flutter 3.47'),
+                    SearchTrendingItemModel(keyword: 'Rust', showName: 'Rust 异步实战'),
+                  ],
+                  onClick: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Flutter 3.47'), findsOneWidget);
+      expect(find.text('Rust 异步实战'), findsOneWidget);
+
+      final countObs = (-1).obs;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DefaultTabController(
+            length: 2,
+            child: Scaffold(
+              body: DesignTabBar(
+                isScrollable: true,
+                tabs: [
+                  Tab(
+                    child: Obx(
+                      () => Text('综合${countObs.value >= 0 ? ' ${countObs.value}+' : ''}'),
+                    ),
+                  ),
+                  const Tab(text: '番剧'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      countObs.value = 99;
+      await tester.pumpAndSettle();
+      expect(find.text('综合 99+'), findsOneWidget);
+    });
+
+    test('Terminal stripAnsi, custom virtual key config, and su user stack work cleanly', () async {
+      expect(
+        TerminalAnsiParser.stripAnsi('\x1B[1;32mSuccess\x1B[0m \x1B[31mDone\x1B[0m'),
+        'Success Done',
+      );
+      final cfg = const ContainerConfig(
+        virtualKeyTwoRows: true,
+        terminalPageSize: 160,
+        customVirtualKeys: [
+          TerminalVirtualKeySpec(
+            id: 'k1',
+            label: 'whoami',
+            payload: 'whoami',
+            autoSubmit: true,
+          ),
+        ],
+      );
+      final roundTrip = ContainerConfig.fromJson(cfg.toJson());
+      expect(roundTrip.virtualKeyTwoRows, isTrue);
+      expect(roundTrip.terminalPageSize, 160);
+      expect(roundTrip.customVirtualKeys.first.label, 'whoami');
+
+      final svc = DebianContainerService.instance;
+      await svc.setEnabled(true);
+      DebianContainerService.testExecutorOverride = (
+        cmd, {
+        env = const {},
+        timeout = const Duration(seconds: 60),
+        workingDir,
+      }) async =>
+          const ContainerExecResult(
+            exitCode: 0,
+            stdout: 'nobody:/nonexistent',
+            stderr: '',
+            durationMs: 1,
+          );
+      final s = svc.createTerminalSession(title: 'su-test');
+      await svc.runTerminalCommand('su nobody', sessionId: s.id);
+      expect(svc.activeTerminalSession.currentUser, 'nobody');
+      expect(svc.activeTerminalSession.userStack, contains('root'));
+      await svc.runTerminalCommand('exit', sessionId: s.id);
+      expect(svc.activeTerminalSession.currentUser, 'root');
+      await svc.closeTerminalSession(s.id);
+    });
+
+    test('MallOrderItem, MallOrderDetailData, PredictiveBack, AgentPrompts, and ShareCardService regressions', () async {
+      final listOrder = MallOrderItem.fromJson({
+        'order_id': 8001,
+        'showMoneyDesc': '1件商品 合计:',
+        'pay_money': 5800,
+        'status_name': '已完成',
+      });
+      expect(listOrder.totalMoneyDesc, '¥58.00');
+
+      final noPriceOrder = MallOrderItem.fromJson({
+        'order_id': 8002,
+        'showMoneyDesc': '1件商品 合计:',
+      });
+      expect(noPriceOrder.totalMoneyDesc, isEmpty);
+
+      final detailOrder = MallOrderDetailData.fromJson({
+        'vo': {
+          'orderId': 8001,
+          'showMoneyDesc': '1件商品 合计:',
+          'orderBasic': {'payMoney': 1990},
+        },
+      });
+      expect(detailOrder.totalMoneyDesc, '¥19.90');
+
+      expect(Pref.motionPredictiveBack, isTrue);
+      expect(Pref.motionEdgeSwipeBack, isTrue);
+      expect(AppMotion.predictiveBackEnabled, isTrue);
+
+      final prompt = AgentPrompts.buildCoreSystemPrompt(
+        config: const AutonomousConfig(),
+        availableSkills: const [],
+        recentMemories: const [],
+        isAutonomousTurn: false,
+        selfMid: 42,
+        selfName: '测试UP主',
+        liveClientSnapshot: const {
+          'self_name': '测试UP主',
+          'session_summary': '会话1',
+          'cron_summary': '1个任务',
+          'sandbox_summary': '直通模式',
+          'container_summary': '运行中',
+          'proxy_summary': '运行中',
+        },
+        hasContainerEnabled: true,
+        hasProxyEnabled: true,
+      );
+      expect(prompt, contains('测试UP主'));
+      expect(prompt, contains('虚拟 Debian Linux 容器已启用'));
+      expect(prompt, contains('内置代理引擎已就绪'));
+      expect(AgentPromptPresets.allSlashAndWelcomePresets, isNotEmpty);
+      expect(AgentRuntime.estimateCostUsd('acp-default', 5000, 1000), 0.0);
+      expect(
+        AgentRuntime.estimateCostUsd('claude-3-5-sonnet', 1000000, 0),
+        greaterThan(2.5),
+      );
+
+      final cardRes = await ShareCardService.shareToOfficialChannel(
+        channel: ShareHttp.channelWeixinMoment,
+        bvid: 'BV1xx411c7mD',
+        title: '测试分享标题',
+        fallbackUrl: 'https://www.bilibili.com/video/BV1xx411c7mD',
+        coverUrl: 'https://i0.hdslb.com/bfs/archive/test.jpg',
+      );
+      expect(cardRes.card, isNotNull);
+      expect(
+        ShareCardService.buildDesktopQqConnectUrl(cardRes.card!),
+        contains('connect.qq.com/widget/shareqq/index.html'),
+      );
+
+      final posterBarData = const AnalyticsSharePosterData(
+        badge: '测试战报',
+        title: '互动比例验证',
+        subtitle: '9.56% vs 18.50%',
+        metrics: [AnalyticsPosterMetric(label: '播放', value: '1000')],
+        bars: [
+          AnalyticsPosterBar(
+            label: '点赞率',
+            ratio: 9.56 / 18.50,
+            valueText: '9.56%',
+          ),
+          AnalyticsPosterBar(
+            label: '总互动',
+            ratio: 1.0,
+            valueText: '18.50%',
+          ),
+        ],
+        filePrefix: 'test_poster',
+      );
+      expect(
+        posterBarData.bars[0].ratio,
+        lessThan(posterBarData.bars[1].ratio * 0.6),
       );
     });
   });

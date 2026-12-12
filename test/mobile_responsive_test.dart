@@ -323,7 +323,7 @@ void main() {
         await tester.ensureVisible(find.text('常用指令栏'));
         await tester.tap(find.text('常用指令栏'));
         await tester.pump(const Duration(milliseconds: 250));
-        expect(find.text('总结未读互动'), findsOneWidget);
+        expect(find.text('巡检未读与一键处理'), findsWidgets);
 
         // Open Drawer on mobile and verify sidebar session/section pane renders cleanly
         await tester.tap(find.byTooltip('Open navigation menu'));

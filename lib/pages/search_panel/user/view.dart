@@ -1,11 +1,13 @@
 import 'package:PiliPlus/common/skeleton/msg_feed_top.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
+import 'package:PiliPlus/models/common/search/user_search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/pages/search_panel/user/controller.dart';
 import 'package:PiliPlus/pages/search_panel/user/widgets/item.dart';
 import 'package:PiliPlus/pages/search_panel/view.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart'
@@ -48,55 +50,48 @@ class _SearchUserPanelState
 
   @override
   Widget buildHeader() {
+    final tokens = AppDesign.of(context);
     return SliverFloatingHeaderWidget(
-      backgroundColor: colorScheme.surface,
+      backgroundColor: tokens.canvasColor,
       child: Padding(
-        padding: const .fromLTRB(16, 2, 12, 4),
+        padding: const .fromLTRB(12, 4, 12, 6),
         child: Row(
           children: [
-            Flexible(
-              child: GestureDetector(
-                onTap: () => controller.onShowFilterDialog(context),
-                child: Obx(
-                  () => Text(
-                    '排序: ${controller.userOrderType!.value.label}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: colorScheme.outline),
-                  ),
+            Expanded(
+              child: Obx(
+                () => DesignChoiceStrip<UserOrderType>(
+                  showTrack: false,
+                  padding: EdgeInsets.zero,
+                  value: controller.userOrderType!.value,
+                  options: UserOrderType.values
+                      .map(
+                        (e) => DesignSegmentedOption<UserOrderType>(
+                          value: e,
+                          label: e.label,
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (e) {
+                    controller.userOrderType!.value = e;
+                    controller.order = e.order;
+                    controller.onSortSearch(getBack: false);
+                  },
                 ),
               ),
             ),
-            const SizedBox(width: 14),
-            Flexible(
-              child: GestureDetector(
-                onTap: () => controller.onShowFilterDialog(context),
-                child: Obx(
-                  () => Text(
-                    '用户类型: ${controller.userType!.value.label}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: colorScheme.outline),
+            const SizedBox(width: 8),
+            Obx(
+              () {
+                final active = controller.userType!.value != UserType.all;
+                return DesignChoiceChip(
+                  selected: active,
+                  iconRole: AppIconRole.filter,
+                  label: Text(
+                    active ? controller.userType!.value.label : '筛选',
                   ),
-                ),
-              ),
-            ),
-            const Spacer(),
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: IconButton(
-                tooltip: '筛选',
-                style: const ButtonStyle(
-                  padding: WidgetStatePropertyAll(EdgeInsets.zero),
-                ),
-                onPressed: () => controller.onShowFilterDialog(context),
-                icon: DesignThemeIcon(
-                  role: AppIconRole.filter,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
-              ),
+                  onSelected: (_) => controller.onShowFilterDialog(context),
+                );
+              },
             ),
           ],
         ),

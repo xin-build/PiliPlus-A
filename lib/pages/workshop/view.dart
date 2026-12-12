@@ -2029,10 +2029,9 @@ class _WorkshopFeedCardView extends StatelessWidget {
                                       item.userInfo!.uname ?? '',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: colorScheme.outline,
-                                          ),
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        color: colorScheme.outline,
+                                      ),
                                     ),
                                   ),
                                 ],

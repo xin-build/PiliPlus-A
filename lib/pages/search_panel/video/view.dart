@@ -2,10 +2,10 @@ import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/models/common/search/video_search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
-import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/search_panel/video/controller.dart';
 import 'package:PiliPlus/pages/search_panel/view.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -56,53 +56,86 @@ mixin SearchVideoPanelMixin<S extends SearchVideoPanel>
 
   @override
   Widget buildHeader() {
+    final tokens = AppDesign.of(context);
     return SliverFloatingHeaderWidget(
-      backgroundColor: colorScheme.surface,
+      backgroundColor: tokens.canvasColor,
       child: Padding(
-        padding: const .fromLTRB(12, 0, 12, 4),
+        padding: const .fromLTRB(12, 4, 12, 6),
         child: Row(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Wrap(
-                  children: [
-                    for (final e in ArchiveFilterType.values)
-                      Obx(
-                        () => SearchText(
-                          fontSize: 13,
-                          text: e.desc,
-                          bgColor: Colors.transparent,
-                          textColor: controller.selectedType.value == e
-                              ? colorScheme.primary
-                              : colorScheme.outline,
-                          onTap: (_) => controller
-                            ..order = e == .totalrank ? '' : e.name
-                            ..selectedType.value = e
-                            ..onSortSearch(getBack: false),
+              child: Obx(
+                () => DesignChoiceStrip<ArchiveFilterType>(
+                  showTrack: false,
+                  padding: EdgeInsets.zero,
+                  value: controller.selectedType.value,
+                  options: ArchiveFilterType.values
+                      .map(
+                        (e) => DesignSegmentedOption<ArchiveFilterType>(
+                          value: e,
+                          label: e.desc,
                         ),
-                      ),
-                  ],
+                      )
+                      .toList(),
+                  onChanged: (e) {
+                    controller
+                      ..order = e == .totalrank ? '' : e.name
+                      ..selectedType.value = e
+                      ..onSortSearch(getBack: false);
+                  },
                 ),
               ),
             ),
-            const VerticalDivider(indent: 7, endIndent: 8),
-            const SizedBox(width: 3),
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: IconButton(
-                tooltip: '筛选',
-                style: const ButtonStyle(
-                  padding: WidgetStatePropertyAll(EdgeInsets.zero),
-                ),
-                onPressed: () => controller.onShowFilterDialog(context),
-                icon: DesignThemeIcon(
-                  role: AppIconRole.filter,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
-              ),
+            const SizedBox(width: 8),
+            Obx(
+              () {
+                final activeCount = controller.activeFilterCount.value;
+                final highlighted = activeCount > 0;
+                return DesignInteractive(
+                  backgroundColor: highlighted
+                      ? colorScheme.primary.withValues(alpha: 0.14)
+                      : (tokens.isFluent
+                            ? tokens.sidebarColor
+                            : tokens.elevatedFillColor),
+                  shape: tokens.cardShape(
+                    radius: tokens.controlRadius,
+                    borderColor: highlighted
+                        ? colorScheme.primary.withValues(alpha: 0.35)
+                        : (tokens.isFluent ? tokens.hairlineColor : null),
+                  ),
+                  onTap: () => controller.onShowFilterDialog(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DesignThemeIcon(
+                          role: AppIconRole.filter,
+                          size: 16,
+                          selected: highlighted,
+                          color: highlighted
+                              ? colorScheme.primary
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          highlighted ? '筛选 $activeCount' : '筛选',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: highlighted ? .w600 : .w500,
+                            color: highlighted
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),

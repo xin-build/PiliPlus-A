@@ -320,20 +320,32 @@ class _DesignInteractiveState extends State<DesignInteractive> {
                 : Colors.transparent);
     }
 
-    final BoxDecoration boxDeco = BoxDecoration(
-      color: Color.alphaBlend(
-        overlayColor,
-        widget.backgroundColor ?? Colors.transparent,
-      ),
-      borderRadius: effectiveRadius,
-      border: widget.shape is RoundedRectangleBorder
-          ? ((widget.shape! as RoundedRectangleBorder).side == BorderSide.none
-                ? null
-                : Border.fromBorderSide(
-                    (widget.shape! as RoundedRectangleBorder).side,
-                  ))
-          : null,
-    );
+    final Decoration boxDeco =
+        widget.shape != null
+            ? ShapeDecoration(
+                color: Color.alphaBlend(
+                  overlayColor,
+                  widget.backgroundColor ?? Colors.transparent,
+                ),
+                shape: widget.shape!,
+              )
+            : (tokens.useSquircle
+                  ? ShapeDecoration(
+                      color: Color.alphaBlend(
+                        overlayColor,
+                        widget.backgroundColor ?? Colors.transparent,
+                      ),
+                      shape: RoundedSuperellipseBorder(
+                        borderRadius: effectiveRadius,
+                      ),
+                    )
+                  : BoxDecoration(
+                      color: Color.alphaBlend(
+                        overlayColor,
+                        widget.backgroundColor ?? Colors.transparent,
+                      ),
+                      borderRadius: effectiveRadius,
+                    ));
 
     Widget surface = AnimatedContainer(
       duration: AppMotion.scaleDuration(
@@ -2336,7 +2348,9 @@ class _DesignTabBarState extends State<DesignTabBar> {
                     curve: AppMotion.popCurve,
                     child: Center(
                       widthFactor: widget.isScrollable ? 1.0 : null,
-                      child: buildLabel(i, textColor, i == curIdx),
+                      child: SizeChangedLayoutNotifier(
+                        child: buildLabel(i, textColor, i == curIdx),
+                      ),
                     ),
                   ),
                 ),
@@ -2369,7 +2383,9 @@ class _DesignTabBarState extends State<DesignTabBar> {
                     curve: AppMotion.popCurve,
                     child: Center(
                       widthFactor: widget.isScrollable ? 1.0 : null,
-                      child: buildLabel(i, textColor, i == curIdx),
+                      child: SizeChangedLayoutNotifier(
+                        child: buildLabel(i, textColor, i == curIdx),
+                      ),
                     ),
                   ),
                 ),
@@ -2390,7 +2406,9 @@ class _DesignTabBarState extends State<DesignTabBar> {
                   padding: widget.labelPadding ?? const EdgeInsets.fromLTRB(12, 6, 12, 8),
                   child: Center(
                     widthFactor: widget.isScrollable ? 1.0 : null,
-                    child: buildLabel(i, textColor, i == curIdx),
+                    child: SizeChangedLayoutNotifier(
+                      child: buildLabel(i, textColor, i == curIdx),
+                    ),
                   ),
                 ),
               ),
@@ -2441,11 +2459,19 @@ class _DesignTabBarState extends State<DesignTabBar> {
                                 )),
                   ),
                 ),
-              Row(
-                mainAxisSize: widget.isScrollable
-                    ? MainAxisSize.min
-                    : MainAxisSize.max,
-                children: items,
+              NotificationListener<SizeChangedLayoutNotification>(
+                onNotification: (_) {
+                  _scheduleMeasureIfNeeded();
+                  return false;
+                },
+                child: SizeChangedLayoutNotifier(
+                  child: Row(
+                    mainAxisSize: widget.isScrollable
+                        ? MainAxisSize.min
+                        : MainAxisSize.max,
+                    children: items,
+                  ),
+                ),
               ),
               if (widget.showIndicator && span != null)
                 AnimatedPositioned(

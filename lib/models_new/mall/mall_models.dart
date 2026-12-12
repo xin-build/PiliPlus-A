@@ -1,4 +1,5 @@
 import 'dart:convert' show jsonDecode;
+import 'dart:math' as math;
 
 class MallGoodsItem {
   final int itemsId;
@@ -90,9 +91,97 @@ class MallGoodsItem {
 
   static double _asDouble(dynamic v, [double fallback = 0]) => switch (v) {
     final num n => n.toDouble(),
-    final String s => double.tryParse(s) ?? fallback,
+    final String s =>
+      double.tryParse(s.replaceAll(RegExp(r'[¥￥,\s]'), '')) ?? fallback,
     _ => fallback,
   };
+
+  static bool _isValidMoneyText(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return false;
+    if (trimmed.endsWith(':') || trimmed.endsWith('：')) {
+      return false;
+    }
+    final strippedCount = trimmed
+        .replaceAll(RegExp(r'(?:共\s*)?\d+\s*件(?:商品|宝贝)?'), '')
+        .trim();
+    if (strippedCount.isEmpty) return false;
+    return RegExp(r'\d').hasMatch(strippedCount);
+  }
+
+  static double _parseFlexibleMoneyYuan(
+    Iterable<dynamic> candidates, {
+    List<Map<String, dynamic>> rowItems = const [],
+  }) {
+    for (final raw in candidates) {
+      if (raw == null) continue;
+      final str = raw is String ? raw.trim() : null;
+      if (str != null && str.isEmpty) continue;
+      final val = _asDouble(raw, -1);
+      if (val <= 0) continue;
+      final isDecimal =
+          raw is double || (str != null && str.contains('.'));
+      return isDecimal ? val : val / 100.0;
+    }
+    if (rowItems.isNotEmpty) {
+      double sumYuan = 0;
+      for (final row in rowItems) {
+        final count = _asInt(row['count'] ?? row['skuNum'] ?? row['num'], 1);
+        final rawRowMoney =
+            row['pay_money'] ??
+            row['payMoney'] ??
+            row['real_pay'] ??
+            row['realPay'] ??
+            row['show_money'] ??
+            row['showMoney'] ??
+            row['total_money'] ??
+            row['totalMoney'] ??
+            row['price'] ??
+            row['sku_price'] ??
+            row['skuPrice'];
+        if (rawRowMoney == null) continue;
+        final rowStr = rawRowMoney is String ? rawRowMoney.trim() : null;
+        final rowVal = _asDouble(rawRowMoney, -1);
+        if (rowVal <= 0) continue;
+        final isDec =
+            rawRowMoney is double || (rowStr != null && rowStr.contains('.'));
+        final unitYuan = isDec ? rowVal : rowVal / 100.0;
+        final isAlreadyTotal =
+            row.containsKey('pay_money') ||
+            row.containsKey('payMoney') ||
+            row.containsKey('total_money') ||
+            row.containsKey('totalMoney');
+        sumYuan += isAlreadyTotal ? unitYuan : unitYuan * math.max(1, count);
+      }
+      if (sumYuan > 0) return sumYuan;
+    }
+    return 0;
+  }
+
+  static String _resolveOrderMoneyDesc({
+    required Iterable<dynamic> textCandidates,
+    required Iterable<dynamic> numericCandidates,
+    List<Map<String, dynamic>> rowItems = const [],
+  }) {
+    final yuan = _parseFlexibleMoneyYuan(
+      numericCandidates,
+      rowItems: rowItems,
+    );
+    for (final raw in textCandidates) {
+      final text = raw?.toString().trim() ?? '';
+      if (_isValidMoneyText(text)) {
+        // 若文本类似 "1件商品 合计: 58.00" 或 "58.00" 但缺少货币符号，保留原文并在纯数字时补 ¥
+        if (RegExp(r'^\d+(\.\d+)?$').hasMatch(text)) {
+          return '¥$text';
+        }
+        return text;
+      }
+    }
+    if (yuan > 0) {
+      return '¥${yuan.toStringAsFixed(2)}';
+    }
+    return '';
+  }
 
   static String formatYuan(double v) {
     if (v <= 0) return '';
@@ -721,6 +810,15 @@ class MallOrderDetailData {
           orderBasic['order_id'],
     );
 
+    final orderPay = _asDynamicMap(
+      vo['orderPay'] ??
+          vo['orderPayment'] ??
+          vo['payment'] ??
+          orderBasic['orderPayment'] ??
+          orderBasic['payment'] ??
+          json['orderPay'],
+    );
+    final skuMaps = <Map<String, dynamic>>[];
     final rawSkus =
         (vo['skuList'] ??
                 vo['items'] ??
@@ -732,6 +830,7 @@ class MallOrderDetailData {
     for (final s in rawSkus) {
       if (s is! Map) continue;
       final sm = s.cast<String, dynamic>();
+      skuMaps.add(sm);
       skuRows.add(
         MallOrderSkuRow(
           itemsId: MallGoodsItem._asInt(sm['itemsId'] ?? sm['itemId']),
@@ -772,14 +871,60 @@ class MallOrderDetailData {
       }
     }
 
-    final moneyCent = MallGoodsItem._asDouble(
-      vo['payMoney'] ??
-          vo['totalMoney'] ??
-          vo['showMoney'] ??
-          orderBasic['payMoney'] ??
-          orderBasic['showMoney'],
+    final resolvedTotalMoneyDesc = MallGoodsItem._resolveOrderMoneyDesc(
+      textCandidates: [
+        vo['showMoneyDesc'],
+        vo['show_money_desc'],
+        vo['totalMoneyDesc'],
+        orderBasic['showMoneyDesc'],
+        orderBasic['show_money_desc'],
+        orderPay['showMoneyDesc'],
+        json['showMoneyDesc'],
+      ],
+      numericCandidates: [
+        vo['payMoney'],
+        vo['pay_money'],
+        vo['realPay'],
+        vo['real_pay'],
+        vo['actualMoney'],
+        vo['actual_money'],
+        vo['totalMoney'],
+        vo['total_money'],
+        vo['showMoney'],
+        vo['show_money'],
+        vo['totalPrice'],
+        vo['total_price'],
+        orderBasic['payMoney'],
+        orderBasic['pay_money'],
+        orderBasic['totalMoney'],
+        orderBasic['total_money'],
+        orderBasic['showMoney'],
+        orderBasic['show_money'],
+        orderPay['payMoney'],
+        orderPay['pay_money'],
+        orderPay['totalMoney'],
+        orderPay['actualPay'],
+        json['payMoney'],
+        json['totalMoney'],
+      ],
+      rowItems: skuMaps,
     );
-    final status = MallGoodsItem._asInt(vo['status'] ?? orderBasic['status']);
+    final status = MallGoodsItem._asInt(
+      vo['status'] ?? orderBasic['status'] ?? json['status'],
+    );
+    final rawStatusDesc = (vo['statusName'] ??
+            vo['statusDesc'] ??
+            vo['statusStr'] ??
+            vo['status_name'] ??
+            vo['status_desc'] ??
+            orderBasic['statusName'] ??
+            orderBasic['statusDesc'] ??
+            orderBasic['statusStr'] ??
+            json['statusName'] ??
+            json['statusDesc'] ??
+            '')
+        .toString()
+        .trim();
     final expressName =
         (vo['expressName'] ??
                 orderExpress['expressName'] ??
@@ -803,16 +948,8 @@ class MallOrderDetailData {
       orderId: resolvedOrderId,
       orderNo: (vo['orderNo'] ?? orderBasic['orderNo'] ?? '').toString().trim(),
       status: status,
-      statusDesc:
-          (vo['statusName'] ??
-                  vo['statusDesc'] ??
-                  orderBasic['statusName'] ??
-                  '订单状态同步中')
-              .toString(),
-      totalMoneyDesc:
-          vo['showMoneyDesc']?.toString() ??
-          orderBasic['showMoneyDesc']?.toString() ??
-          (moneyCent > 0 ? '¥${(moneyCent / 100.0).toStringAsFixed(2)}' : ''),
+      statusDesc: rawStatusDesc,
+      totalMoneyDesc: resolvedTotalMoneyDesc,
       shopName:
           (vo['merchantName'] ??
                   vo['shopName'] ??
@@ -931,44 +1068,62 @@ class MallOrderItem {
                 json['skuList'] ??
                 json['sub_order_list'])
             as List?;
-    final first = rows != null && rows.isNotEmpty && rows.first is Map
-        ? (rows.first as Map).cast<String, dynamic>()
+    final rowMaps = <Map<String, dynamic>>[
+      for (final r in (rows ?? const []))
+        if (r is Map) r.cast<String, dynamic>(),
+    ];
+    final first = rowMaps.isNotEmpty
+        ? rowMaps.first
         : const <String, dynamic>{};
     final orderId = MallGoodsItem._asInt(
       json['order_id'] ?? json['orderId'] ?? json['id'],
     );
-    final showMoneyCent = MallGoodsItem._asDouble(
-      json['show_money'] ?? json['showMoney'],
+    final paymentMap = MallOrderDetailData._asDynamicMap(
+      json['payment'] ?? json['orderPayment'] ?? json['orderBasic'],
     );
-    final rawPayObj =
-        json['pay_money'] ??
-        json['payMoney'] ??
-        json['total_money'] ??
-        json['totalMoney'];
-    final rawPay = MallGoodsItem._asDouble(rawPayObj);
-    // show_money/pay_money 整型统一按分处理；仅当明确为浮点数或小数字符串时按元解析
-    final displayMoneyText = (json['showMoneyDesc'] ??
-            json['total_desc'] ??
-            '')
-        .toString()
-        .trim();
-    final isDecimalYuan =
-        rawPayObj is double ||
-        (rawPayObj is String && rawPayObj.contains('.'));
-    final moneyYuan = showMoneyCent > 0
-        ? (showMoneyCent / 100.0)
-        : (isDecimalYuan ? rawPay : (rawPay / 100.0));
+    final totalMoneyDesc = MallGoodsItem._resolveOrderMoneyDesc(
+      textCandidates: [
+        json['showMoneyDesc'],
+        json['show_money_desc'],
+        json['total_desc'],
+        json['totalDesc'],
+        json['pay_money_str'],
+        json['total_money_str'],
+        paymentMap['showMoneyDesc'],
+      ],
+      numericCandidates: [
+        json['show_money'],
+        json['showMoney'],
+        json['pay_money'],
+        json['payMoney'],
+        json['real_pay'],
+        json['realPay'],
+        json['actual_money'],
+        json['actualMoney'],
+        json['total_money'],
+        json['totalMoney'],
+        json['total_price'],
+        json['totalPrice'],
+        json['pay_price'],
+        json['payPrice'],
+        json['order_money'],
+        json['orderMoney'],
+        paymentMap['pay_money'],
+        paymentMap['payMoney'],
+        paymentMap['total_money'],
+        paymentMap['totalMoney'],
+      ],
+      rowItems: rowMaps,
+    );
     final attachments = <MallFileAttachment>[];
-    for (final r in (rows ?? const [])) {
-      if (r is Map) {
-        for (final vs in (r['virtualSkuList'] as List? ?? const [])) {
-          if (vs is Map) {
-            final att = MallFileAttachment.fromJson(
-              vs.cast<String, dynamic>(),
-              sourceLabel: '订单 #$orderId 数字附件',
-            );
-            if (att.url.isNotEmpty) attachments.add(att);
-          }
+    for (final r in rowMaps) {
+      for (final vs in (r['virtualSkuList'] as List? ?? const [])) {
+        if (vs is Map) {
+          final att = MallFileAttachment.fromJson(
+            vs.cast<String, dynamic>(),
+            sourceLabel: '订单 #$orderId 数字附件',
+          );
+          if (att.url.isNotEmpty) attachments.add(att);
         }
       }
     }
@@ -996,9 +1151,7 @@ class MallOrderItem {
               '状态同步中')
           .toString(),
       status: MallGoodsItem._asInt(json['status']),
-      totalMoneyDesc: displayMoneyText.isNotEmpty
-          ? displayMoneyText
-          : (moneyYuan > 0 ? '¥${moneyYuan.toStringAsFixed(2)}' : ''),
+      totalMoneyDesc: totalMoneyDesc,
       shopName: (json['shop_name'] ??
               json['merchantName'] ??
               json['shopName'] ??

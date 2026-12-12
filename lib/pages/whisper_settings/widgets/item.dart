@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:PiliPlus/grpc/bilibili/app/im/v1.pb.dart'
     show SelectItem, Setting, SettingSwitch;
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ImSettingsItem extends StatelessWidget {
@@ -108,7 +109,7 @@ class ImSettingsItem extends StatelessWidget {
                 item.redirect.selectedSummary,
                 style: TextStyle(fontSize: 13, color: outline),
               ),
-            Icon(color: outline, Icons.keyboard_arrow_right),
+            DesignThemeIcon(role: AppIconRole.chevronRight, color: outline, size: 18),
           ],
         ),
       );
@@ -156,7 +157,12 @@ class ImSettingsItem extends StatelessWidget {
               },
               title: Text(e.text, style: titleStyle),
               trailing: e.selected
-                  ? Icon(size: 20, Icons.check, color: colorScheme.primary)
+                  ? DesignThemeIcon(
+                      role: AppIconRole.check,
+                      size: 18,
+                      selected: true,
+                      color: colorScheme.primary,
+                    )
                   : null,
             );
           },

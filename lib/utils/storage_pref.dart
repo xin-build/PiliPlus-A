@@ -1606,6 +1606,12 @@ abstract final class Pref {
   static int get motionImageFadeMs =>
       _asInt(_setting.get(SettingBoxKey.motionImageFadeMs), 100).clamp(0, 400);
 
+  static bool get motionPredictiveBack =>
+      _asBool(_setting.get(SettingBoxKey.motionPredictiveBack), true);
+
+  static bool get motionEdgeSwipeBack =>
+      _asBool(_setting.get(SettingBoxKey.motionEdgeSwipeBack), true);
+
   static bool get dynCompactMode =>
       _asBool(_setting.get(SettingBoxKey.dynCompactMode), false);
 

@@ -23,6 +23,7 @@ import 'package:PiliPlus/pages/dynamics_create_reserve/view.dart';
 import 'package:PiliPlus/pages/dynamics_create_vote/view.dart';
 import 'package:PiliPlus/pages/dynamics_mention/controller.dart';
 import 'package:PiliPlus/pages/dynamics_select_topic/controller.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/pages/dynamics_select_topic/view.dart';
 import 'package:PiliPlus/pages/emote/controller.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
@@ -661,7 +662,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
         (e) => e.type == RichTextType.vote,
       );
       final voteInfo = await Navigator.of(context).push<VoteInfo>(
-        GetPageRoute(
+        AppGetPageRoute(
           page: () => CreateVotePage(
             voteId: voteItem?.id == null ? null : int.parse(voteItem!.id!),
           ),
@@ -872,7 +873,7 @@ class _CreateDynPanelState extends CommonRichTextPubPageState<CreateDynPanel> {
 
   Future<void> _onReserve() async {
     final ReserveInfoData? reserveInfo = await Navigator.of(context).push(
-      GetPageRoute(
+      AppGetPageRoute(
         page: () => CreateReservePage(sid: _reserveCard.value?.id),
       ),
     );

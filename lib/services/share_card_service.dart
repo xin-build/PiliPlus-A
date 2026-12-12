@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -134,53 +135,59 @@ abstract final class ShareCardService {
 
     final effectiveOid = oid ?? aid?.toString();
     if (effectiveOid != null && effectiveOid.isNotEmpty) {
-      ShareHttp.reportShareFinish(
-        oid: effectiveOid,
-        shareChannel: channel,
-        shareOrigin: shareOrigin ?? 'vinfo_player',
-        shareId: shareId,
+      unawaited(
+        ShareHttp.reportShareFinish(
+          oid: effectiveOid,
+          shareChannel: channel,
+          shareOrigin: shareOrigin ?? 'vinfo_player',
+          shareId: shareId,
+        ),
       );
     }
 
     if (Platform.isAndroid) {
       try {
-        final raw = await _channel.invokeMapMethod<String, dynamic>(
-          'shareOfficialCard',
-          {
-            'channel': channel,
-            'title': card.title,
-            'summary': card.content.isNotEmpty ? card.content : '来自哔哩哔哩',
-            'targetUrl': card.link,
-            'imageUrl': card.picture,
-            'miniProgramAppId': effectivePreferWeb ? '' : card.programId,
-            'miniProgramPath': effectivePreferWeb ? '' : card.programPath,
-            'preferWebCard': effectivePreferWeb,
-            'appName': card.header.isNotEmpty ? card.header : '哔哩哔哩',
-            'qqAppId': officialQqAppId,
-          },
-        );
+        final raw = await _channel
+            .invokeMapMethod<String, dynamic>(
+              'shareOfficialCard',
+              {
+                'channel': channel,
+                'title': card.title,
+                'summary': card.content.isNotEmpty ? card.content : '来自哔哩哔哩',
+                'targetUrl': card.link,
+                'imageUrl': card.picture,
+                'miniProgramAppId': effectivePreferWeb ? '' : card.programId,
+                'miniProgramPath': effectivePreferWeb ? '' : card.programPath,
+                'preferWebCard': effectivePreferWeb,
+                'appName': card.header.isNotEmpty ? card.header : '哔哩哔哩',
+                'qqAppId': officialQqAppId,
+              },
+            )
+            .timeout(const Duration(seconds: 8));
         final launched = raw?['launched'] == true;
         final mode = raw?['mode']?.toString() ?? '';
         final detail = raw?['detail']?.toString() ?? '';
         if (launched) {
           return (
             ok: true,
-            message: detail.isNotEmpty ? detail : '已拉起官方分享卡片 ($mode)',
+            message: detail.isNotEmpty ? detail : '已拉起分享 ($mode)',
             card: card,
           );
         }
         return (
           ok: false,
-          message: detail.isNotEmpty ? detail : '未检测到目标客户端，已复制分享卡片链接',
+          message: detail.isNotEmpty ? detail : '未检测到目标客户端，已复制分享卡片内容',
           card: card,
         );
       } catch (_) {
-        // Channel unavailable (e.g. unit test / older embedding): copy & fallback
+        // Channel unavailable or timed out: copy & fallback
       }
     }
 
     // Windows / macOS / Linux：复制官方短链卡片，QQ / QQ空间 渠道额外拉起官方分享页
-    Utils.copyText(buildMiniProgramCardText(card));
+    try {
+      await Utils.copyText(buildMiniProgramCardText(card), needToast: false);
+    } catch (_) {}
     if (PlatformUtils.isDesktop &&
         (channel == ShareHttp.channelQq || channel == ShareHttp.channelQzone)) {
       final webShare = Uri.parse(buildDesktopQqConnectUrl(card));

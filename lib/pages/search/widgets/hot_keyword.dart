@@ -34,10 +34,11 @@ class SliverHotKeyword extends StatelessWidget {
       builder: (context, constraints) {
         final w = constraints.crossAxisExtent;
         final cols = w < 340 ? 1 : (w >= 760 ? 3 : 2);
-        return _HotKeywordGrid(
-          mainAxisSpacing: 5,
-          crossAxisSpacing: 4,
-          crossAxisCount: cols,
+        return SliverToBoxAdapter(
+          child: _HotKeywordGrid(
+            mainAxisSpacing: 5,
+            crossAxisSpacing: 4,
+            crossAxisCount: cols,
           children: hotSearchList
               .map(
                 (i) => Material(
@@ -104,6 +105,7 @@ class SliverHotKeyword extends StatelessWidget {
                 ),
               )
               .toList(),
+          ),
         );
       },
     );

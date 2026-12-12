@@ -111,8 +111,10 @@ class _PosterPalette {
         textSecondary: cs.onSurfaceVariant,
         accent: cs.primary,
         accentSecondary: Color.lerp(cs.primary, cs.secondary, 0.45)!,
-        accentTertiary: cs.tertiary,
-        trackBg: cs.surfaceContainerHighest.withValues(alpha: isDark ? 0.72 : 0.85),
+        accentTertiary: Color.lerp(cs.tertiary, cs.primary, 0.25) ?? cs.tertiary,
+        trackBg: isDark
+            ? cs.surfaceContainerHighest.withValues(alpha: 0.85)
+            : cs.outlineVariant.withValues(alpha: 0.38),
         deltaUp: isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
         deltaDown: cs.error,
         dockBg: cs.surfaceContainer,
@@ -642,12 +644,9 @@ class AnalyticsSharePosterCard extends StatelessWidget {
   List<Color> _barColorsForIndex(int idx, _PosterPalette p) {
     return switch (idx % 4) {
       0 => [p.accent, p.accentSecondary],
-      1 => [p.accentSecondary, Color.lerp(p.accentSecondary, p.accent, 0.45)!],
-      2 => [p.accentTertiary, p.accentSecondary],
-      _ => [
-          Color.lerp(p.accent, p.textPrimary, 0.12)!,
-          p.accentTertiary,
-        ],
+      1 => [p.accentSecondary, p.glowSecondary],
+      2 => [p.accentTertiary, p.deltaUp],
+      _ => [p.deltaUp, p.accent],
     };
   }
 }
@@ -1122,7 +1121,7 @@ class AnalyticsSharePosterDialog extends StatefulWidget {
     BuildContext context, {
     required AnalyticsSharePosterData data,
   }) {
-    return showDialog<void>(
+    return showDesignDialog<void>(
       context: context,
       builder: (_) => AnalyticsSharePosterDialog(data: data),
     );
@@ -1263,27 +1262,43 @@ class _AnalyticsSharePosterDialogState
                             if (i > 0) const SizedBox(width: 6),
                             () {
                               final preset = PosterThemeStyle.values[i];
-                              return InkWell(
-                                borderRadius: BorderRadius.circular(999),
+                              final selected = _style == preset;
+                              final pillRadius = BorderRadius.circular(
+                                tokens.isFluent ? 6.0 : tokens.controlRadius,
+                              );
+                              return DesignInteractive(
+                                borderRadius: pillRadius,
+                                backgroundColor: selected
+                                    ? cs.primary.withValues(alpha: 0.14)
+                                    : (tokens.isFluent
+                                          ? tokens.sidebarColor
+                                          : tokens.elevatedFillColor),
+                                shape: tokens.useSquircle
+                                    ? RoundedSuperellipseBorder(
+                                        borderRadius: pillRadius,
+                                        side: selected
+                                            ? BorderSide(
+                                                color: cs.primary.withValues(
+                                                  alpha: 0.42,
+                                                ),
+                                              )
+                                            : BorderSide.none,
+                                      )
+                                    : RoundedRectangleBorder(
+                                        borderRadius: pillRadius,
+                                        side: BorderSide(
+                                          color: selected
+                                              ? cs.primary.withValues(
+                                                  alpha: 0.55,
+                                                )
+                                              : tokens.hairlineColor,
+                                        ),
+                                      ),
                                 onTap: () => setState(() => _style = preset),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 160),
+                                child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 10,
                                     vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _style == preset
-                                        ? cs.primaryContainer
-                                        : cs.surfaceContainerLowest,
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: _style == preset
-                                          ? cs.primary
-                                          : cs.outlineVariant.withValues(
-                                              alpha: 0.45,
-                                            ),
-                                    ),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -1305,11 +1320,11 @@ class _AnalyticsSharePosterDialogState
                                         preset.label,
                                         style: TextStyle(
                                           fontSize: 12,
-                                          fontWeight: _style == preset
+                                          fontWeight: selected
                                               ? FontWeight.w700
                                               : FontWeight.w500,
-                                          color: _style == preset
-                                              ? cs.onPrimaryContainer
+                                          color: selected
+                                              ? cs.primary
                                               : cs.onSurface,
                                         ),
                                       ),
@@ -1325,56 +1340,11 @@ class _AnalyticsSharePosterDialogState
                   ),
                   if (hasCover) ...[
                     const SizedBox(width: 8),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () => setState(() => _showCover = !_showCover),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _showCover
-                              ? cs.secondaryContainer
-                              : cs.surfaceContainerLowest,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: _showCover
-                                ? cs.secondary
-                                : cs.outlineVariant.withValues(alpha: 0.45),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            DesignThemeIcon.adapt(
-                              Icon(
-                                _showCover
-                                    ? Icons.image_rounded
-                                    : Icons.hide_image_outlined,
-                                size: 13,
-                                color: _showCover
-                                    ? cs.onSecondaryContainer
-                                    : cs.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              '封面背景',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: _showCover
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: _showCover
-                                    ? cs.onSecondaryContainer
-                                    : cs.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    DesignChoiceChip(
+                      selected: _showCover,
+                      iconRole: AppIconRole.image,
+                      label: const Text('封面背景'),
+                      onSelected: (_) => setState(() => _showCover = !_showCover),
                     ),
                   ],
                 ],

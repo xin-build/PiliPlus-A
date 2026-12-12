@@ -17,6 +17,7 @@ import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:fixnum/fixnum.dart';
@@ -94,13 +95,27 @@ class WhisperSessionItem extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesign.of(context);
+    final dur = AppMotion.mediumDuration;
+    final curve = AppMotion.popCurve;
     final Color rowBg = selected
         ? (tokens.isFluent
               ? tokens.elevatedFillColor
-              : cs.primaryContainer.withValues(alpha: tokens.isMiuix ? 0.55 : 0.45))
+              : cs.primaryContainer.withValues(
+                  alpha: tokens.isMiuix ? 0.52 : 0.45,
+                ))
         : (item.isPinned
-              ? tokens.elevatedFillColor.withValues(alpha: theme.isDark ? 0.45 : 0.7)
+              ? tokens.elevatedFillColor.withValues(
+                  alpha: theme.isDark ? 0.42 : 0.65,
+                )
               : Colors.transparent);
+    final Color rowBorder = selected && !tokens.isMaterial
+        ? cs.primary.withValues(alpha: tokens.isFluent ? 0.34 : 0.24)
+        : Colors.transparent;
+    final rowShape = tokens.cardShape(
+      radius: tokens.navRadius,
+      borderColor: rowBorder,
+      borderWidth: selected && !tokens.isMaterial ? 1.0 : 0.0,
+    );
 
     return Padding(
       padding: EdgeInsets.symmetric(
@@ -109,16 +124,31 @@ class WhisperSessionItem extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          Material(
-            color: rowBg,
-            borderRadius: BorderRadius.circular(tokens.navRadius),
+          AnimatedContainer(
+            duration: dur,
+            curve: curve,
+            decoration: ShapeDecoration(
+              color: rowBg,
+              shape: rowShape,
+            ),
             clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              safeArea: true,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(tokens.navRadius),
-              ),
-              tileColor: Colors.transparent,
+            child: Theme(
+              data: tokens.isMaterial
+                  ? theme
+                  : theme.copyWith(
+                      splashFactory: NoSplash.splashFactory,
+                      splashColor: Colors.transparent,
+                      highlightColor: Colors.transparent,
+                    ),
+              child: ListTile(
+                safeArea: true,
+                shape: rowShape,
+                tileColor: Colors.transparent,
+                hoverColor: tokens.isFluent
+                    ? cs.onSurface.withValues(alpha: 0.045)
+                    : (tokens.isMiuix
+                          ? cs.onSurface.withValues(alpha: 0.03)
+                          : null),
               onLongPress: () => showDesignDialog(
                 context: context,
                 builder: (_) => DesignAlertDialog(
@@ -336,18 +366,23 @@ class WhisperSessionItem extends StatelessWidget {
               spacing: 5,
               children: [
                 Flexible(
-                  child: Text(
-                    item.sessionInfo.sessionName,
-                    maxLines: 1,
-                    overflow: .ellipsis,
+                  child: AnimatedDefaultTextStyle(
+                    duration: dur,
+                    curve: curve,
                     style: TextStyle(
                       fontSize: 15,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                       color:
                           vipInfo?['status'] != null &&
                               vipInfo!['status'] > 0 &&
                               vipInfo['type'] == 2
                           ? theme.colorScheme.vipColor
-                          : null,
+                          : (selected ? cs.onSurface : cs.onSurface),
+                    ),
+                    child: Text(
+                      item.sessionInfo.sessionName,
+                      maxLines: 1,
+                      overflow: .ellipsis,
                     ),
                   ),
                 ),
@@ -406,21 +441,31 @@ class WhisperSessionItem extends StatelessWidget {
             ),
         ],
       ),
+              ),
             ),
           ),
-          if (tokens.isFluent && selected)
-            Positioned(
-              left: 0,
-              top: 12,
-              bottom: 12,
-              child: Container(
-                width: 3,
-                decoration: BoxDecoration(
-                  color: cs.primary,
-                  borderRadius: const BorderRadius.all(Radius.circular(2)),
+          Positioned(
+            left: 2,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: AnimatedOpacity(
+                duration: dur,
+                curve: curve,
+                opacity: selected ? 1.0 : 0.0,
+                child: AnimatedContainer(
+                  duration: dur,
+                  curve: curve,
+                  width: selected ? (tokens.isFluent ? 3.2 : 3.5) : 0,
+                  height: selected ? 22 : 6,
+                  decoration: BoxDecoration(
+                    color: cs.primary,
+                    borderRadius: const BorderRadius.all(Radius.circular(3)),
+                  ),
                 ),
               ),
             ),
+          ),
         ],
       ),
     );

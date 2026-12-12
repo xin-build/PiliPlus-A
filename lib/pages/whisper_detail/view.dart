@@ -74,9 +74,9 @@ class _WhisperDetailPageState
     final padding = MediaQuery.viewPaddingOf(context);
     final tokens = AppDesign.of(context);
     final cs = theme.colorScheme;
-    final Color containerColor = tokens.isFluent
-        ? tokens.cardColor
-        : ElevationOverlay.colorWithOverlay(cs.surface, theme.hoverColor, 1);
+    final Color containerColor = tokens.isMaterial
+        ? ElevationOverlay.colorWithOverlay(cs.surface, theme.hoverColor, 1)
+        : tokens.cardColor;
 
     final peerMid = _whisperDetailController.mid ?? _whisperDetailController.talkerId;
     if (peerMid > 0) {
@@ -87,7 +87,7 @@ class _WhisperDetailPageState
       }
     }
 
-    final titleWidget = InkWell(
+    final titleWidget = DesignInteractive(
       borderRadius: BorderRadius.circular(tokens.controlRadius),
       onTap: () {
         if (_whisperDetailController.mid != null) {
@@ -412,11 +412,18 @@ class _WhisperDetailPageState
     return Container(
       margin: EdgeInsets.fromLTRB(8, 2, 8, PlatformUtils.isDesktop ? 8 : 4),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: containerColor,
-        borderRadius: BorderRadius.all(Radius.circular(radius)),
-        border: Border.all(color: tokens.hairlineColor),
-        boxShadow: tokens.isFluent
+        shape: tokens.useSquircle
+            ? RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.all(Radius.circular(radius)),
+                side: BorderSide(color: tokens.hairlineColor),
+              )
+            : RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(radius)),
+                side: BorderSide(color: tokens.hairlineColor),
+              ),
+        shadows: (tokens.isFluent || tokens.isMiuix)
             ? null
             : [
                 BoxShadow(

@@ -171,11 +171,18 @@ class AppGetPageRoute<T> extends GetPageRoute<T> {
         child,
       );
     }
-    return super.buildTransitions(
+    return _androidTransitions.buildTransitionsWithFallback<T>(
+      this,
       context,
       animation,
       secondaryAnimation,
       child,
+      fallback: () => super.buildTransitions(
+        context,
+        animation,
+        secondaryAnimation,
+        child,
+      ),
     );
   }
 }

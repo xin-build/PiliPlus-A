@@ -7,6 +7,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/whisper_block/view.dart';
 import 'package:PiliPlus/pages/whisper_settings/controller.dart';
 import 'package:PiliPlus/pages/whisper_settings/widgets/item.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,47 +82,49 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
       );
     } else if (item.redirect.hasWindowSelect()) {
       String? selected;
-      showDialog(
+      showDesignDialog(
         context: context,
-        builder: (context) => SimpleDialog(
-          clipBehavior: Clip.hardEdge,
+        builder: (context) => DesignAlertDialog(
           contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          children: item.redirect.windowSelect.item.map(
-            (e) {
-              if (e.selected) {
-                selected ??= e.text;
-              }
-              return DialogOption(
-                onPressed: () async {
-                  if (!e.selected) {
-                    Get.back();
-                    for (final j in item.redirect.windowSelect.item) {
-                      j.selected = false;
-                    }
-                    item.redirect.selectedSummary = e.text;
-                    e.selected = true;
-                    _controller.loadingState.refresh();
-                    final settings = {key: item};
-                    final res = await _controller.onSet(settings);
-                    if (!res) {
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: item.redirect.windowSelect.item.map(
+              (e) {
+                if (e.selected) {
+                  selected ??= e.text;
+                }
+                return DialogOption(
+                  onPressed: () async {
+                    if (!e.selected) {
+                      Get.back();
                       for (final j in item.redirect.windowSelect.item) {
-                        j.selected = j.text == selected;
+                        j.selected = false;
                       }
-                      item.redirect.selectedSummary = selected!;
+                      item.redirect.selectedSummary = e.text;
+                      e.selected = true;
                       _controller.loadingState.refresh();
+                      final settings = {key: item};
+                      final res = await _controller.onSet(settings);
+                      if (!res) {
+                        for (final j in item.redirect.windowSelect.item) {
+                          j.selected = j.text == selected;
+                        }
+                        item.redirect.selectedSummary = selected!;
+                        _controller.loadingState.refresh();
+                      }
                     }
-                  }
-                },
-                child: Text(
-                  e.text,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: e.selected ? theme.colorScheme.primary : null,
+                  },
+                  child: Text(
+                    e.text,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: e.selected ? theme.colorScheme.primary : null,
+                    ),
                   ),
-                ),
-              );
-            },
-          ).toList(),
+                );
+              },
+            ).toList(),
+          ),
         ),
       );
     } else if (item.redirect.otherPage.hasUrl()) {

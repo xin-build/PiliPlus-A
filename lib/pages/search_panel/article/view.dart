@@ -1,9 +1,11 @@
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
+import 'package:PiliPlus/models/common/search/article_search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/pages/search_panel/article/controller.dart';
 import 'package:PiliPlus/pages/search_panel/article/widgets/item.dart';
 import 'package:PiliPlus/pages/search_panel/view.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -46,55 +48,49 @@ class _SearchArticlePanelState
 
   @override
   Widget buildHeader() {
+    final tokens = AppDesign.of(context);
     return SliverFloatingHeaderWidget(
-      backgroundColor: colorScheme.surface,
+      backgroundColor: tokens.canvasColor,
       child: Padding(
-        padding: const .fromLTRB(16, 2, 12, 4),
+        padding: const .fromLTRB(12, 4, 12, 6),
         child: Row(
           children: [
-            Flexible(
-              child: GestureDetector(
-                onTap: () => controller.onShowFilterDialog(context),
-                child: Obx(
-                  () => Text(
-                    '排序: ${controller.articleOrderType.value.label}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: colorScheme.outline),
-                  ),
+            Expanded(
+              child: Obx(
+                () => DesignChoiceStrip<ArticleOrderType>(
+                  showTrack: false,
+                  padding: EdgeInsets.zero,
+                  value: controller.articleOrderType.value,
+                  options: ArticleOrderType.values
+                      .map(
+                        (e) => DesignSegmentedOption<ArticleOrderType>(
+                          value: e,
+                          label: e.label,
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (e) {
+                    controller.articleOrderType.value = e;
+                    controller.order = e.order;
+                    controller.onSortSearch(getBack: false);
+                  },
                 ),
               ),
             ),
-            const SizedBox(width: 14),
-            Flexible(
-              child: GestureDetector(
-                onTap: () => controller.onShowFilterDialog(context),
-                child: Obx(
-                  () => Text(
-                    '分区: ${controller.articleZoneType!.value.label}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: colorScheme.outline),
+            const SizedBox(width: 8),
+            Obx(
+              () {
+                final active =
+                    controller.articleZoneType!.value != ArticleZoneType.all;
+                return DesignChoiceChip(
+                  selected: active,
+                  iconRole: AppIconRole.filter,
+                  label: Text(
+                    active ? controller.articleZoneType!.value.label : '筛选',
                   ),
-                ),
-              ),
-            ),
-            const Spacer(),
-            SizedBox(
-              width: 32,
-              height: 32,
-              child: IconButton(
-                tooltip: '筛选',
-                style: const ButtonStyle(
-                  padding: WidgetStatePropertyAll(EdgeInsets.zero),
-                ),
-                onPressed: () => controller.onShowFilterDialog(context),
-                icon: DesignThemeIcon(
-                  role: AppIconRole.filter,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
-              ),
+                  onSelected: (_) => controller.onShowFilterDialog(context),
+                );
+              },
             ),
           ],
         ),

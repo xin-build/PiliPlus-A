@@ -19,6 +19,7 @@ import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/extension/three_dot_ext.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -317,109 +318,136 @@ class _WhisperPageState extends State<WhisperPage> {
       '/likeMe': _PcMsgPaneKind.likeMe,
       '/sysMsg': _PcMsgPaneKind.sysMsg,
     };
+    final dur = AppMotion.mediumDuration;
+    final curve = AppMotion.popCurve;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: _controller.msgFeedTopItems.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
-          mainAxisExtent: 54,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: tokens.isFluent
+              ? tokens.cardColor
+              : tokens.elevatedFillColor.withValues(alpha: 0.72),
+          shape: tokens.cardShape(
+            radius: tokens.controlRadius + 2,
+            borderColor: tokens.isFluent
+                ? tokens.hairlineColor
+                : Colors.transparent,
+          ),
         ),
-        itemBuilder: (context, index) {
-          final item = _controller.msgFeedTopItems[index];
-          final targetKind = routeToKind[item.route];
-          final selected = targetKind != null && _paneKind == targetKind;
-                  return Obx(() {
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Row(
+            children: List.generate(_controller.msgFeedTopItems.length, (index) {
+              final item = _controller.msgFeedTopItems[index];
+              final targetKind = routeToKind[item.route];
+              final selected = targetKind != null && _paneKind == targetKind;
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(left: index == 0 ? 0 : 4),
+                  child: Obx(() {
                     final count = _controller.unreadCounts[index];
+                    final activeBg = tokens.isFluent
+                        ? tokens.elevatedFillColor
+                        : cs.primaryContainer.withValues(
+                            alpha: tokens.isMiuix ? 0.65 : 0.75,
+                          );
                     return DesignInteractive(
                       onTap: () => _openFeedCategoryInPane(index),
+                      borderRadius: BorderRadius.circular(tokens.controlRadius),
                       shape: tokens.cardShape(
                         radius: tokens.controlRadius,
                         borderColor: selected
-                            ? cs.primary.withValues(alpha: 0.45)
-                            : tokens.hairlineColor,
-                        borderWidth: selected ? 1.2 : tokens.cardBorderWidth,
+                            ? cs.primary.withValues(
+                                alpha: tokens.isFluent ? 0.45 : 0.28,
+                              )
+                            : Colors.transparent,
+                        borderWidth: selected ? 1.1 : 0,
                       ),
-                      backgroundColor: selected
-                          ? cs.primaryContainer.withValues(alpha: 0.72)
-                          : tokens.cardColor,
-                      child: Stack(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              children: [
-                                Badge(
-                                  isLabelVisible: count > 0,
-                                  label: Text('$count'),
-                                  child: Container(
-                                    width: 32,
-                                    height: 32,
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? cs.primary.withValues(alpha: 0.14)
-                                          : tokens.elevatedFillColor,
-                                      borderRadius: BorderRadius.circular(
-                                        tokens.controlRadius - 2,
-                                      ),
-                                    ),
-                                    child: DesignThemeIcon(
-                                      icon: item.icon,
-                                      selected: selected,
-                                      size: 17,
-                                      color: selected
-                                          ? cs.primary
-                                          : cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    item.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: selected
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: selected
-                                          ? cs.onPrimaryContainer
-                                          : cs.onSurface,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                      child: AnimatedContainer(
+                        duration: dur,
+                        curve: curve,
+                        decoration: ShapeDecoration(
+                          color: selected ? activeBg : Colors.transparent,
+                          shape: tokens.cardShape(
+                            radius: tokens.controlRadius,
+                            borderColor: selected
+                                ? cs.primary.withValues(
+                                    alpha: tokens.isFluent ? 0.45 : 0.28,
+                                  )
+                                : Colors.transparent,
                           ),
-                          if (tokens.isFluent && selected)
-                            Positioned(
-                              left: 0,
-                              top: 10,
-                              bottom: 10,
-                              child: Container(
-                                width: 3,
-                                decoration: BoxDecoration(
-                                  color: cs.primary,
-                                  borderRadius: const BorderRadius.all(
-                                    Radius.circular(2),
-                                  ),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 7,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Badge(
+                              isLabelVisible: count > 0,
+                              label: Text(count > 99 ? '99+' : '$count'),
+                              child: AnimatedScale(
+                                duration: dur,
+                                curve: curve,
+                                scale: selected ? 1.1 : 1.0,
+                                child: DesignThemeIcon(
+                                  icon: item.icon,
+                                  selected: selected,
+                                  size: 18,
+                                  color: selected
+                                      ? cs.primary
+                                      : cs.onSurfaceVariant,
                                 ),
                               ),
                             ),
-                        ],
+                            const SizedBox(height: 4),
+                            AnimatedDefaultTextStyle(
+                              duration: dur,
+                              curve: curve,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: selected
+                                    ? (tokens.isFluent
+                                          ? cs.primary
+                                          : cs.onPrimaryContainer)
+                                    : cs.onSurfaceVariant,
+                              ),
+                              child: Text(
+                                item.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            AnimatedContainer(
+                              duration: dur,
+                              curve: curve,
+                              width: selected ? 18 : 0,
+                              height: 2.5,
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? cs.primary
+                                    : cs.primary.withValues(alpha: 0),
+                                borderRadius: const BorderRadius.all(
+                                  Radius.circular(2),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     );
-                  });
-        },
+                  }),
+                ),
+              );
+            }),
+          ),
+        ),
       ),
     );
   }
@@ -564,59 +592,61 @@ class _WhisperPageState extends State<WhisperPage> {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
-        child: Card(
-          elevation: 0,
-          color: tokens.cardColor,
-          shape: tokens.cardShape(),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: cs.primaryContainer.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(tokens.cardRadius),
+        child: DesignSurfaceCard(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: ShapeDecoration(
+                  color: cs.primaryContainer.withValues(alpha: 0.7),
+                  shape: tokens.cardShape(
+                    radius: tokens.cardRadius,
+                    borderColor: Colors.transparent,
                   ),
-                  child: Icon(
+                ),
+                child: DesignThemeIcon.adapt(
+                  Icon(
                     Icons.forum_outlined,
                     size: 28,
                     color: cs.primary,
                   ),
                 ),
-                const SizedBox(height: 14),
-                Text(
-                  'PC 消息工作台',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'PC 消息工作台',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '在左侧选择通知分类或任意私信会话，右侧实时展开详情与快捷回复',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '在左侧选择通知分类或任意私信会话，右侧实时展开详情与快捷回复',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
                 ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: List.generate(_controller.msgFeedTopItems.length, (i) {
-                    final item = _controller.msgFeedTopItems[i];
-                    return DesignActionChip(
-                      avatar: Icon(item.icon, size: 15),
-                      label: Text(item.name),
-                      onPressed: () => _openFeedCategoryInPane(i),
-                    );
-                  }),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: List.generate(_controller.msgFeedTopItems.length, (i) {
+                  final item = _controller.msgFeedTopItems[i];
+                  return DesignActionChip(
+                    avatar: DesignThemeIcon.adapt(
+                      Icon(item.icon, size: 15),
+                    ),
+                    label: Text(item.name),
+                    onPressed: () => _openFeedCategoryInPane(i),
+                  );
+                }),
+              ),
+            ],
           ),
         ),
       ),

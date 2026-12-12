@@ -4,9 +4,17 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show kSpringDescription;
 import 'package:PiliPlus/models/common/enum_with_label.dart';
 import 'package:PiliPlus/models/common/theme/ui_design_style.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/gestures.dart'
+    show
+        DragEndDetails,
+        DragStartDetails,
+        DragUpdateDetails,
+        HorizontalDragGestureRecognizer;
+import 'package:flutter/services.dart' show PredictiveBackEvent, SwipeEdge;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -196,6 +204,15 @@ abstract final class AppMotion {
   }
 
   static int get imageFadeMs => _safeReadInt(() => Pref.motionImageFadeMs, 100);
+
+  static bool get predictiveBackEnabled =>
+      enabled &&
+      scale > 0.01 &&
+      !isReduced &&
+      _safeReadBool(() => Pref.motionPredictiveBack, true);
+
+  static bool get edgeSwipeBackEnabled =>
+      predictiveBackEnabled && _safeReadBool(() => Pref.motionEdgeSwipeBack, true);
 
   static bool get isReduced =>
       !enabled || scale <= 0.01 || preset == AppMotionPreset.reduced;
@@ -437,6 +454,16 @@ abstract final class AppMotion {
 
   static Future<void> setRouteStyle(MotionRouteStyle value) async {
     await GStorage.setting.put(SettingBoxKey.motionRouteStyle, value.index);
+    notifyChanged();
+  }
+
+  static Future<void> setPredictiveBackEnabled(bool value) async {
+    await GStorage.setting.put(SettingBoxKey.motionPredictiveBack, value);
+    notifyChanged();
+  }
+
+  static Future<void> setEdgeSwipeBackEnabled(bool value) async {
+    await GStorage.setting.put(SettingBoxKey.motionEdgeSwipeBack, value);
     notifyChanged();
   }
 
@@ -703,7 +730,7 @@ abstract final class AppMotion {
   }
 }
 
-/// 原生质感页面路由转场器（无半透明重影透底 + 景深压暗遮罩 + 左边缘轻投影）。
+/// 原生质感页面路由转场器（无半透明重影透底 + 景深压暗遮罩 + 左边缘轻投影 + 全平台预见式返回）。
 class AppPageTransitionsBuilder extends PageTransitionsBuilder {
   const AppPageTransitionsBuilder();
 
@@ -724,25 +751,20 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
       return child;
     }
 
-    final curvedSecondary = CurvedAnimation(
-      parent: secondaryAnimation,
-      curve: AppMotion.decelerateCurve,
-      reverseCurve: Curves.easeOutCubic,
-    );
-
     switch (AppMotion.routeStyle) {
       case MotionRouteStyle.fadeForwards:
         final slideOut = Tween<Offset>(
           begin: Offset.zero,
-          end: const Offset(-0.08, 0.0),
-        ).animate(curvedSecondary);
+          end: const Offset(-0.075, 0.0),
+        ).animate(secondaryAnimation);
         return SlideTransition(
           position: slideOut,
           child: AnimatedBuilder(
-            animation: curvedSecondary,
+            animation: secondaryAnimation,
             child: child,
             builder: (context, body) {
-              final double scrim = (curvedSecondary.value * 0.14).clamp(0.0, 0.2);
+              final double scrim =
+                  (secondaryAnimation.value * 0.16).clamp(0.0, 0.22);
               return DecoratedBox(
                 position: DecorationPosition.foreground,
                 decoration: scrim <= 0.002
@@ -759,15 +781,16 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
         // 仅加柔和景深遮罩与微移，避免对含海量图片的底层滚动列表触发昂贵重采样缩放
         final microOut = Tween<Offset>(
           begin: Offset.zero,
-          end: const Offset(-0.025, 0.0),
-        ).animate(curvedSecondary);
+          end: const Offset(-0.03, 0.0),
+        ).animate(secondaryAnimation);
         return SlideTransition(
           position: microOut,
           child: AnimatedBuilder(
-            animation: curvedSecondary,
+            animation: secondaryAnimation,
             child: child,
             builder: (context, body) {
-              final double scrim = (curvedSecondary.value * 0.18).clamp(0.0, 0.25);
+              final double scrim =
+                  (secondaryAnimation.value * 0.2).clamp(0.0, 0.26);
               return DecoratedBox(
                 position: DecorationPosition.foreground,
                 decoration: scrim <= 0.002
@@ -782,10 +805,11 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
         );
       case MotionRouteStyle.fadeUpwards:
         return AnimatedBuilder(
-          animation: curvedSecondary,
+          animation: secondaryAnimation,
           child: child,
           builder: (context, body) {
-            final double scrim = (curvedSecondary.value * 0.09).clamp(0.0, 0.15);
+            final double scrim =
+                (secondaryAnimation.value * 0.11).clamp(0.0, 0.18);
             return DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: scrim <= 0.002
@@ -798,6 +822,39 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
           },
         );
     }
+  }
+
+  /// 支持自定义非 native 路由转场同时挂载全平台预见式返回手势宿主
+  Widget buildTransitionsWithFallback<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child, {
+    required Widget Function() fallback,
+  }) {
+    if (!AppMotion.enabled || AppMotion.scale <= 0.01) {
+      return child;
+    }
+    if (!AppMotion.predictiveBackEnabled) {
+      return fallback();
+    }
+    return _PredictiveBackHost<T>(
+      route: route,
+      builder: (context, phase, startEvent, currentEvent, commitStartValue) {
+        if (route.popGestureInProgress && phase != _PredictiveBackPhase.idle) {
+          return _PredictiveBackTransform(
+            animation: animation,
+            phase: phase,
+            startEvent: startEvent,
+            currentEvent: currentEvent,
+            commitStartValue: commitStartValue,
+            child: child,
+          );
+        }
+        return fallback();
+      },
+    );
   }
 
   @override
@@ -822,6 +879,25 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
       );
     }
 
+    return buildTransitionsWithFallback<T>(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      child,
+      fallback: () => _buildStandardTransition(
+        context: context,
+        animation: animation,
+        child: child,
+      ),
+    );
+  }
+
+  Widget _buildStandardTransition({
+    required BuildContext context,
+    required Animation<double> animation,
+    required Widget child,
+  }) {
     final uiStyle = AppMotion.designStyle;
     final primary = CurvedAnimation(
       parent: animation,
@@ -915,6 +991,370 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
           ),
         );
     }
+  }
+}
+
+enum _PredictiveBackPhase { idle, start, update, commit, cancel }
+
+class _PredictiveBackHost<T> extends StatefulWidget {
+  const _PredictiveBackHost({
+    required this.route,
+    required this.builder,
+  });
+
+  final PageRoute<T> route;
+  final Widget Function(
+    BuildContext context,
+    _PredictiveBackPhase phase,
+    _PredictiveBackDragData? startEvent,
+    _PredictiveBackDragData? currentEvent,
+    double commitStartValue,
+  ) builder;
+
+  @override
+  State<_PredictiveBackHost<T>> createState() => _PredictiveBackHostState<T>();
+}
+
+class _PredictiveBackDragData {
+  const _PredictiveBackDragData({
+    required this.swipeEdge,
+    required this.touchOffset,
+  });
+
+  factory _PredictiveBackDragData.fromPlatform(PredictiveBackEvent event) =>
+      _PredictiveBackDragData(
+        swipeEdge: event.swipeEdge,
+        touchOffset: event.touchOffset,
+      );
+
+  final SwipeEdge swipeEdge;
+  final Offset? touchOffset;
+}
+
+class _PredictiveBackHostState<T> extends State<_PredictiveBackHost<T>>
+    with WidgetsBindingObserver {
+  _PredictiveBackPhase _phase = _PredictiveBackPhase.idle;
+  _PredictiveBackDragData? _startEvent;
+  _PredictiveBackDragData? _currentEvent;
+  double _commitStartValue = 1.0;
+
+  HorizontalDragGestureRecognizer? _edgeDragRecognizer;
+  bool _edgeDragging = false;
+  double _edgeAccumDx = 0.0;
+  double _edgeStartX = 0.0;
+  double _edgeStartY = 0.0;
+  double _edgeCurY = 0.0;
+  bool _edgeFromRight = false;
+
+  bool get _canHostPredictiveBack {
+    return widget.route.isCurrent && widget.route.popGestureEnabled;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _edgeDragRecognizer = HorizontalDragGestureRecognizer(debugOwner: this)
+      ..onStart = _onEdgeDragStart
+      ..onUpdate = _onEdgeDragUpdate
+      ..onEnd = _onEdgeDragEnd
+      ..onCancel = _onEdgeDragCancel;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _edgeDragRecognizer?.dispose();
+    _edgeDragRecognizer = null;
+    super.dispose();
+  }
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
+    if (backEvent.isButtonEvent || !_canHostPredictiveBack || _edgeDragging) {
+      return false;
+    }
+    _phase = _PredictiveBackPhase.start;
+    final platformData = _PredictiveBackDragData.fromPlatform(backEvent);
+    _startEvent = platformData;
+    _currentEvent = platformData;
+    widget.route.handleStartBackGesture(
+      progress: (1.0 - backEvent.progress).clamp(0.0, 1.0),
+    );
+    if (mounted) setState(() {});
+    return true;
+  }
+
+  @override
+  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
+    if (!_edgeDragging && _phase != _PredictiveBackPhase.idle) {
+      _phase = _PredictiveBackPhase.update;
+      _currentEvent = _PredictiveBackDragData.fromPlatform(backEvent);
+      widget.route.handleUpdateBackGestureProgress(
+        progress: (1.0 - backEvent.progress).clamp(0.0, 1.0),
+      );
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  void handleCancelBackGesture() {
+    if (_edgeDragging) return;
+    _phase = _PredictiveBackPhase.cancel;
+    widget.route.handleCancelBackGesture();
+    _startEvent = null;
+    _currentEvent = null;
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void handleCommitBackGesture() {
+    if (_edgeDragging) return;
+    _commitStartValue = widget.route.animation?.value ?? 1.0;
+    _phase = _PredictiveBackPhase.commit;
+    widget.route.handleCommitBackGesture();
+    _startEvent = null;
+    _currentEvent = null;
+    if (mounted) setState(() {});
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    if (!AppMotion.edgeSwipeBackEnabled || !_canHostPredictiveBack) return;
+    if (Scaffold.maybeOf(context)?.hasDrawer == true) return;
+
+    final mq = MediaQuery.of(context);
+    final width = mq.size.width;
+    if (width <= 0) return;
+
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final leftZone = 22.0 + mq.viewPadding.left;
+    final rightZone = width - 22.0 - mq.viewPadding.right;
+    final x = event.position.dx;
+    final inLeft = !isRtl && x <= leftZone;
+    final inRight = isRtl && x >= rightZone;
+    if (!inLeft && !inRight) return;
+
+    _edgeFromRight = inRight;
+    _edgeStartX = x;
+    _edgeStartY = event.position.dy;
+    _edgeCurY = _edgeStartY;
+    _edgeAccumDx = 0.0;
+    _edgeDragRecognizer?.addPointer(event);
+  }
+
+  void _onEdgeDragStart(DragStartDetails details) {
+    if (!_canHostPredictiveBack) return;
+    _edgeDragging = true;
+    _edgeAccumDx = 0.0;
+    _edgeCurY = details.globalPosition.dy;
+    final edge = _edgeFromRight ? SwipeEdge.right : SwipeEdge.left;
+    final synthetic = _PredictiveBackDragData(
+      swipeEdge: edge,
+      touchOffset: Offset(_edgeStartX, _edgeStartY),
+    );
+    _phase = _PredictiveBackPhase.start;
+    _startEvent = synthetic;
+    _currentEvent = synthetic;
+    widget.route.handleStartBackGesture(progress: 1.0);
+    if (mounted) setState(() {});
+  }
+
+  void _onEdgeDragUpdate(DragUpdateDetails details) {
+    if (!_edgeDragging) return;
+    final width = MediaQuery.sizeOf(context).width;
+    if (width <= 0) return;
+    final delta = _edgeFromRight ? -details.delta.dx : details.delta.dx;
+    _edgeAccumDx = math.max(0.0, _edgeAccumDx + delta);
+    _edgeCurY = details.globalPosition.dy;
+    final dragProgress = (_edgeAccumDx / (width * 0.62)).clamp(0.0, 1.0);
+    final edge = _edgeFromRight ? SwipeEdge.right : SwipeEdge.left;
+    _phase = _PredictiveBackPhase.update;
+    _currentEvent = _PredictiveBackDragData(
+      swipeEdge: edge,
+      touchOffset: Offset(details.globalPosition.dx, _edgeCurY),
+    );
+    widget.route.handleUpdateBackGestureProgress(
+      progress: (1.0 - dragProgress).clamp(0.0, 1.0),
+    );
+    if (mounted) setState(() {});
+  }
+
+  void _onEdgeDragEnd(DragEndDetails details) {
+    if (!_edgeDragging) return;
+    _edgeDragging = false;
+    final width = MediaQuery.sizeOf(context).width;
+    final dragProgress = width > 0
+        ? (_edgeAccumDx / (width * 0.62)).clamp(0.0, 1.0)
+        : 0.0;
+    final vel = _edgeFromRight
+        ? -(details.primaryVelocity ?? 0.0)
+        : (details.primaryVelocity ?? 0.0);
+    if (dragProgress >= 0.34 || vel >= 460.0) {
+      _commitStartValue = widget.route.animation?.value ?? 1.0;
+      _phase = _PredictiveBackPhase.commit;
+      widget.route.handleCommitBackGesture();
+    } else {
+      _phase = _PredictiveBackPhase.cancel;
+      widget.route.handleCancelBackGesture();
+    }
+    _startEvent = null;
+    _currentEvent = null;
+    if (mounted) setState(() {});
+  }
+
+  void _onEdgeDragCancel() {
+    if (!_edgeDragging) return;
+    _edgeDragging = false;
+    _phase = _PredictiveBackPhase.cancel;
+    widget.route.handleCancelBackGesture();
+    _startEvent = null;
+    _currentEvent = null;
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectivePhase = widget.route.popGestureInProgress
+        ? _phase
+        : _PredictiveBackPhase.idle;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _handlePointerDown,
+      child: widget.builder(
+        context,
+        effectivePhase,
+        _startEvent,
+        _currentEvent,
+        _commitStartValue,
+      ),
+    );
+  }
+}
+
+class _PredictiveBackTransform extends StatelessWidget {
+  const _PredictiveBackTransform({
+    required this.animation,
+    required this.phase,
+    required this.startEvent,
+    required this.currentEvent,
+    required this.commitStartValue,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final _PredictiveBackPhase phase;
+  final _PredictiveBackDragData? startEvent;
+  final _PredictiveBackDragData? currentEvent;
+  final double commitStartValue;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppDesign.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final displayRadii = MediaQuery.maybeDisplayCornerRadiiOf(context);
+    final uiStyle = AppMotion.designStyle;
+
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, body) {
+        final animVal = animation.value.clamp(0.0, 1.0);
+        final pull = (1.0 - animVal).clamp(0.0, 1.0);
+        final isCommit = phase == _PredictiveBackPhase.commit;
+        final commitT = isCommit && commitStartValue > 0.01
+            ? ((commitStartValue - animVal) / commitStartValue).clamp(0.0, 1.0)
+            : 0.0;
+        final commitEase = Curves.easeOutCubic.transform(commitT);
+
+        final isRightEdge = currentEvent?.swipeEdge == SwipeEdge.right;
+        final xFactor = uiStyle == UiDesignStyle.fluent ? 0.14 : 0.05;
+        final maxXShift = math.max(8.0, size.width * xFactor - 8.0);
+        final baseDx = isRightEdge ? -maxXShift * pull : maxXShift * pull;
+        final commitDx = isRightEdge
+            ? -size.width * 0.16 * commitEase
+            : size.width * 0.16 * commitEase;
+        final dx = isCommit ? (baseDx * (1.0 - commitEase) + commitDx) : baseDx;
+
+        final startY = startEvent?.touchOffset?.dy ?? 0.0;
+        final curY = currentEvent?.touchOffset?.dy ?? startY;
+        final rawDy = curY - startY;
+        final maxYShift = math.max(6.0, size.height / 20.0 - 8.0);
+        final easedDy =
+            Curves.easeOut.transform(
+              size.height > 0 ? (rawDy.abs() / size.height).clamp(0.0, 1.0) : 0.0,
+            ) *
+            rawDy.sign *
+            maxYShift *
+            (isCommit ? (1.0 - commitEase) : 1.0);
+
+        final minScale = switch (uiStyle) {
+          UiDesignStyle.fluent => 0.955,
+          UiDesignStyle.miuix => 0.915,
+          UiDesignStyle.material => 0.90,
+        };
+        final scale = 1.0 - (1.0 - minScale) * pull;
+        final opacity = isCommit
+            ? (1.0 - Curves.easeIn.transform((commitT / 0.78).clamp(0.0, 1.0)))
+                .clamp(0.0, 1.0)
+            : 1.0;
+
+        final maxCorner = switch (uiStyle) {
+          UiDesignStyle.fluent => 10.0,
+          UiDesignStyle.miuix => 24.0,
+          UiDesignStyle.material => 32.0,
+        };
+        final cornerRadius = maxCorner * pull;
+
+        Widget framed;
+        if (uiStyle == UiDesignStyle.miuix) {
+          framed = ClipPath(
+            clipper: ShapeBorderClipper(
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(cornerRadius),
+              ),
+            ),
+            child: body,
+          );
+        } else {
+          framed = ClipRRect(
+            borderRadius:
+                displayRadii ?? BorderRadius.circular(cornerRadius),
+            child: body,
+          );
+        }
+
+        return Opacity(
+          opacity: opacity,
+          child: Transform.translate(
+            offset: Offset(dx, easedDy),
+            child: Transform.scale(
+              scale: scale,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(cornerRadius),
+                  border: uiStyle == UiDesignStyle.fluent && pull > 0.02
+                      ? Border.all(color: tokens.hairlineColor, width: 1)
+                      : null,
+                  boxShadow: pull > 0.02
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: (0.22 * (1.0 - commitEase)).clamp(0.0, 0.25),
+                            ),
+                            blurRadius: uiStyle == UiDesignStyle.miuix ? 24 : 18,
+                            offset: const Offset(0, 6),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: framed,
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

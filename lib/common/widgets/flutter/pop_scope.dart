@@ -24,7 +24,21 @@ abstract class PopScopeState<T extends StatefulWidget> extends State<T>
   void initState() {
     super.initState();
     canPopNotifier = ValueNotifier<bool>(initCanPop);
-    _route = (Get.routing.route as ModalRoute)..registerPopEntry(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    ModalRoute<dynamic>? resolved;
+    try {
+      resolved = ModalRoute.of(context);
+    } catch (_) {}
+    resolved ??= Get.routing.route as ModalRoute<dynamic>?;
+    if (_route != resolved) {
+      _route?.unregisterPopEntry(this);
+      _route = resolved;
+      _route?.registerPopEntry(this);
+    }
   }
 
   @override

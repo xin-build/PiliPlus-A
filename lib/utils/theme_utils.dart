@@ -111,7 +111,9 @@ abstract final class ThemeUtils {
       UiDesignStyle.miuix => ButtonStyle(
         splashFactory: NoSplash.splashFactory,
         shadowColor: const WidgetStatePropertyAll(Colors.transparent),
-        overlayColor: const WidgetStatePropertyAll(Color(0x0A000000)),
+        overlayColor: WidgetStatePropertyAll(
+          isDark ? const Color(0x12FFFFFF) : const Color(0x0A000000),
+        ),
         shape: WidgetStatePropertyAll(
           RoundedSuperellipseBorder(
             borderRadius: BorderRadius.all(
@@ -692,11 +694,17 @@ abstract final class ThemeUtils {
             : (designStyle == UiDesignStyle.fluent
                   ? BorderSide(color: baseTokens.hairlineColor)
                   : BorderSide.none),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(
-            Radius.circular(baseTokens.controlRadius),
-          ),
-        ),
+        shape: designStyle == UiDesignStyle.miuix
+            ? RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.all(
+                  Radius.circular(baseTokens.controlRadius),
+                ),
+              )
+            : RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(
+                  Radius.circular(baseTokens.controlRadius),
+                ),
+              ),
       ),
       inputDecorationTheme: designStyle == UiDesignStyle.material
           ? InputDecorationTheme(
@@ -764,6 +772,8 @@ abstract final class ThemeUtils {
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: AppPageTransitionsBuilder(),
+          TargetPlatform.iOS: AppPageTransitionsBuilder(),
+          TargetPlatform.macOS: AppPageTransitionsBuilder(),
           TargetPlatform.windows: AppPageTransitionsBuilder(),
           TargetPlatform.linux: AppPageTransitionsBuilder(),
           TargetPlatform.fuchsia: AppPageTransitionsBuilder(),

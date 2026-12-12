@@ -108,39 +108,52 @@ class _MallAddressManagerDialogState extends State<_MallAddressManagerDialog> {
           maxWidth: math.min(520.0, MediaQuery.sizeOf(context).width - 48),
           maxHeight: math.min(400.0, MediaQuery.sizeOf(context).height * 0.62),
         ),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: switch (_state) {
-          Loading() => const Center(child: CircularProgressIndicator()),
+        child: switch (_state) {
+          Loading() => const Center(
+              heightFactor: 1.0,
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: CircularProgressIndicator(),
+              ),
+            ),
           Error(:final errMsg) => Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(errMsg ?? '加载收货地址失败'),
-                  const SizedBox(height: 8),
-                  FilledButton.tonal(
-                    onPressed: _load,
-                    child: const Text('重试'),
-                  ),
-                ],
+              heightFactor: 1.0,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(errMsg ?? '加载收货地址失败'),
+                    const SizedBox(height: 8),
+                    FilledButton.tonal(
+                      onPressed: _load,
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
               ),
             ),
           Success(:final response) => response.isEmpty
               ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('暂无收货地址，请点击右上角新增'),
-                      const SizedBox(height: 10),
-                      FilledButton.icon(
-                        onPressed: () => _openEditor(),
-                        icon: const DesignThemeIcon(role: AppIconRole.add),
-                        label: const Text('添加第一个收货地址'),
-                      ),
-                    ],
+                  heightFactor: 1.0,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('暂无收货地址，请点击右上角新增'),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: () => _openEditor(),
+                          icon: const DesignThemeIcon(role: AppIconRole.add),
+                          label: const Text('添加第一个收货地址'),
+                        ),
+                      ],
+                    ),
                   ),
                 )
               : ListView.separated(
+                  shrinkWrap: true,
                   itemCount: response.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (_, idx) {
@@ -207,7 +220,6 @@ class _MallAddressManagerDialogState extends State<_MallAddressManagerDialog> {
                   },
                 ),
         },
-        ),
       ),
       actions: [
         TextButton(
@@ -687,36 +699,52 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
           maxWidth: math.min(480.0, MediaQuery.sizeOf(context).width - 48),
           maxHeight: math.min(360.0, MediaQuery.sizeOf(context).height * 0.6),
         ),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: switch (_state) {
-          Loading() => const Center(child: CircularProgressIndicator()),
+        child: switch (_state) {
+          Loading() => const Center(
+              heightFactor: 1.0,
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: CircularProgressIndicator(),
+              ),
+            ),
           Error(:final errMsg) => Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(errMsg ?? '加载购买人失败'),
-                  const SizedBox(height: 8),
-                  FilledButton.tonal(onPressed: _load, child: const Text('重试')),
-                ],
+              heightFactor: 1.0,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(errMsg ?? '加载购买人失败'),
+                    const SizedBox(height: 8),
+                    FilledButton.tonal(
+                      onPressed: _load,
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
               ),
             ),
           Success(:final response) => response.isEmpty
               ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('暂无实名购买人记录'),
-                      const SizedBox(height: 8),
-                      FilledButton.icon(
-                        onPressed: _addBuyer,
-                        icon: const DesignThemeIcon(role: AppIconRole.add),
-                        label: const Text('添加购买人'),
-                      ),
-                    ],
+                  heightFactor: 1.0,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('暂无实名购买人记录'),
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          onPressed: _addBuyer,
+                          icon: const DesignThemeIcon(role: AppIconRole.add),
+                          label: const Text('添加购买人'),
+                        ),
+                      ],
+                    ),
                   ),
                 )
               : ListView.separated(
+                  shrinkWrap: true,
                   itemCount: response.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (_, idx) {
@@ -746,7 +774,6 @@ class _MallBuyerManagerDialogState extends State<_MallBuyerManagerDialog> {
                   },
                 ),
         },
-        ),
       ),
       actions: [
         TextButton(
@@ -802,23 +829,41 @@ class _MallExpressDialogState extends State<_MallExpressDialog> {
           maxWidth: math.min(480.0, MediaQuery.sizeOf(context).width - 48),
           maxHeight: math.min(360.0, MediaQuery.sizeOf(context).height * 0.6),
         ),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: switch (_state) {
-          Loading() => const Center(child: CircularProgressIndicator()),
+        child: switch (_state) {
+          Loading() => const Center(
+              heightFactor: 1.0,
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: CircularProgressIndicator(),
+              ),
+            ),
           Error(:final errMsg) => Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(errMsg ?? '暂无物流信息'),
-                  const SizedBox(height: 8),
-                  FilledButton.tonal(onPressed: _load, child: const Text('重试')),
-                ],
+              heightFactor: 1.0,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(errMsg ?? '暂无物流信息'),
+                    const SizedBox(height: 8),
+                    FilledButton.tonal(
+                      onPressed: _load,
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
               ),
             ),
           Success(:final response) => response.isEmpty
-              ? const Center(child: Text('商家暂未录入物流单号，请留意发货通知'))
+              ? const Center(
+                  heightFactor: 1.0,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Text('商家暂未录入物流单号，请留意发货通知'),
+                  ),
+                )
               : ListView(
+                  shrinkWrap: true,
                   children: [
                     for (final info in response) ...[
                       DesignSurfaceCard(
@@ -917,7 +962,6 @@ class _MallExpressDialogState extends State<_MallExpressDialog> {
                   ],
                 ),
         },
-        ),
       ),
       actions: [
         FilledButton(
@@ -1395,7 +1439,7 @@ class _NativeCartCheckoutDialogState extends State<_NativeCartCheckoutDialog> {
                           '¥$totalYuan',
                           style: TextStyle(
                             fontSize: 18,
-                            color: const Color(0xFFFF6699),
+                            color: Theme.of(context).colorScheme.primary,
                             fontWeight: FontWeight.w800,
                           ),
                         ),

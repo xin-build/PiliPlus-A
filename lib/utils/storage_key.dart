@@ -317,6 +317,8 @@ abstract final class SettingBoxKey {
       motionDialogStyle = 'motionDialogStyle',
       motionImageFadeMs = 'motionImageFadeMs',
       motionRouteStyle = 'motionRouteStyle',
+      motionPredictiveBack = 'motionPredictiveBack',
+      motionEdgeSwipeBack = 'motionEdgeSwipeBack',
       dynCompactMode = 'dynCompactMode',
       dynHideRepost = 'dynHideRepost',
       dynShowFilterBar = 'dynShowFilterBar',

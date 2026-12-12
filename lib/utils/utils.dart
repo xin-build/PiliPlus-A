@@ -32,7 +32,9 @@ abstract final class Utils {
     String? toastText,
   }) {
     if (needToast) {
-      SmartDialog.showToast(toastText ?? '已复制');
+      try {
+        SmartDialog.showToast(toastText ?? '已复制');
+      } catch (_) {}
     }
     return Clipboard.setData(ClipboardData(text: text));
   }

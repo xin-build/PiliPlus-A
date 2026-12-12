@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:PiliPlus/ai_agent/backends/openai_backend.dart';
 import 'package:PiliPlus/ai_agent/backends/provider_client.dart';
+import 'package:PiliPlus/ai_agent/container/debian_container_service.dart';
 import 'package:PiliPlus/ai_agent/core/context_compactor.dart';
 import 'package:PiliPlus/ai_agent/core/error_and_failover.dart';
 import 'package:PiliPlus/ai_agent/mcp/mcp_client.dart';
@@ -454,269 +455,282 @@ class AgentRuntime {
     final taskTitle = rawTaskTitle.length > 36
         ? '${rawTaskTitle.substring(0, 36)}...'
         : rawTaskTitle;
+    bool turnSuccess = false;
 
-    for (int step = 0; step < maxSteps; step++) {
-      if (isCancelled?.call() == true) {
-        throw const AgentCancelledException();
-      }
-      final channels = getChannels();
-      final policy = getPolicy();
-      final cfg = getConfig();
-      final targetNode = _resolveExpectedModel(channels, policy, overridePrimary);
-
-      final cmpRes = await compactor.compactIfNeeded(
-        messages: working,
-        contextWindow: targetNode.contextWindow,
-        outputReserve: targetNode.maxOutputTokens,
-        thresholdRatio: cfg.compactionThreshold,
-        keepRecentMessages: cfg.keepRecentMessages,
-        toolTrimLength: cfg.toolTrimLength,
-        summarizer: (slice, prev) => _runCompactionSummarizer(
-          slice: slice,
-          prevCheckpoint: prev,
-          channels: channels,
-          policy: policy,
-        ),
-      );
-      if (cmpRes.wasCompacted) {
-        compactedAny = true;
-        working
-          ..clear()
-          ..addAll(cmpRes.messages);
-        lastPromptTokens = null;
-        onEvent?.call(
-          AgentTurnEvent(
-            kind: AgentTurnEventKind.compaction,
-            message:
-                '上下文自动压缩完成 (${cmpRes.beforeTokens} -> ${cmpRes.afterTokens} tokens)',
-            payload: {
-              'beforeTokens': cmpRes.beforeTokens,
-              'afterTokens': cmpRes.afterTokens,
-            },
-          ),
-        );
-        onAudit(
-          AgentAuditEntry(
-            id: 'cmp_${DateTime.now().microsecondsSinceEpoch}',
-            timestampMs: DateTime.now().millisecondsSinceEpoch,
-            category: 'compaction',
-            action: 'auto_compact',
-            summary:
-                '上下文自动压缩 ${cmpRes.beforeTokens} -> ${cmpRes.afterTokens} tokens',
-          ),
-        );
-      }
-
-      if (isCancelled?.call() == true) {
-        throw const AgentCancelledException();
-      }
-
-      // 若待发送上下文含图片但当前首选模型不支持 Vision，激活“视觉眼子代理”无损转述画面再送纯文本主模型
-      final preparedMessages = await _prepareMessagesWithVisionEyeIfNeeded(
-        messages: working,
-        channels: channels,
-        policy: policy,
-        expectedModel: targetNode,
-        onEvent: onEvent,
-      );
-
-      if (step > 0) {
-        onEvent?.call(
-          AgentTurnEvent(
-            kind: AgentTurnEventKind.status,
-            message: '第 ${step + 1} 步推理中...',
-            payload: const {'resetStreamText': true},
-          ),
-        );
-      }
-
-      final llmOutcome = await providerClient.chat(
-        channels: channels,
-        policy: policy,
-        overridePrimary: overridePrimary,
-        messages: preparedMessages,
-        tools: schemas,
-        onEvent: onEvent,
-        isCancelled: isCancelled,
-        onContextOverflow: () async {
-          final forced = await compactor.compactIfNeeded(
-            messages: working,
-            contextWindow: targetNode.contextWindow,
-            outputReserve: targetNode.maxOutputTokens,
-            thresholdRatio: cfg.compactionThreshold,
-            keepRecentMessages: 4,
-            toolTrimLength: 900,
-            force: true,
-            summarizer: (slice, prev) => _runCompactionSummarizer(
-              slice: slice,
-              prevCheckpoint: prev,
-              channels: channels,
-              policy: policy,
-            ),
-          );
-          if (forced.wasCompacted) {
-            compactedAny = true;
-            working
-              ..clear()
-              ..addAll(forced.messages);
-            lastPromptTokens = null;
-            return true;
-          }
-          return false;
-        },
-      );
-
-      if (llmOutcome.failures.isNotEmpty) {
-        onAudit(
-          AgentAuditEntry(
-            id: 'fo_${DateTime.now().microsecondsSinceEpoch}',
-            timestampMs: DateTime.now().millisecondsSinceEpoch,
-            category: 'failover',
-            action: 'route_switch',
-            summary:
-                '主/备节点失败后已切至 ${llmOutcome.channel.name}/${llmOutcome.model.modelId}',
-            detail: llmOutcome.failures.map((e) => e.toString()).join('\n'),
-          ),
-        );
-      }
-
-      final assistantMsg = llmOutcome.message.copyWith(
-        latencyMs: turnStopwatch.elapsedMilliseconds,
-      );
-      lastChannelId = llmOutcome.channel.id;
-      lastChannelName = llmOutcome.channel.name;
-      lastModelId = llmOutcome.model.modelId;
-      working.add(assistantMsg);
-      final turnUsage = assistantMsg.usage;
-      if (turnUsage != null) {
-        totalPromptTok += turnUsage.promptTokens;
-        totalCompletionTok += turnUsage.completionTokens;
-        totalCachedTok += turnUsage.cachedTokens;
-        if (turnUsage.promptTokens > 0) {
-          lastPromptTokens = turnUsage.promptTokens + turnUsage.completionTokens;
+    try {
+      for (int step = 0; step < maxSteps; step++) {
+        if (isCancelled?.call() == true) {
+          throw const AgentCancelledException();
         }
-      } else {
-        var estIn = 0;
-        for (final m in preparedMessages) {
-          estIn += OpenAiCompatibleBackend.estimateTextTokens(m.plainText) + 6;
-        }
-        final estOut = OpenAiCompatibleBackend.estimateTextTokens(
-          assistantMsg.plainText,
+        final channels = getChannels();
+        final policy = getPolicy();
+        final cfg = getConfig();
+        final targetNode = _resolveExpectedModel(
+          channels,
+          policy,
+          overridePrimary,
         );
-        totalPromptTok += estIn;
-        totalCompletionTok += estOut;
-        lastPromptTokens ??= estIn + estOut;
-      }
+        lastChannelId ??= overridePrimary?.channelId ?? policy.primaryRoute?.channelId;
+        lastModelId ??= overridePrimary?.modelId ?? policy.primaryRoute?.modelId;
 
-      final toolCalls = assistantMsg.toolCalls;
-      if (toolCalls.isEmpty) {
-        finalText = assistantMsg.plainText;
-        break;
-      }
-      totalToolCalls += toolCalls.length;
-
-      onEvent?.call(
-        AgentTurnEvent(
-          kind: AgentTurnEventKind.status,
-          message:
-              '正在并行调用 ${toolCalls.length} 个工具：${toolCalls.map((e) => e.toolName).join(', ')}',
-        ),
-      );
-
-      // 并行触发全部工具调用并保持结果配对顺序一致
-      final toolResultParts = await Future.wait(
-        toolCalls.map((tc) async {
-          final name = tc.toolName ?? '';
-          final args = tc.arguments ?? const <String, dynamic>{};
+        final cmpRes = await compactor.compactIfNeeded(
+          messages: working,
+          contextWindow: targetNode.contextWindow,
+          outputReserve: targetNode.maxOutputTokens,
+          thresholdRatio: cfg.compactionThreshold,
+          keepRecentMessages: cfg.keepRecentMessages,
+          toolTrimLength: cfg.toolTrimLength,
+          summarizer: (slice, prev) => _runCompactionSummarizer(
+            slice: slice,
+            prevCheckpoint: prev,
+            channels: channels,
+            policy: policy,
+            sessionId: sessionId,
+          ),
+        );
+        if (cmpRes.wasCompacted) {
+          compactedAny = true;
+          working
+            ..clear()
+            ..addAll(cmpRes.messages);
+          lastPromptTokens = null;
           onEvent?.call(
             AgentTurnEvent(
-              kind: AgentTurnEventKind.toolCallStart,
-              message: name,
-              payload: {'name': name, 'arguments': args},
-            ),
-          );
-          final res = await tools.execute(
-            toolName: name,
-            arguments: args,
-            callbacks: callbacks,
-            allowWrite: allowWrite,
-            allowSubagent: allowSubagent && currentDepth < 2,
-            allowBurst: allowBurst && currentDepth == 0,
-          );
-          onEvent?.call(
-            AgentTurnEvent(
-              kind: AgentTurnEventKind.toolCallDone,
-              message: name,
+              kind: AgentTurnEventKind.compaction,
+              message:
+                  '上下文自动压缩完成 (${cmpRes.beforeTokens} -> ${cmpRes.afterTokens} tokens)',
               payload: {
-                'name': name,
-                'isError': res.isError,
-                'mediaCount': res.media.length,
-                'preview': res.text.length > 200
-                    ? '${res.text.substring(0, 200)}...'
-                    : res.text,
+                'beforeTokens': cmpRes.beforeTokens,
+                'afterTokens': cmpRes.afterTokens,
               },
             ),
           );
-          return AgentMessagePart.toolResult(
-            toolCallId: tc.toolCallId ?? '',
-            toolName: name,
-            resultText: res.text,
-            isError: res.isError,
-            mediaAttachments: res.media,
+          onAudit(
+            AgentAuditEntry(
+              id: 'cmp_${DateTime.now().microsecondsSinceEpoch}',
+              timestampMs: DateTime.now().millisecondsSinceEpoch,
+              category: 'compaction',
+              action: 'auto_compact',
+              summary:
+                  '上下文自动压缩 ${cmpRes.beforeTokens} -> ${cmpRes.afterTokens} tokens',
+            ),
           );
-        }),
-      );
+        }
 
-      working.add(
-        AgentMessage(
-          id: 'tool_${DateTime.now().microsecondsSinceEpoch}',
-          role: AgentMessageRole.tool,
-          createdAtMs: DateTime.now().millisecondsSinceEpoch,
-          parts: toolResultParts,
-        ),
-      );
-    }
+        if (isCancelled?.call() == true) {
+          throw const AgentCancelledException();
+        }
 
-    turnStopwatch.stop();
-    if (lastModelId != null ||
-        finalText.isNotEmpty ||
-        totalPromptTok > 0 ||
-        totalCompletionTok > 0 ||
-        totalToolCalls > 0) {
-      if (totalPromptTok == 0 && totalCompletionTok == 0) {
-        for (final m in working) {
-          final t = OpenAiCompatibleBackend.estimateTextTokens(m.plainText);
-          if (m.role == AgentMessageRole.assistant) {
-            totalCompletionTok += t;
-          } else {
-            totalPromptTok += t;
+        // 若待发送上下文含图片但当前首选模型不支持 Vision，激活“视觉眼子代理”无损转述画面再送纯文本主模型
+        final preparedMessages = await _prepareMessagesWithVisionEyeIfNeeded(
+          messages: working,
+          channels: channels,
+          policy: policy,
+          expectedModel: targetNode,
+          onEvent: onEvent,
+        );
+
+        if (step > 0) {
+          onEvent?.call(
+            AgentTurnEvent(
+              kind: AgentTurnEventKind.status,
+              message: '第 ${step + 1} 步推理中...',
+              payload: const {'resetStreamText': true},
+            ),
+          );
+        }
+
+        final llmOutcome = await providerClient.chat(
+          channels: channels,
+          policy: policy,
+          overridePrimary: overridePrimary,
+          messages: preparedMessages,
+          tools: schemas,
+          onEvent: onEvent,
+          isCancelled: isCancelled,
+          onContextOverflow: () async {
+            final forced = await compactor.compactIfNeeded(
+              messages: working,
+              contextWindow: targetNode.contextWindow,
+              outputReserve: targetNode.maxOutputTokens,
+              thresholdRatio: cfg.compactionThreshold,
+              keepRecentMessages: 4,
+              toolTrimLength: 900,
+              force: true,
+              summarizer: (slice, prev) => _runCompactionSummarizer(
+                slice: slice,
+                prevCheckpoint: prev,
+                channels: channels,
+                policy: policy,
+                sessionId: sessionId,
+              ),
+            );
+            if (forced.wasCompacted) {
+              compactedAny = true;
+              working
+                ..clear()
+                ..addAll(forced.messages);
+              lastPromptTokens = null;
+              return true;
+            }
+            return false;
+          },
+        );
+
+        if (llmOutcome.failures.isNotEmpty) {
+          onAudit(
+            AgentAuditEntry(
+              id: 'fo_${DateTime.now().microsecondsSinceEpoch}',
+              timestampMs: DateTime.now().millisecondsSinceEpoch,
+              category: 'failover',
+              action: 'route_switch',
+              summary:
+                  '主/备节点失败后已切至 ${llmOutcome.channel.name}/${llmOutcome.model.modelId}',
+              detail: llmOutcome.failures.map((e) => e.toString()).join('\n'),
+            ),
+          );
+        }
+
+        final assistantMsg = llmOutcome.message.copyWith(
+          latencyMs: turnStopwatch.elapsedMilliseconds,
+        );
+        lastChannelId = llmOutcome.channel.id;
+        lastChannelName = llmOutcome.channel.name;
+        lastModelId = llmOutcome.model.modelId;
+        working.add(assistantMsg);
+        final turnUsage = assistantMsg.usage;
+        if (turnUsage != null) {
+          totalPromptTok += turnUsage.promptTokens;
+          totalCompletionTok += turnUsage.completionTokens;
+          totalCachedTok += turnUsage.cachedTokens;
+          if (turnUsage.promptTokens > 0) {
+            lastPromptTokens = turnUsage.promptTokens + turnUsage.completionTokens;
+          }
+        } else {
+          var estIn = 0;
+          for (final m in preparedMessages) {
+            estIn += OpenAiCompatibleBackend.estimateTextTokens(m.plainText) + 6;
+          }
+          final estOut = OpenAiCompatibleBackend.estimateTextTokens(
+            assistantMsg.plainText,
+          );
+          totalPromptTok += estIn;
+          totalCompletionTok += estOut;
+          lastPromptTokens ??= estIn + estOut;
+        }
+
+        final toolCalls = assistantMsg.toolCalls;
+        if (toolCalls.isEmpty) {
+          finalText = assistantMsg.plainText;
+          break;
+        }
+        totalToolCalls += toolCalls.length;
+
+        onEvent?.call(
+          AgentTurnEvent(
+            kind: AgentTurnEventKind.status,
+            message:
+                '正在并行调用 ${toolCalls.length} 个工具：${toolCalls.map((e) => e.toolName).join(', ')}',
+          ),
+        );
+
+        // 并行触发全部工具调用并保持结果配对顺序一致
+        final toolResultParts = await Future.wait(
+          toolCalls.map((tc) async {
+            final name = tc.toolName ?? '';
+            final args = tc.arguments ?? const <String, dynamic>{};
+            onEvent?.call(
+              AgentTurnEvent(
+                kind: AgentTurnEventKind.toolCallStart,
+                message: name,
+                payload: {'name': name, 'arguments': args},
+              ),
+            );
+            final res = await tools.execute(
+              toolName: name,
+              arguments: args,
+              callbacks: callbacks,
+              allowWrite: allowWrite,
+              allowSubagent: allowSubagent && currentDepth < 2,
+              allowBurst: allowBurst && currentDepth == 0,
+            );
+            onEvent?.call(
+              AgentTurnEvent(
+                kind: AgentTurnEventKind.toolCallDone,
+                message: name,
+                payload: {
+                  'name': name,
+                  'isError': res.isError,
+                  'mediaCount': res.media.length,
+                  'preview': res.text.length > 200
+                      ? '${res.text.substring(0, 200)}...'
+                      : res.text,
+                },
+              ),
+            );
+            return AgentMessagePart.toolResult(
+              toolCallId: tc.toolCallId ?? '',
+              toolName: name,
+              resultText: res.text,
+              isError: res.isError,
+              mediaAttachments: res.media,
+            );
+          }),
+        );
+
+        working.add(
+          AgentMessage(
+            id: 'tool_${DateTime.now().microsecondsSinceEpoch}',
+            role: AgentMessageRole.tool,
+            createdAtMs: DateTime.now().millisecondsSinceEpoch,
+            parts: toolResultParts,
+          ),
+        );
+      }
+      turnSuccess = true;
+    } finally {
+      turnStopwatch.stop();
+      if (lastModelId != null ||
+          finalText.isNotEmpty ||
+          totalPromptTok > 0 ||
+          totalCompletionTok > 0 ||
+          totalToolCalls > 0 ||
+          !turnSuccess) {
+        if (totalPromptTok == 0 && totalCompletionTok == 0 && turnSuccess) {
+          for (final m in working) {
+            final t = OpenAiCompatibleBackend.estimateTextTokens(m.plainText);
+            if (m.role == AgentMessageRole.assistant) {
+              totalCompletionTok += t;
+            } else {
+              totalPromptTok += t;
+            }
           }
         }
-      }
-      onUsage?.call(
-        AgentUsageRecord(
-          id: 'usg_${DateTime.now().microsecondsSinceEpoch}',
-          timestampMs: DateTime.now().millisecondsSinceEpoch,
-          sessionId: sessionId,
-          channelId: lastChannelId ?? '',
-          channelName: lastChannelName ?? '',
-          modelId: lastModelId ?? '',
-          source: usageSource,
-          promptTokens: totalPromptTok,
-          completionTokens: totalCompletionTok,
-          cachedTokens: totalCachedTok,
-          latencyMs: turnStopwatch.elapsedMilliseconds,
-          toolCallsCount: totalToolCalls,
-          estimatedCostUsd: estimateCostUsd(
-            lastModelId ?? '',
-            totalPromptTok,
-            totalCompletionTok,
+        onUsage?.call(
+          AgentUsageRecord(
+            id: 'usg_${DateTime.now().microsecondsSinceEpoch}',
+            timestampMs: DateTime.now().millisecondsSinceEpoch,
+            sessionId: sessionId,
+            channelId: lastChannelId ?? '',
+            channelName: lastChannelName ?? '',
+            modelId: lastModelId ?? '',
+            source: usageSource,
+            promptTokens: totalPromptTok,
+            completionTokens: totalCompletionTok,
             cachedTokens: totalCachedTok,
+            latencyMs: turnStopwatch.elapsedMilliseconds,
+            toolCallsCount: totalToolCalls,
+            estimatedCostUsd: estimateCostUsd(
+              lastModelId ?? '',
+              totalPromptTok,
+              totalCompletionTok,
+              cachedTokens: totalCachedTok,
+            ),
+            success: turnSuccess,
+            taskTitle: taskTitle,
           ),
-          success: true,
-          taskTitle: taskTitle,
-        ),
-      );
+        );
+      }
     }
 
     final bodyWithoutSystem =
@@ -736,11 +750,63 @@ class AgentRuntime {
     int cachedTokens = 0,
   }) {
     final lower = modelId.toLowerCase();
-    double inPer1M = 0.8;
-    double outPer1M = 2.4;
-    if (lower.contains('flash') || lower.contains('mini') || lower.contains('haiku')) {
+    double inPer1M = 0.80;
+    double outPer1M = 2.40;
+    double cacheDiscount = 0.25;
+    if (lower.contains('acp') || lower == 'local') {
+      return 0.0;
+    } else if (lower.contains('deepseek-reasoner') || lower.contains('deepseek-r1')) {
+      inPer1M = 0.55;
+      outPer1M = 2.19;
+      cacheDiscount = 0.25;
+    } else if (lower.contains('deepseek')) {
+      inPer1M = 0.27;
+      outPer1M = 1.10;
+      cacheDiscount = 0.25;
+    } else if (lower.contains('claude') && lower.contains('opus')) {
+      inPer1M = 15.0;
+      outPer1M = 75.0;
+      cacheDiscount = 0.10;
+    } else if (lower.contains('claude') && lower.contains('haiku')) {
+      inPer1M = 0.80;
+      outPer1M = 4.00;
+      cacheDiscount = 0.10;
+    } else if (lower.contains('claude') || lower.contains('sonnet')) {
+      inPer1M = 3.00;
+      outPer1M = 15.0;
+      cacheDiscount = 0.10;
+    } else if (lower.contains('gemini') && lower.contains('pro')) {
+      inPer1M = 1.25;
+      outPer1M = 10.0;
+      cacheDiscount = 0.25;
+    } else if (lower.contains('gemini') || lower.contains('flash')) {
       inPer1M = 0.15;
       outPer1M = 0.60;
+      cacheDiscount = 0.25;
+    } else if (lower.contains('gpt-4.1-mini') ||
+        lower.contains('gpt-4o-mini') ||
+        lower.contains('o4-mini') ||
+        lower.contains('mini')) {
+      inPer1M = 0.15;
+      outPer1M = 0.60;
+      cacheDiscount = 0.50;
+    } else if (lower.contains('gpt-5') || lower.contains('o3')) {
+      inPer1M = 2.00;
+      outPer1M = 8.00;
+      cacheDiscount = 0.25;
+    } else if (lower.contains('gpt-4') || lower.contains('4o')) {
+      inPer1M = 2.00;
+      outPer1M = 8.00;
+      cacheDiscount = 0.50;
+    } else if (lower.contains('qwen') && lower.contains('max')) {
+      inPer1M = 2.40;
+      outPer1M = 9.60;
+    } else if (lower.contains('qwen') && lower.contains('turbo')) {
+      inPer1M = 0.08;
+      outPer1M = 0.30;
+    } else if (lower.contains('qwen')) {
+      inPer1M = 0.35;
+      outPer1M = 1.40;
     } else if (lower.contains('pro') || lower.contains('opus') || lower.contains('max')) {
       inPer1M = 2.50;
       outPer1M = 10.0;
@@ -748,7 +814,7 @@ class AgentRuntime {
     final safeCached = cachedTokens.clamp(0, promptTokens);
     final uncachedPrompt = promptTokens - safeCached;
     return (uncachedPrompt * inPer1M +
-            safeCached * inPer1M * 0.25 +
+            safeCached * inPer1M * cacheDiscount +
             completionTokens * outPer1M) /
         1000000.0;
   }
@@ -889,7 +955,9 @@ class AgentRuntime {
     required String? prevCheckpoint,
     required List<AgentChannel> channels,
     required AgentRoutingPolicy policy,
+    String sessionId = '',
   }) async {
+    final sw = Stopwatch()..start();
     final transcript = StringBuffer();
     if (prevCheckpoint != null && prevCheckpoint.isNotEmpty) {
       transcript.writeln('【上一个 Checkpoint】\n$prevCheckpoint\n');
@@ -928,6 +996,39 @@ class AgentRuntime {
         ),
       ],
     );
+    sw.stop();
+    final u = res.message.usage;
+    final pTok = (u != null && u.promptTokens > 0)
+        ? u.promptTokens
+        : OpenAiCompatibleBackend.estimateTextTokens(transcript.toString());
+    final cTok = (u != null && u.completionTokens > 0)
+        ? u.completionTokens
+        : OpenAiCompatibleBackend.estimateTextTokens(res.message.plainText);
+    final cached = u?.cachedTokens ?? 0;
+    onUsage?.call(
+      AgentUsageRecord(
+        id: 'usg_cmp_${DateTime.now().microsecondsSinceEpoch}',
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+        sessionId: sessionId,
+        channelId: res.channel.id,
+        channelName: res.channel.name,
+        modelId: res.model.modelId,
+        source: 'compactor',
+        promptTokens: pTok,
+        completionTokens: cTok,
+        cachedTokens: cached,
+        latencyMs: sw.elapsedMilliseconds,
+        toolCallsCount: 0,
+        estimatedCostUsd: estimateCostUsd(
+          res.model.modelId,
+          pTok,
+          cTok,
+          cachedTokens: cached,
+        ),
+        success: true,
+        taskTitle: '上下文自动摘要压缩',
+      ),
+    );
     return res.message.plainText;
   }
 }
@@ -958,6 +1059,8 @@ class BurstWorkerPool {
     required List<BurstWorkItem> items,
     int concurrency = 4,
     String extraInstruction = '',
+    String? selfName,
+    Map<String, dynamic>? liveClientSnapshot,
     void Function(BurstJobSnapshot snapshot)? onProgress,
   }) async {
     final selfMid = Accounts.main.isLogin ? Accounts.main.mid : null;
@@ -1025,6 +1128,8 @@ class BurstWorkerPool {
               config: config,
               extraInstruction: extraInstruction,
               selfMid: selfMid,
+              selfName: selfName,
+              liveClientSnapshot: liveClientSnapshot,
             ),
             allowWrite: true,
             allowSubagent: false,
@@ -1032,6 +1137,8 @@ class BurstWorkerPool {
             isAutonomousContext: true,
             currentDepth: 1,
             maxSteps: 6,
+            usageSource: 'burst',
+            sessionId: jobId,
             overridePrimary: policy.subagentDefaultRoute,
           );
           final text = outcome.finalText;
@@ -2458,7 +2565,22 @@ class AiAgentController extends GetxService {
         : null;
     final player = PlPlayerController.instance;
     final hasActiveVideo = player != null && player.cid != null;
+    final userName = Accounts.main.isLogin
+        ? (Pref.userInfoCache?.uname?.trim().isNotEmpty == true
+              ? Pref.userInfoCache!.uname!.trim()
+              : 'UID ${Accounts.main.mid}')
+        : null;
+    final curSession = sessions.firstWhereOrNull(
+      (s) => s.id == activeSessionId.value,
+    );
+    final enabledCrons = scheduledTasks.where((t) => t.enabled).toList();
+    enabledCrons.sort((a, b) => a.nextRunAtMs.compareTo(b.nextRunAtMs));
+    final nextCron = enabledCrons.firstOrNull;
+    final enabledMcpCount = mcpServers.where((m) => m.enabled).length;
+    final container = DebianContainerService.instance;
+    final proxy = AgentProxyService.instance;
     return {
+      if (userName != null) 'self_name': userName,
       'current_route': Get.currentRoute.isEmpty ? '未知/后台' : Get.currentRoute,
       'notice_summary': noticeSnap == null
           ? '暂未刷新（可调 bili_get_notifications 或 bili_get_client_state(refresh_notices: true) 实时查询）'
@@ -2466,6 +2588,27 @@ class AiAgentController extends GetxService {
       'player_summary': !hasActiveVideo
           ? '未在播放视频'
           : 'bvid=${player.bvid}, cid=${player.cid}, 进度=${player.position.value}s/${player.duration.value}s, 状态=${player.playerStatus.name}, 倍速=${player.playbackSpeed}x',
+      'session_summary': curSession != null
+          ? '当前会话「${curSession.title}」(消息 ${curSession.messages.length} 条 · 共 ${sessions.length} 个会话)'
+          : '共 ${sessions.length} 个会话',
+      'cron_summary': enabledCrons.isEmpty
+          ? '暂无启用中的定时任务'
+          : '已启用 ${enabledCrons.length} 项 · 下次「${nextCron!.name}」约 ${((nextCron.nextRunAtMs - DateTime.now().millisecondsSinceEpoch) / 60000).ceil().clamp(0, 9999)} 分钟后',
+      'sandbox_summary': autonomousConfig.value.sandboxDryRun
+          ? '已开启 Dry-Run 拦截 · 待审队列 $pendingSandboxCount 项'
+          : '直通执行模式（待审 $pendingSandboxCount 项）',
+      'mcp_summary':
+          '已启用 $enabledMcpCount 个 Server · 已发现工具 ${mcpManager.allToolSchemas.length} 个',
+      'container_summary': !container.isEnabled
+          ? '未开启'
+          : (container.isRunning
+                ? '运行中 (${container.config.value.effectiveArch}) · AGY ${container.config.value.antigravityInstalled ? '已安装' : '未安装'}'
+                : '已启用(${container.lifecycle.value.name})'),
+      'proxy_summary': !proxy.isEnabled
+          ? '未开启（直连宿主网络）'
+          : (proxy.isRunning.value
+                ? '运行中 (${proxy.config.value.activeCore.name} · HTTP:${proxy.effectiveMixedPort})'
+                : '已开启但内核未启动'),
     };
   }
 
@@ -2804,13 +2947,17 @@ class AiAgentController extends GetxService {
     final nextHistory = List<AgentMessage>.from(cur.messages);
 
     try {
+      final liveSnapshot = buildLiveClientSnapshot();
       final sysPrompt = AgentPrompts.buildCoreSystemPrompt(
         config: autonomousConfig.value,
         availableSkills: skillRegistry.skills,
         recentMemories: memoryStore.listAll(),
         isAutonomousTurn: false,
         selfMid: Accounts.main.isLogin ? Accounts.main.mid : null,
-        liveClientSnapshot: buildLiveClientSnapshot(),
+        selfName: Accounts.main.isLogin ? Pref.userInfoCache?.uname : null,
+        liveClientSnapshot: liveSnapshot,
+        hasContainerEnabled: DebianContainerService.instance.isEnabled,
+        hasProxyEnabled: AgentProxyService.instance.isEnabled,
       );
 
       final outcome = await runtime.runConversationTurn(
@@ -3139,7 +3286,11 @@ class AiAgentController extends GetxService {
         recentMemories: memoryStore.listAll(),
         isAutonomousTurn: true,
         selfMid: Accounts.main.isLogin ? Accounts.main.mid : null,
+        selfName: Accounts.main.isLogin ? Pref.userInfoCache?.uname : null,
         liveClientSnapshot: buildLiveClientSnapshot(),
+        allowWriteTools: cfg.enabled,
+        hasContainerEnabled: DebianContainerService.instance.isEnabled,
+        hasProxyEnabled: AgentProxyService.instance.isEnabled,
       );
       final outcome = await runtime.runConversationTurn(
         historyMessages: [
@@ -3206,7 +3357,11 @@ class AiAgentController extends GetxService {
       recentMemories: memoryStore.listAll(),
       isAutonomousTurn: isAutonomous,
       selfMid: Accounts.main.isLogin ? Accounts.main.mid : null,
+      selfName: Accounts.main.isLogin ? Pref.userInfoCache?.uname : null,
       liveClientSnapshot: buildLiveClientSnapshot(),
+      allowWriteTools: allowWrite,
+      hasContainerEnabled: DebianContainerService.instance.isEnabled,
+      hasProxyEnabled: AgentProxyService.instance.isEnabled,
     );
     final outcome = await runtime.runConversationTurn(
       historyMessages: [
@@ -3258,6 +3413,8 @@ class AiAgentController extends GetxService {
       items: items,
       concurrency: concurrency ?? cfg.burstConcurrency,
       extraInstruction: extraInstruction,
+      selfName: Accounts.main.isLogin ? Pref.userInfoCache?.uname : null,
+      liveClientSnapshot: buildLiveClientSnapshot(),
       onProgress: (s) => activeBurstSnapshot.value = s,
     );
     _appendAudit(
@@ -3315,6 +3472,7 @@ class AiAgentController extends GetxService {
             role: role,
             extraGuidance: '人设要求：${cfg.personaPrompt}',
             allowWriteTools: allowWrite,
+            liveClientSnapshot: buildLiveClientSnapshot(),
           ),
           allowWrite: allowWrite,
           allowSubagent: depth < 2,
@@ -3322,6 +3480,8 @@ class AiAgentController extends GetxService {
           isAutonomousContext: false,
           currentDepth: depth,
           maxSteps: 8,
+          usageSource: 'subagent',
+          sessionId: id,
           overridePrimary: routeOverride,
         );
         final idx = subagents.indexWhere((s) => s.id == id);
@@ -3530,7 +3690,12 @@ class AiAgentController extends GetxService {
         recentMemories: memoryStore.listAll(),
         isAutonomousTurn: task.allowWrite,
         selfMid: Accounts.main.isLogin ? Accounts.main.mid : null,
+        selfName: Accounts.main.isLogin ? Pref.userInfoCache?.uname : null,
         liveClientSnapshot: buildLiveClientSnapshot(),
+        allowWriteTools: task.allowWrite,
+        allowBurstTools: false,
+        hasContainerEnabled: DebianContainerService.instance.isEnabled,
+        hasProxyEnabled: AgentProxyService.instance.isEnabled,
       );
       final outcome = await runtime.runConversationTurn(
         historyMessages: [

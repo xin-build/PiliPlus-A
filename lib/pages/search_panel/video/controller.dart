@@ -3,9 +3,9 @@ import 'dart:math';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/search/video_search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
-import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/search_panel/controller.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
@@ -79,11 +79,37 @@ class SearchVideoController
   }
 
   final Rx<ArchiveFilterType> selectedType = ArchiveFilterType.totalrank.obs;
+  final RxInt activeFilterCount = 0.obs;
   VideoPubTimeType? pubTimeType = VideoPubTimeType.all;
   late DateTime pubBeginDate;
   late DateTime pubEndDate;
   bool customPubBeginDate = false;
   bool customPubEndDate = false;
+
+  void _syncActiveFilterCount() {
+    int count = 0;
+    if (pubTimeType != VideoPubTimeType.all) count++;
+    if (videoDurationType != VideoDurationType.all) count++;
+    if (videoZoneType != VideoZoneType.all) count++;
+    activeFilterCount.value = count;
+  }
+
+  void resetFilters({bool refresh = true}) {
+    final now = DateTime.now();
+    pubTimeType = VideoPubTimeType.all;
+    videoDurationType = VideoDurationType.all;
+    videoZoneType = VideoZoneType.all;
+    customPubBeginDate = false;
+    customPubEndDate = false;
+    pubBeginDate = DateTime(now.year, now.month, 1, 0, 0, 0);
+    pubEndDate = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    pubBegin = null;
+    pubEnd = null;
+    _syncActiveFilterCount();
+    if (refresh) {
+      onSortSearch(getBack: false, label: '已重置筛选');
+    }
+  }
 
   void onShowFilterDialog(BuildContext context) {
     showDesignBottomSheet(
@@ -94,19 +120,28 @@ class SearchVideoController
       constraints: BoxConstraints(
         maxWidth: min(640, MediaQuery.shortestSideOf(context)),
       ),
-      builder: (context) => StatefulBuilder(
+      builder: (sheetCtx) => StatefulBuilder(
         builder: (context, setState) {
           final theme = Theme.of(context);
+          final cs = theme.colorScheme;
+          final tokens = AppDesign.of(context);
           Widget dateWidget([bool isFirst = true]) {
             final enable =
                 pubTimeType == null &&
                 (isFirst ? customPubBeginDate : customPubEndDate);
-            return SearchText(
-              text: DateFormatUtils.longFormat.format(
-                isFirst ? pubBeginDate : pubEndDate,
+            return DesignInteractive(
+              backgroundColor: enable
+                  ? cs.primary.withValues(alpha: 0.14)
+                  : (tokens.isFluent
+                        ? tokens.sidebarColor
+                        : tokens.elevatedFillColor),
+              shape: tokens.cardShape(
+                radius: tokens.controlRadius,
+                borderColor: enable
+                    ? cs.primary.withValues(alpha: 0.45)
+                    : (tokens.isFluent ? tokens.hairlineColor : null),
               ),
-              textAlign: TextAlign.center,
-              onTap: (text) {
+              onTap: () {
                 showDatePicker(
                   context: context,
                   initialDate: isFirst ? pubBeginDate : pubEndDate,
@@ -143,33 +178,78 @@ class SearchVideoController
                           59,
                         ).millisecondsSinceEpoch ~/
                         1000;
+                    _syncActiveFilterCount();
                     setState(() {});
                     onSortSearch(getBack: false);
                   }
                 });
               },
-              bgColor: enable
-                  ? theme.colorScheme.secondaryContainer
-                  : theme.colorScheme.outline.withValues(alpha: 0.1),
-              textColor: enable
-                  ? theme.colorScheme.onSecondaryContainer
-                  : theme.colorScheme.outline.withValues(alpha: 0.8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    DesignThemeIcon(
+                      icon: enable
+                          ? Icons.date_range_rounded
+                          : Icons.calendar_today_outlined,
+                      size: 15,
+                      selected: enable,
+                      color: enable ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      DateFormatUtils.longFormat.format(
+                        isFirst ? pubBeginDate : pubEndDate,
+                      ),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: enable ? .w600 : .w500,
+                        color: enable ? cs.primary : cs.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             );
           }
 
           return SingleChildScrollView(
             padding: EdgeInsets.only(
-              top: 20,
+              top: 12,
               left: 16,
               right: 16,
-              bottom: 100 + MediaQuery.viewPaddingOf(context).bottom,
+              bottom: 32 + MediaQuery.viewPaddingOf(context).bottom,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 10),
-                const Text('发布时间', style: TextStyle(fontSize: 16)),
+                Row(
+                  children: [
+                    Text(
+                      '发布时间',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: .w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () {
+                        resetFilters(refresh: true);
+                        setState(() {});
+                      },
+                      child: const Text('重置筛选'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(sheetCtx).maybePop(),
+                      child: const Text('完成'),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
@@ -177,64 +257,78 @@ class SearchVideoController
                   children: VideoPubTimeType.values.map(
                     (e) {
                       final isCurr = e == pubTimeType;
-                      return SearchText(
-                        text: e.label,
-                        onTap: (text) {
+                      return DesignChoiceChip(
+                        selected: isCurr,
+                        label: Text(e.label),
+                        onSelected: (_) {
                           pubTimeType = e;
-                          DateTime now = DateTime.now();
+                          customPubBeginDate = false;
+                          customPubEndDate = false;
+                          final now = DateTime.now();
                           if (e == VideoPubTimeType.all) {
                             pubBegin = null;
                             pubEnd = null;
+                            pubBeginDate = DateTime(now.year, now.month, 1);
+                            pubEndDate = DateTime(
+                              now.year,
+                              now.month,
+                              now.day,
+                              23,
+                              59,
+                              59,
+                            );
                           } else {
-                            pubBegin =
-                                DateTime(
-                                  now.year,
-                                  now.month,
-                                  now.day -
-                                      (e == VideoPubTimeType.day
-                                          ? 0
-                                          : e == VideoPubTimeType.week
-                                          ? 6
-                                          : 179),
-                                  0,
-                                  0,
-                                  0,
-                                ).millisecondsSinceEpoch ~/
-                                1000;
-                            pubEnd =
-                                DateTime(
-                                  now.year,
-                                  now.month,
-                                  now.day,
-                                  23,
-                                  59,
-                                  59,
-                                ).millisecondsSinceEpoch ~/
-                                1000;
+                            final start = DateTime(
+                              now.year,
+                              now.month,
+                              now.day -
+                                  (e == VideoPubTimeType.day
+                                      ? 0
+                                      : e == VideoPubTimeType.week
+                                      ? 6
+                                      : 179),
+                              0,
+                              0,
+                              0,
+                            );
+                            final end = DateTime(
+                              now.year,
+                              now.month,
+                              now.day,
+                              23,
+                              59,
+                              59,
+                            );
+                            pubBeginDate = start;
+                            pubEndDate = end;
+                            pubBegin = start.millisecondsSinceEpoch ~/ 1000;
+                            pubEnd = end.millisecondsSinceEpoch ~/ 1000;
                           }
-                          onSortSearch();
+                          _syncActiveFilterCount();
+                          setState(() {});
+                          onSortSearch(getBack: false, label: e.label);
                         },
-                        bgColor: isCurr
-                            ? theme.colorScheme.secondaryContainer
-                            : null,
-                        textColor: isCurr
-                            ? theme.colorScheme.onSecondaryContainer
-                            : null,
                       );
                     },
                   ).toList(),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   spacing: 8,
                   children: [
                     Expanded(child: dateWidget()),
-                    const Text('至', style: TextStyle(fontSize: 13)),
+                    Text(
+                      '至',
+                      style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+                    ),
                     Expanded(child: dateWidget(false)),
                   ],
                 ),
                 const SizedBox(height: 20),
-                const Text('内容时长', style: TextStyle(fontSize: 16)),
+                Text(
+                  '内容时长',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: .w700),
+                ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
@@ -242,24 +336,24 @@ class SearchVideoController
                   children: VideoDurationType.values.map(
                     (e) {
                       final isCurr = e == videoDurationType;
-                      return SearchText(
-                        text: e.label,
-                        onTap: (_) {
+                      return DesignChoiceChip(
+                        selected: isCurr,
+                        label: Text(e.label),
+                        onSelected: (_) {
                           videoDurationType = e;
-                          onSortSearch(label: e.label);
+                          _syncActiveFilterCount();
+                          setState(() {});
+                          onSortSearch(getBack: false, label: e.label);
                         },
-                        bgColor: isCurr
-                            ? theme.colorScheme.secondaryContainer
-                            : null,
-                        textColor: isCurr
-                            ? theme.colorScheme.onSecondaryContainer
-                            : null,
                       );
                     },
                   ).toList(),
                 ),
                 const SizedBox(height: 20),
-                const Text('内容分区', style: TextStyle(fontSize: 16)),
+                Text(
+                  '内容分区',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: .w700),
+                ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
@@ -267,18 +361,15 @@ class SearchVideoController
                   children: VideoZoneType.values.map(
                     (e) {
                       final isCurr = e == videoZoneType;
-                      return SearchText(
-                        text: e.label,
-                        onTap: (_) {
+                      return DesignChoiceChip(
+                        selected: isCurr,
+                        label: Text(e.label),
+                        onSelected: (_) {
                           videoZoneType = e;
-                          onSortSearch(label: e.label);
+                          _syncActiveFilterCount();
+                          setState(() {});
+                          onSortSearch(getBack: false, label: e.label);
                         },
-                        bgColor: isCurr
-                            ? theme.colorScheme.secondaryContainer
-                            : null,
-                        textColor: isCurr
-                            ? theme.colorScheme.onSecondaryContainer
-                            : null,
                       );
                     },
                   ).toList(),

@@ -92,20 +92,12 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
       final queue = _ctr.sandboxQueue.toList();
       final pendingCount = _ctr.pendingSandboxCount;
 
-      final sandboxPanel = Card(
-        color: cs.surfaceContainerLow,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: cfg.sandboxDryRun
-                ? Colors.amber.withValues(alpha: 0.7)
-                : cs.outlineVariant.withValues(alpha: 0.45),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
+      final sandboxPanel = DesignSurfaceCard(
+        borderColor: cfg.sandboxDryRun
+            ? Colors.amber.withValues(alpha: 0.7)
+            : null,
+        padding: const EdgeInsets.all(14),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -335,19 +327,11 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
                 ),
             ],
           ),
-        ),
       );
 
-      final workspacePanel = Card(
-        color: cs.surfaceContainerLow,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
+      final workspacePanel = DesignSurfaceCard(
+        padding: const EdgeInsets.all(14),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -559,7 +543,6 @@ class _AgentWorkspaceSandboxTabState extends State<AgentWorkspaceSandboxTab> {
               ),
             ],
           ),
-        ),
       );
 
       return ListView(

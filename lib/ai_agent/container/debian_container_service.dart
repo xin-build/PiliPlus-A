@@ -2046,6 +2046,14 @@ class DebianContainerService {
     return "printf %s '$b64' | base64 -d | /bin/sh";
   }
 
+  /// 将多行脚本转为纯 Base64 单行封装，彻底规避 wsl.exe / sh -c 嵌套引号与换行转义破坏
+  static String _wrapMultilineScript(String script, {String workingDir = '/root/workspace'}) {
+    final safeCwd = workingDir.replaceAll("'", "'\\''");
+    final fullScript = "mkdir -p '$safeCwd' 2>/dev/null || true\ncd '$safeCwd' 2>/dev/null || cd /root 2>/dev/null || cd /\n$script\n";
+    final b64 = base64Encode(utf8.encode(fullScript));
+    return "if command -v bash >/dev/null 2>&1; then printf %s '$b64' | base64 -d | bash; else printf %s '$b64' | base64 -d | /bin/sh; fi";
+  }
+
   String _stripSentinelAndCaptureState(
     String rawText,
     void Function(int exitCode, String pwd) onState,
@@ -2193,11 +2201,31 @@ class DebianContainerService {
       ),
     );
     if (recordToConsole) {
+      final promptSigil = session.currentUser == 'root' ? '#' : r'$';
       _appendConsole(
-        '[${session.workingDir}]\$ $trimmed',
+        '[${session.currentUser}@debian ${session.workingDir}]$promptSigil $trimmed',
         isCommand: true,
         sessionId: sid,
       );
+    }
+
+    final userSwitchResult = await _tryHandleUserSwitchCommand(
+      sid: sid,
+      session: session,
+      trimmed: trimmed,
+      timeout: timeout,
+      recordToConsole: recordToConsole,
+    );
+    if (userSwitchResult != null) {
+      _updateSession(
+        sid,
+        (cur) => cur.copyWith(
+          status: TerminalSessionStatus.idle,
+          activeCommand: '',
+          lastExitCode: userSwitchResult.exitCode,
+        ),
+      );
+      return userSwitchResult;
     }
 
     final result = await exec(
@@ -2233,6 +2261,129 @@ class DebianContainerService {
     return result;
   }
 
+  Future<ContainerExecResult?> _tryHandleUserSwitchCommand({
+    required String sid,
+    required TerminalSessionState session,
+    required String trimmed,
+    required Duration timeout,
+    required bool recordToConsole,
+  }) async {
+    if (trimmed == 'exit' || trimmed == 'logout') {
+      if (session.userStack.isEmpty) {
+        const msg = '当前已在顶层 root 会话（如需关闭当前终端标签，请点击标签栏右上角 ×）';
+        if (recordToConsole) _appendConsole(msg, isSystem: true, sessionId: sid);
+        return const ContainerExecResult(
+          exitCode: 0,
+          stdout: msg,
+          stderr: '',
+          durationMs: 1,
+          backendUsed: 'session_shell',
+        );
+      }
+      final prevStack = List<String>.from(session.userStack);
+      final targetUser = prevStack.removeLast();
+      final home = targetUser == 'root' ? '/root' : '/home/$targetUser';
+      final nextEnv = Map<String, String>.from(session.sessionEnv)
+        ..['USER'] = targetUser
+        ..['LOGNAME'] = targetUser
+        ..['HOME'] = home;
+      _updateSession(
+        sid,
+        (cur) => cur.copyWith(
+          currentUser: targetUser,
+          userStack: prevStack,
+          sessionEnv: nextEnv,
+        ),
+      );
+      final msg = '已退出并切回上一级用户: $targetUser';
+      if (recordToConsole) _appendConsole(msg, isSystem: true, sessionId: sid);
+      return ContainerExecResult(
+        exitCode: 0,
+        stdout: msg,
+        stderr: '',
+        durationMs: 1,
+        backendUsed: 'session_shell',
+      );
+    }
+
+    String? targetUser;
+    bool loginShell = false;
+    final suMatch = RegExp(
+      r'^su(?:\s+(-|-l|--login))?(?:\s+([A-Za-z0-9._-]+))?$',
+    ).firstMatch(trimmed);
+    final sudoMatch = RegExp(
+      r'^sudo\s+(-i|-s|--login|--shell)(?:\s+-u\s+([A-Za-z0-9._-]+))?$',
+    ).firstMatch(trimmed);
+    if (suMatch != null) {
+      loginShell = suMatch.group(1) != null;
+      targetUser = suMatch.group(2)?.trim();
+      targetUser ??= 'root';
+    } else if (sudoMatch != null) {
+      loginShell = sudoMatch.group(1) == '-i' || sudoMatch.group(1) == '--login';
+      targetUser = sudoMatch.group(2)?.trim() ?? 'root';
+    } else {
+      return null;
+    }
+
+    final safeUser = targetUser.replaceAll("'", '');
+    final check = await exec(
+      "id -un '$safeUser' && getent passwd '$safeUser' | cut -d: -f6",
+      timeout: timeout,
+      workingDir: session.workingDir,
+      recordToConsole: false,
+      sessionId: sid,
+      streamOutputToSession: false,
+      trackSessionState: false,
+      runAsUserOverride: 'root',
+    );
+    if (!check.ok) {
+      final err = check.stderr.trim().isNotEmpty
+          ? check.stderr.trim()
+          : 'su: 用户 $targetUser 不存在或容器未就绪';
+      if (recordToConsole) _appendConsole(err, isError: true, sessionId: sid);
+      return ContainerExecResult(
+        exitCode: check.exitCode == 0 ? 1 : check.exitCode,
+        stdout: '',
+        stderr: err,
+        durationMs: check.durationMs,
+        backendUsed: check.backendUsed,
+      );
+    }
+
+    final lines = check.stdout
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final resolvedHome = (lines.length >= 2 && lines[1].startsWith('/'))
+        ? lines[1]
+        : (targetUser == 'root' ? '/root' : '/home/$targetUser');
+    final nextStack = [...session.userStack, session.currentUser];
+    final nextEnv = Map<String, String>.from(session.sessionEnv)
+      ..['USER'] = targetUser
+      ..['LOGNAME'] = targetUser
+      ..['HOME'] = resolvedHome;
+    _updateSession(
+      sid,
+      (cur) => cur.copyWith(
+        currentUser: targetUser,
+        userStack: nextStack,
+        workingDir: loginShell ? resolvedHome : cur.workingDir,
+        sessionEnv: nextEnv,
+      ),
+    );
+    final info =
+        '[su] 已切换会话身份为 $targetUser (${loginShell ? '登录环境 ' : ''}$resolvedHome)';
+    if (recordToConsole) _appendConsole(info, isSystem: true, sessionId: sid);
+    return ContainerExecResult(
+      exitCode: 0,
+      stdout: info,
+      stderr: '',
+      durationMs: check.durationMs,
+      backendUsed: check.backendUsed,
+    );
+  }
+
   /// 在虚拟 Debian 容器内执行一条 Shell 命令并返回退出码与输出
   Future<ContainerExecResult> exec(
     String command, {
@@ -2243,6 +2394,7 @@ class DebianContainerService {
     String? sessionId,
     bool streamOutputToSession = false,
     bool trackSessionState = false,
+    String? runAsUserOverride,
   }) async {
     final trimmed = command.trim();
     if (trimmed.isEmpty) {
@@ -2272,11 +2424,19 @@ class DebianContainerService {
 
     final curSessionIdx = terminalSessions.indexWhere((s) => s.id == targetSid);
     final curSession = curSessionIdx >= 0 ? terminalSessions[curSessionIdx] : null;
+    final targetUser = (runAsUserOverride ?? curSession?.currentUser ?? 'root').trim();
     final env = buildContainerEnv({
       if (curSession != null) ...curSession.sessionEnv,
       ...?extraEnv,
     });
     final effectiveCwd = workingDir ?? curSession?.workingDir ?? cfg.workingDir;
+
+    String applyUserContext(String rawShellCmd) {
+      if (targetUser.isEmpty || targetUser == 'root') return rawShellCmd;
+      final safeU = targetUser.replaceAll("'", "'\\''");
+      final escaped = rawShellCmd.replaceAll("'", "'\\''");
+      return "su -s /bin/sh '$safeU' -c '$escaped'";
+    }
 
     if (testExecutorOverride != null) {
       final res = await testExecutorOverride!(
@@ -2313,10 +2473,12 @@ class DebianContainerService {
       if (Platform.isAndroid || Platform.isIOS) {
         if (streamOutputToSession || trackSessionState) {
           _ensureAndroidStreamSubscription();
-          final sentinelCmd = _wrapShellCommandWithSentinel(
-            trimmed,
-            effectiveCwd,
-            curSession?.sessionEnv ?? const {},
+          final sentinelCmd = applyUserContext(
+            _wrapShellCommandWithSentinel(
+              trimmed,
+              effectiveCwd,
+              curSession?.sessionEnv ?? const {},
+            ),
           );
           final completer = Completer<ContainerExecResult>();
           _pendingStreamCompleters[targetSid] = completer;
@@ -2442,10 +2604,21 @@ class DebianContainerService {
                 effectiveCwd,
                 curSession?.sessionEnv ?? const {},
               )
-            : "mkdir -p '$safeCwd' && cd '$safeCwd' && $trimmed";
+            : (trimmed.contains('\n')
+                  ? _wrapMultilineScript(trimmed, workingDir: effectiveCwd)
+                  : "mkdir -p '$safeCwd' && cd '$safeCwd' && $trimmed");
+        final wslArgs = <String>[
+          '-d',
+          activeDistro,
+          if (targetUser.isNotEmpty && targetUser != 'root') ...['-u', targetUser],
+          '--',
+          'sh',
+          '-lc',
+          wrappedCmd,
+        ];
         final res = await _runStreamingProcess(
           executable: 'wsl.exe',
-          arguments: ['-d', activeDistro, '--', 'sh', '-lc', wrappedCmd],
+          arguments: wslArgs,
           environment: wslEnv,
           timeout: timeout,
           sessionId: targetSid,
@@ -2473,13 +2646,17 @@ class DebianContainerService {
 
       if (Platform.isLinux && _hasRootfsFiles()) {
         final hasProot = File('/usr/bin/proot').existsSync();
-        final wrappedCmd = trackSessionState
-            ? _wrapShellCommandWithSentinel(
-                trimmed,
-                effectiveCwd,
-                curSession?.sessionEnv ?? const {},
-              )
-            : trimmed;
+        final wrappedCmd = applyUserContext(
+          trackSessionState
+              ? _wrapShellCommandWithSentinel(
+                  trimmed,
+                  effectiveCwd,
+                  curSession?.sessionEnv ?? const {},
+                )
+              : (trimmed.contains('\n')
+                    ? _wrapMultilineScript(trimmed, workingDir: effectiveCwd)
+                    : trimmed),
+        );
         final executable = hasProot ? '/usr/bin/proot' : '/bin/sh';
         final args = hasProot
             ? [
@@ -2520,13 +2697,17 @@ class DebianContainerService {
         return res;
       }
 
-      final wrappedCmd = trackSessionState
-          ? _wrapShellCommandWithSentinel(
-              trimmed,
-              effectiveCwd,
-              curSession?.sessionEnv ?? const {},
-            )
-          : trimmed;
+      final wrappedCmd = applyUserContext(
+        trackSessionState
+            ? _wrapShellCommandWithSentinel(
+                trimmed,
+                effectiveCwd,
+                curSession?.sessionEnv ?? const {},
+              )
+            : (trimmed.contains('\n')
+                  ? _wrapMultilineScript(trimmed, workingDir: effectiveCwd)
+                  : trimmed),
+      );
       final res = await _runStreamingProcess(
         executable: '/bin/sh',
         arguments: ['-lc', wrappedCmd],
@@ -2751,21 +2932,30 @@ class DebianContainerService {
       );
     }
 
-    // 通过官方原生 Linux 二进制安装脚本 + Manifest JSON 直链双重回退安装，避免过时的 npm 404 错误
+    // 通过官方原生 Linux 二进制安装脚本 + Manifest JSON 直链双重回退安装，避免过时的 npm 404 与多行引号转义报错
     const script = r'''
 set -e
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
 mkdir -p /root/.local/bin /usr/local/bin /root/.config/agy
-apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl tar gzip python3
-export PATH="/usr/local/bin:/root/.local/bin:$PATH"
+export PATH="/usr/local/bin:/root/.local/bin:/root/.antigravity/bin:$PATH"
+if ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+  apt-get update -qq
+  apt-get install -y --no-install-recommends ca-certificates curl tar gzip python3
+fi
+for candidate in /root/.local/bin/agy /root/.antigravity/bin/agy /usr/local/bin/agy /usr/bin/agy; do
+  if [ -x "$candidate" ] && [ "$candidate" != "/usr/local/bin/agy" ] && [ ! -e /usr/local/bin/agy ]; then
+    ln -sf "$candidate" /usr/local/bin/agy
+  fi
+done
 if ! command -v agy >/dev/null 2>&1; then
-  (curl -fsSL https://antigravity.google/cli/install.sh | bash) || true
+  (curl -fsSL --connect-timeout 15 --max-time 90 https://antigravity.google/cli/install.sh | bash) || true
 fi
-if [ -x /root/.local/bin/agy ] && [ ! -e /usr/local/bin/agy ]; then
-  ln -sf /root/.local/bin/agy /usr/local/bin/agy
-fi
+for candidate in /root/.local/bin/agy /root/.antigravity/bin/agy /usr/bin/agy; do
+  if [ -x "$candidate" ] && [ ! -e /usr/local/bin/agy ]; then
+    ln -sf "$candidate" /usr/local/bin/agy
+  fi
+done
 if ! command -v agy >/dev/null 2>&1 && [ ! -x /usr/local/bin/agy ]; then
   ARCH_RAW="$(uname -m)"
   case "$ARCH_RAW" in
@@ -2774,14 +2964,17 @@ if ! command -v agy >/dev/null 2>&1 && [ ! -x /usr/local/bin/agy ]; then
     *) echo "Unsupported CPU arch for Antigravity CLI: $ARCH_RAW" >&2; exit 1 ;;
   esac
   MANIFEST_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_${ARCH_SLUG}.json"
-  MANIFEST_JSON="$(curl -fsSL "$MANIFEST_URL")"
-  TARBALL_URL="$(printf '%s' "$MANIFEST_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin)['tarballUrl'])")"
+  MANIFEST_JSON="$(curl -fsSL --connect-timeout 15 --max-time 60 "$MANIFEST_URL")"
+  TARBALL_URL="$(printf '%s' "$MANIFEST_JSON" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tarballUrl",""))' 2>/dev/null || true)"
+  if [ -z "$TARBALL_URL" ]; then
+    TARBALL_URL="$(printf '%s' "$MANIFEST_JSON" | sed -n 's/.*"tarballUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  fi
   if [ -z "$TARBALL_URL" ]; then
     echo "Failed to resolve tarballUrl from $MANIFEST_URL" >&2
     exit 1
   fi
   rm -rf /tmp/agy_dl && mkdir -p /tmp/agy_dl
-  curl -fsSL "$TARBALL_URL" | tar -xz -C /tmp/agy_dl
+  curl -fsSL --connect-timeout 20 --max-time 180 "$TARBALL_URL" | tar -xz -C /tmp/agy_dl
   AGY_BIN="$(find /tmp/agy_dl -type f -name agy | head -n 1)"
   if [ -z "$AGY_BIN" ]; then
     echo "Antigravity CLI binary (agy) missing from tarball" >&2

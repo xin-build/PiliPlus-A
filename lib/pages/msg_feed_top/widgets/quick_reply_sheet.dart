@@ -1,6 +1,8 @@
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/reply.dart';
 import 'package:PiliPlus/http/video.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,11 +35,10 @@ class NotificationQuickReplySheet extends StatefulWidget {
     required String targetUserName,
     String? previewText,
   }) {
-    return showModalBottomSheet<bool>(
+    return showDesignBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
       builder: (_) => NotificationQuickReplySheet(
         oid: oid,
         replyType: replyType,
@@ -140,7 +141,7 @@ class _NotificationQuickReplySheetState
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.send_rounded, size: 18),
+                    : const DesignThemeIcon(role: AppIconRole.send, size: 18),
                 label: const Text('发送回复'),
               ),
             ],

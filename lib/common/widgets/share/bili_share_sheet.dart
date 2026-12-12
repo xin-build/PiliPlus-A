@@ -719,7 +719,7 @@ class _BiliShareSheetState extends State<BiliShareSheet> {
                     width: tileWidth,
                     channel: ShareHttp.channelWeixin,
                     icon: Icons.wechat_rounded,
-                    label: '微信卡片',
+                    label: '微信分享',
                     payload: _p,
                     effectiveUrl: url,
                     shareOrigin: _defaultShareOrigin,
@@ -727,6 +727,19 @@ class _BiliShareSheetState extends State<BiliShareSheet> {
                     preferWebCard: _preferWebCard,
                     onBeforeShare: () =>
                         _reportShareStatOnce(ShareHttp.channelWeixin),
+                  ),
+                  _OfficialShareCardTile(
+                    width: tileWidth,
+                    channel: ShareHttp.channelWeixinMoment,
+                    icon: Icons.camera_outlined,
+                    label: '朋友圈',
+                    payload: _p,
+                    effectiveUrl: url,
+                    shareOrigin: _defaultShareOrigin,
+                    oid: _effectiveOid,
+                    preferWebCard: _preferWebCard,
+                    onBeforeShare: () =>
+                        _reportShareStatOnce(ShareHttp.channelWeixinMoment),
                   ),
                   _OfficialCardPreviewButton(
                     width: tileWidth,
@@ -1156,6 +1169,14 @@ class _OfficialCardPreviewButton extends StatelessWidget {
                 Utils.copyText(ShareCardService.buildMiniProgramCardText(card));
               },
               child: const Text('复制卡片文案'),
+            ),
+            TextButton(
+              onPressed: () {
+                final webUrl = ShareCardService.buildDesktopQqConnectUrl(card);
+                Navigator.of(ctx).pop();
+                PageUtils.launchURL(webUrl);
+              },
+              child: const Text('QQ 网页卡片'),
             ),
             FilledButton(
               onPressed: () async {

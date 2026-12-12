@@ -124,6 +124,9 @@ class ContainerConfig {
     this.installedAtMs = 0,
     this.wslDistroName = 'PiliPlus-Debian',
     this.wslInstallPath = '',
+    this.customVirtualKeys = const [],
+    this.virtualKeyTwoRows = false,
+    this.terminalPageSize = 80,
   });
 
   final bool enabled;
@@ -146,6 +149,14 @@ class ContainerConfig {
   final int installedAtMs;
   final String wslDistroName;
   final String wslInstallPath;
+  final List<TerminalVirtualKeySpec> customVirtualKeys;
+  final bool virtualKeyTwoRows;
+  final int terminalPageSize;
+
+  List<TerminalVirtualKeySpec> get effectiveVirtualKeys =>
+      customVirtualKeys.isNotEmpty
+      ? customVirtualKeys
+      : TerminalVirtualKeySpec.defaultKeys;
 
   ContainerArch get effectiveArch => arch ?? ContainerArch.detectHostArch();
 
@@ -223,6 +234,9 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
     int? installedAtMs,
     String? wslDistroName,
     String? wslInstallPath,
+    List<TerminalVirtualKeySpec>? customVirtualKeys,
+    bool? virtualKeyTwoRows,
+    int? terminalPageSize,
   }) {
     return ContainerConfig(
       enabled: enabled ?? this.enabled,
@@ -245,6 +259,9 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
       installedAtMs: installedAtMs ?? this.installedAtMs,
       wslDistroName: wslDistroName ?? this.wslDistroName,
       wslInstallPath: wslInstallPath ?? this.wslInstallPath,
+      customVirtualKeys: customVirtualKeys ?? this.customVirtualKeys,
+      virtualKeyTwoRows: virtualKeyTwoRows ?? this.virtualKeyTwoRows,
+      terminalPageSize: terminalPageSize ?? this.terminalPageSize,
     );
   }
 
@@ -269,11 +286,25 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
     'installedAtMs': installedAtMs,
     'wslDistroName': wslDistroName,
     'wslInstallPath': wslInstallPath,
+    'customVirtualKeys': customVirtualKeys.map((e) => e.toJson()).toList(),
+    'virtualKeyTwoRows': virtualKeyTwoRows,
+    'terminalPageSize': terminalPageSize,
   };
 
   String toJsonString() => jsonEncode(toJson());
 
   factory ContainerConfig.fromJson(Map<String, dynamic> json) {
+    final rawKeys = json['customVirtualKeys'];
+    final parsedKeys = <TerminalVirtualKeySpec>[];
+    if (rawKeys is List) {
+      for (final item in rawKeys) {
+        if (item is Map) {
+          parsedKeys.add(
+            TerminalVirtualKeySpec.fromJson(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
     return ContainerConfig(
       enabled: json['enabled'] as bool? ?? false,
       suite: DebianSuite.fromCodename(json['suite']?.toString()),
@@ -302,6 +333,10 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
       installedAtMs: (json['installedAtMs'] as num?)?.toInt() ?? 0,
       wslDistroName: json['wslDistroName']?.toString() ?? 'PiliPlus-Debian',
       wslInstallPath: json['wslInstallPath']?.toString() ?? '',
+      customVirtualKeys: parsedKeys,
+      virtualKeyTwoRows: json['virtualKeyTwoRows'] as bool? ?? false,
+      terminalPageSize: ((json['terminalPageSize'] as num?)?.toInt() ?? 80)
+          .clamp(30, 500),
     );
   }
 }
@@ -390,12 +425,136 @@ class ContainerConsoleLine {
   final bool isSystem;
 }
 
+enum TerminalVirtualKeyKind {
+  action,
+  modifier,
+  snippet,
+  danger,
+}
+
+/// 终端自定义虚拟功能键/快捷片段条目
+class TerminalVirtualKeySpec {
+  const TerminalVirtualKeySpec({
+    required this.id,
+    required this.label,
+    required this.payload,
+    this.kind = TerminalVirtualKeyKind.snippet,
+    this.autoSubmit = false,
+  });
+
+  final String id;
+  final String label;
+  final String payload;
+  final TerminalVirtualKeyKind kind;
+  final bool autoSubmit;
+
+  bool get isModifier => kind == TerminalVirtualKeyKind.modifier;
+  bool get isDanger => kind == TerminalVirtualKeyKind.danger;
+
+  TerminalVirtualKeySpec copyWith({
+    String? id,
+    String? label,
+    String? payload,
+    TerminalVirtualKeyKind? kind,
+    bool? autoSubmit,
+  }) {
+    return TerminalVirtualKeySpec(
+      id: id ?? this.id,
+      label: label ?? this.label,
+      payload: payload ?? this.payload,
+      kind: kind ?? this.kind,
+      autoSubmit: autoSubmit ?? this.autoSubmit,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'label': label,
+    'payload': payload,
+    'kind': kind.name,
+    'autoSubmit': autoSubmit,
+  };
+
+  factory TerminalVirtualKeySpec.fromJson(Map<String, dynamic> json) {
+    final rawKind = json['kind']?.toString() ?? '';
+    final parsedKind = TerminalVirtualKeyKind.values.firstWhere(
+      (k) => k.name == rawKind,
+      orElse: () => TerminalVirtualKeyKind.snippet,
+    );
+    final label = json['label']?.toString() ?? '';
+    final payload = json['payload']?.toString() ?? label;
+    final id = json['id']?.toString() ?? (payload.isNotEmpty ? payload : label);
+    return TerminalVirtualKeySpec(
+      id: id,
+      label: label.isNotEmpty ? label : payload,
+      payload: payload,
+      kind: parsedKind,
+      autoSubmit: json['autoSubmit'] as bool? ?? false,
+    );
+  }
+
+  static const List<TerminalVirtualKeySpec> defaultKeys = [
+    TerminalVirtualKeySpec(id: 'ESC', label: 'Esc', payload: 'ESC', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'TAB', label: 'Tab', payload: 'TAB', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'CTRL', label: 'Ctrl', payload: 'CTRL', kind: TerminalVirtualKeyKind.modifier),
+    TerminalVirtualKeySpec(id: 'ALT', label: 'Alt', payload: 'ALT', kind: TerminalVirtualKeyKind.modifier),
+    TerminalVirtualKeySpec(id: 'LEFT', label: '←', payload: 'LEFT', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'UP', label: '↑', payload: 'UP', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'DOWN', label: '↓', payload: 'DOWN', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'RIGHT', label: '→', payload: 'RIGHT', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'HOME', label: 'Home', payload: 'HOME', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'END', label: 'End', payload: 'END', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'PGUP', label: 'PgUp', payload: 'PGUP', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'PGDN', label: 'PgDn', payload: 'PGDN', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: '/', label: '/', payload: '/'),
+    TerminalVirtualKeySpec(id: '~', label: '~', payload: '~'),
+    TerminalVirtualKeySpec(id: '-', label: '-', payload: '-'),
+    TerminalVirtualKeySpec(id: '_', label: '_', payload: '_'),
+    TerminalVirtualKeySpec(id: '|', label: '|', payload: '|'),
+    TerminalVirtualKeySpec(id: '>', label: '>', payload: '>'),
+    TerminalVirtualKeySpec(id: '&', label: '&', payload: '&'),
+    TerminalVirtualKeySpec(id: '"', label: '"', payload: '"'),
+    TerminalVirtualKeySpec(id: '^C', label: '^C', payload: '^C', kind: TerminalVirtualKeyKind.danger),
+    TerminalVirtualKeySpec(id: '^D', label: '^D', payload: '^D', kind: TerminalVirtualKeyKind.danger),
+    TerminalVirtualKeySpec(id: '^L', label: '^L', payload: '^L', kind: TerminalVirtualKeyKind.action),
+  ];
+
+  static const List<TerminalVirtualKeySpec> linuxOpsPreset = [
+    ...defaultKeys,
+    TerminalVirtualKeySpec(id: 'snip_su', label: 'su -', payload: 'su - '),
+    TerminalVirtualKeySpec(id: 'snip_sudo', label: 'sudo', payload: 'sudo '),
+    TerminalVirtualKeySpec(id: 'snip_grep', label: '| grep', payload: ' | grep '),
+    TerminalVirtualKeySpec(id: 'snip_chmod', label: '+x', payload: 'chmod +x '),
+    TerminalVirtualKeySpec(id: 'snip_whoami', label: 'whoami', payload: 'whoami', autoSubmit: true),
+    TerminalVirtualKeySpec(id: 'snip_exit', label: 'exit', payload: 'exit', autoSubmit: true),
+  ];
+
+  static const List<TerminalVirtualKeySpec> editorPreset = [
+    TerminalVirtualKeySpec(id: 'ESC', label: 'Esc', payload: 'ESC', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'TAB', label: 'Tab', payload: 'TAB', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'CTRL', label: 'Ctrl', payload: 'CTRL', kind: TerminalVirtualKeyKind.modifier),
+    TerminalVirtualKeySpec(id: '^C', label: '^C', payload: '^C', kind: TerminalVirtualKeyKind.danger),
+    TerminalVirtualKeySpec(id: '^D', label: '^D', payload: '^D', kind: TerminalVirtualKeyKind.danger),
+    TerminalVirtualKeySpec(id: 'nano_save', label: '^O', payload: '^O', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'nano_exit', label: '^X', payload: '^X', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'vim_wq', label: ':wq', payload: ':wq', autoSubmit: true),
+    TerminalVirtualKeySpec(id: 'vim_q', label: ':q!', payload: ':q!', autoSubmit: true),
+    TerminalVirtualKeySpec(id: '/', label: '/', payload: '/'),
+    TerminalVirtualKeySpec(id: 'LEFT', label: '←', payload: 'LEFT', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'UP', label: '↑', payload: 'UP', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'DOWN', label: '↓', payload: 'DOWN', kind: TerminalVirtualKeyKind.action),
+    TerminalVirtualKeySpec(id: 'RIGHT', label: '→', payload: 'RIGHT', kind: TerminalVirtualKeyKind.action),
+  ];
+}
+
 /// 虚拟容器多会话交互终端状态模型
 class TerminalSessionState {
   const TerminalSessionState({
     required this.id,
     required this.title,
     this.workingDir = '/root/workspace',
+    this.currentUser = 'root',
+    this.userStack = const [],
     this.sessionEnv = const {},
     this.commandHistory = const [],
     this.status = TerminalSessionStatus.idle,
@@ -408,6 +567,8 @@ class TerminalSessionState {
   final String id;
   final String title;
   final String workingDir;
+  final String currentUser;
+  final List<String> userStack;
   final Map<String, String> sessionEnv;
   final List<String> commandHistory;
   final TerminalSessionStatus status;
@@ -417,11 +578,14 @@ class TerminalSessionState {
   final List<ContainerConsoleLine> lines;
 
   bool get isRunning => status == TerminalSessionStatus.running;
+  String get homeDir => currentUser == 'root' ? '/root' : '/home/$currentUser';
 
   TerminalSessionState copyWith({
     String? id,
     String? title,
     String? workingDir,
+    String? currentUser,
+    List<String>? userStack,
     Map<String, String>? sessionEnv,
     List<String>? commandHistory,
     TerminalSessionStatus? status,
@@ -435,6 +599,8 @@ class TerminalSessionState {
       id: id ?? this.id,
       title: title ?? this.title,
       workingDir: workingDir ?? this.workingDir,
+      currentUser: currentUser ?? this.currentUser,
+      userStack: userStack ?? this.userStack,
       sessionEnv: sessionEnv ?? this.sessionEnv,
       commandHistory: commandHistory ?? this.commandHistory,
       status: status ?? this.status,

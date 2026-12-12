@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
+
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/motion_widgets.dart';
@@ -10,10 +12,10 @@ import 'package:PiliPlus/http/creator.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/creator/creator_models.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 创作中心首页（数据总览 + 稿件入口 + 发布视频 + H5 数据中心）
@@ -27,6 +29,7 @@ class CreatorCenterPage extends StatefulWidget {
 class _CreatorCenterPageState extends State<CreatorCenterPage> {
   LoadingState<CreatorIndexData> _state = LoadingState.loading();
   bool _expandStats = false;
+  bool _showThirtyDayChart = false;
 
   @override
   void initState() {
@@ -90,7 +93,7 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
                 HttpError(errMsg: errMsg, onReload: _load),
               ],
             ),
-            Success(:final response) => RefreshIndicator(
+            Success(:final response) => refreshIndicator(
               key: const ValueKey('ready'),
               onRefresh: _load,
               child: ListView(
@@ -119,7 +122,7 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
       children: [
         Expanded(
           child: FilledButton.icon(
-            onPressed: () => Get.toNamed('/publishVideo'),
+            onPressed: () => RouteScope.pushNamed(context, '/publishVideo'),
             icon: const DesignThemeIcon(role: AppIconRole.upload),
             label: const Text('发布新视频'),
           ),
@@ -127,7 +130,7 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
         const SizedBox(width: 10),
         Expanded(
           child: FilledButton.tonalIcon(
-            onPressed: () => Get.toNamed('/manuscripts'),
+            onPressed: () => RouteScope.pushNamed(context, '/manuscripts'),
             icon: const DesignThemeIcon(role: AppIconRole.edit),
             label: const Text('稿件管理/编辑'),
           ),
@@ -161,11 +164,20 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
             positive: m.lastNum >= 0,
           );
         }).toList(),
-        bars: metrics.take(4).map((m) {
+        bars: metrics.take(6).map((m) {
+          final v = _showThirtyDayChart ? m.thirtyNum : m.lastNum;
+          final base = _showThirtyDayChart
+              ? maxThirty
+              : metrics.fold<double>(
+                  1.0,
+                  (acc, x) => math.max(acc, x.lastNum.abs().toDouble()),
+                );
           return AnalyticsPosterBar(
             label: m.title,
-            ratio: m.thirtyNum <= 0 ? 0.05 : m.thirtyNum / maxThirty,
-            valueText: NumUtils.numFormat(m.thirtyNum),
+            ratio: v <= 0 ? 0.04 : (v / base).clamp(0.04, 1.0),
+            valueText: _showThirtyDayChart
+                ? NumUtils.numFormat(m.thirtyNum)
+                : '${m.lastNum >= 0 ? '+' : ''}${NumUtils.numFormat(m.lastNum)}',
           );
         }).toList(),
         filePrefix: 'piliplus_creator_stats',
@@ -173,21 +185,68 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
     );
   }
 
+  List<({String label, String value})> _deriveCreatorInsights(
+    List<CreatorStatMetric> metrics,
+  ) {
+    int findMetric(List<String> keywords) {
+      for (final m in metrics) {
+        for (final k in keywords) {
+          if (m.title.contains(k)) return m.thirtyNum;
+        }
+      }
+      return 0;
+    }
+
+    final plays = findMetric(const ['播放', '观看']);
+    final likes = findMetric(const ['点赞', '赞']);
+    final coins = findMetric(const ['硬币', '投币']);
+    final favs = findMetric(const ['收藏']);
+    final replies = findMetric(const ['评论']);
+    final fans = findMetric(const ['粉丝', '净增']);
+    final out = <({String label, String value})>[];
+    if (plays > 0) {
+      final totalEngage = likes + coins + favs + replies;
+      if (totalEngage > 0) {
+        out.add((
+          label: '30日综合互动率',
+          value: '${(totalEngage * 100 / plays).toStringAsFixed(2)}%',
+        ));
+      }
+      if (likes > 0) {
+        out.add((
+          label: '点赞转化率',
+          value: '${(likes * 100 / plays).toStringAsFixed(2)}%',
+        ));
+      }
+      if (coins + favs > 0) {
+        out.add((
+          label: '投币+收藏比',
+          value: '${((coins + favs) * 100 / plays).toStringAsFixed(2)}%',
+        ));
+      }
+      if (fans != 0) {
+        out.add((
+          label: '每千播放净涨粉',
+          value: (fans * 1000 / plays).toStringAsFixed(2),
+        ));
+      }
+    }
+    return out;
+  }
+
   Widget _buildDataCenterSection(
     ThemeData theme,
     ColorScheme cs,
     CreatorIndexData data,
   ) {
+    final tokens = AppDesign.of(context);
     final metrics = data.stats;
     final visibleMetrics =
         _expandStats || metrics.length <= 4 ? metrics : metrics.sublist(0, 4);
+    final insights = _deriveCreatorInsights(metrics);
 
-    return Container(
+    return DesignSurfaceCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -231,30 +290,76 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
               child: Text('暂无创作者数据，可能尚未开通或尚未投稿'),
             )
           else ...[
-            const SizedBox(height: 8),
+            if (insights.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final ins in insights)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.isFluent
+                            ? tokens.sidebarColor
+                            : tokens.elevatedFillColor,
+                        borderRadius: BorderRadius.circular(tokens.controlRadius),
+                        border: tokens.isFluent
+                            ? Border.all(color: tokens.hairlineColor)
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            ins.label,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            ins.value,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: cs.primary,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: visibleMetrics.length,
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 175,
-                mainAxisExtent: 86,
+                maxCrossAxisExtent: 185,
+                mainAxisExtent: 92,
                 mainAxisSpacing: 8,
                 crossAxisSpacing: 8,
               ),
               itemBuilder: (context, idx) {
                 final m = visibleMetrics[idx];
-                return InkWell(
-                  borderRadius: BorderRadius.circular(12),
+                final isNeg = m.lastNum < 0;
+                final sign = m.lastNum > 0 ? '+' : '';
+                return DesignSurfaceCard(
+                  padding: EdgeInsets.zero,
+                  radius: tokens.controlRadius,
+                  color: tokens.isFluent
+                      ? tokens.sidebarColor
+                      : tokens.elevatedFillColor,
                   onTap: m.url?.isNotEmpty == true
                       ? () => PageUtils.handleWebview(m.url!, inApp: true)
                       : null,
-                  child: Container(
+                  child: Padding(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: cs.surface,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -264,7 +369,7 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelMedium?.copyWith(
-                            color: cs.outline,
+                            color: cs.onSurfaceVariant,
                           ),
                         ),
                         Text(
@@ -274,9 +379,14 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
                           ),
                         ),
                         Text(
-                          '昨日 ${m.lastNum >= 0 ? '+${m.lastNum}' : '${m.lastNum}'}',
+                          '昨日 $sign${NumUtils.numFormat(m.lastNum)}',
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: m.lastNum > 0 ? cs.primary : cs.outline,
+                            color: isNeg
+                                ? cs.error
+                                : (m.lastNum > 0 ? cs.primary : cs.outline),
+                            fontWeight: m.lastNum != 0
+                                ? FontWeight.w600
+                                : FontWeight.w400,
                           ),
                         ),
                       ],
@@ -299,145 +409,195 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
                 ),
               ),
             const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(
+                  '指标分布图表',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                DesignChoiceStrip<bool>(
+                  padding: EdgeInsets.zero,
+                  value: _showThirtyDayChart,
+                  options: const [
+                    DesignSegmentedOption<bool>(value: false, label: '昨日增量'),
+                    DesignSegmentedOption<bool>(value: true, label: '30日总量'),
+                  ],
+                  onChanged: (v) => setState(() => _showThirtyDayChart = v),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             Builder(
               builder: (_) {
-                final hasNegative = visibleMetrics.any((m) => m.lastNum < 0);
-                final rawMax = visibleMetrics.fold<double>(
-                  0.0,
-                  (acc, m) => math.max(acc, m.lastNum.toDouble()),
-                );
-                final rawMin = visibleMetrics.fold<double>(
-                  0.0,
-                  (acc, m) => math.min(acc, m.lastNum.toDouble()),
-                );
+                final values = [
+                  for (final m in visibleMetrics)
+                    (_showThirtyDayChart ? m.thirtyNum : m.lastNum).toDouble(),
+                ];
+                final allZero = values.every((v) => v == 0);
+                final hasNegative = values.any((v) => v < 0);
+                final rawMax = values.fold<double>(0.0, math.max);
+                final rawMin = values.fold<double>(0.0, math.min);
                 final chartMaxY = rawMax > 0
                     ? rawMax * 1.18
-                    : (hasNegative ? 1.0 : 10.0);
+                    : (hasNegative ? 1.0 : 4.0);
                 final chartMinY = rawMin < 0 ? rawMin * 1.18 : 0.0;
                 final span = math.max(1.0, chartMaxY - chartMinY);
-                return RepaintBoundary(
-                  child: SizedBox(
-                    height: 150,
-                    child: BarChart(
-                      BarChartData(
-                        alignment: BarChartAlignment.spaceAround,
-                        minY: chartMinY,
-                        maxY: chartMaxY,
-                        extraLinesData: hasNegative
-                            ? ExtraLinesData(
-                                horizontalLines: [
-                                  HorizontalLine(
-                                    y: 0,
-                                    color: cs.outline.withValues(alpha: 0.45),
-                                    strokeWidth: 1,
-                                    dashArray: const [4, 4],
+                final yInterval = math.max(1.0, (span / 3).ceilToDouble());
+                final seenYLabels = <int>{};
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (allZero)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          _showThirtyDayChart
+                              ? '近 30 日暂无活跃数据'
+                              : '昨日增量为 0，可切换「30日总量」对比整体规模',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    RepaintBoundary(
+                      child: SizedBox(
+                        height: 164,
+                        child: BarChart(
+                          BarChartData(
+                            alignment: BarChartAlignment.spaceAround,
+                            minY: chartMinY,
+                            maxY: chartMaxY,
+                            extraLinesData: hasNegative
+                                ? ExtraLinesData(
+                                    horizontalLines: [
+                                      HorizontalLine(
+                                        y: 0,
+                                        color: cs.outline.withValues(alpha: 0.45),
+                                        strokeWidth: 1,
+                                        dashArray: const [4, 4],
+                                      ),
+                                    ],
+                                  )
+                                : null,
+                            barTouchData: BarTouchData(
+                              enabled: true,
+                              touchTooltipData: BarTouchTooltipData(
+                                getTooltipColor: (_) => cs.inverseSurface,
+                                tooltipBorderRadius: BorderRadius.circular(8),
+                                getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                                  final item = visibleMetrics[group.x];
+                                  final val = _showThirtyDayChart
+                                      ? item.thirtyNum
+                                      : item.lastNum;
+                                  final sign =
+                                      (!_showThirtyDayChart && val > 0) ? '+' : '';
+                                  return BarTooltipItem(
+                                    '${item.title}\n$sign${NumUtils.numFormat(val)}',
+                                    TextStyle(
+                                      color: cs.onInverseSurface,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            gridData: FlGridData(
+                              show: true,
+                              drawVerticalLine: false,
+                              horizontalInterval: yInterval,
+                              getDrawingHorizontalLine: (_) => FlLine(
+                                color: cs.outlineVariant.withValues(alpha: 0.3),
+                                strokeWidth: 0.8,
+                                dashArray: const [3, 4],
+                              ),
+                            ),
+                            borderData: FlBorderData(show: false),
+                            titlesData: FlTitlesData(
+                              topTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false),
+                              ),
+                              rightTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false),
+                              ),
+                              leftTitles: AxisTitles(
+                                sideTitles: SideTitles(
+                                  showTitles: true,
+                                  reservedSize: 44,
+                                  interval: yInterval,
+                                  getTitlesWidget: (v, meta) {
+                                    final rounded = v.round();
+                                    if (!seenYLabels.add(rounded)) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return SideTitleWidget(
+                                      meta: meta,
+                                      child: Text(
+                                        NumUtils.numFormat(rounded),
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          color: cs.outline,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              bottomTitles: AxisTitles(
+                                sideTitles: SideTitles(
+                                  showTitles: true,
+                                  reservedSize: 30,
+                                  getTitlesWidget: (v, _) {
+                                    final idx = v.toInt();
+                                    if (idx < 0 || idx >= visibleMetrics.length) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final t = visibleMetrics[idx].title;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(top: 6),
+                                      child: Text(
+                                        t.length > 6 ? t.substring(0, 6) : t,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(fontSize: 10.5),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            barGroups: List.generate(visibleMetrics.length, (i) {
+                              final val = values[i];
+                              final isNeg = val < 0;
+                              return BarChartGroupData(
+                                x: i,
+                                barRods: [
+                                  BarChartRodData(
+                                    fromY: 0,
+                                    toY: val,
+                                    width: visibleMetrics.length > 6 ? 14 : 18,
+                                    color: isNeg ? cs.error : cs.primary,
+                                    borderRadius: isNeg
+                                        ? const BorderRadius.vertical(
+                                            bottom: Radius.circular(6),
+                                          )
+                                        : const BorderRadius.vertical(
+                                            top: Radius.circular(6),
+                                          ),
                                   ),
                                 ],
-                              )
-                            : null,
-                        barTouchData: BarTouchData(
-                          enabled: true,
-                          touchTooltipData: BarTouchTooltipData(
-                            getTooltipColor: (_) => cs.inverseSurface,
-                            tooltipBorderRadius: BorderRadius.circular(8),
-                            getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                              final item = visibleMetrics[group.x];
-                              final delta = item.lastNum;
-                              final sign = delta > 0 ? '+' : '';
-                              return BarTooltipItem(
-                                '${item.title}\n$sign${NumUtils.numFormat(delta)}',
-                                TextStyle(
-                                  color: cs.onInverseSurface,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
                               );
-                            },
+                            }),
                           ),
                         ),
-                        gridData: FlGridData(
-                          show: true,
-                          drawVerticalLine: false,
-                          horizontalInterval: span / 3,
-                          getDrawingHorizontalLine: (_) => FlLine(
-                            color: cs.outlineVariant.withValues(alpha: 0.3),
-                            strokeWidth: 0.8,
-                            dashArray: const [3, 4],
-                          ),
-                        ),
-                        borderData: FlBorderData(show: false),
-                        titlesData: FlTitlesData(
-                          topTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false),
-                          ),
-                          rightTitles: const AxisTitles(
-                            sideTitles: SideTitles(showTitles: false),
-                          ),
-                          leftTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 40,
-                              interval: span / 2,
-                              getTitlesWidget: (v, meta) {
-                                return SideTitleWidget(
-                                  meta: meta,
-                                  child: Text(
-                                    NumUtils.numFormat(v.round()),
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: cs.outline,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          bottomTitles: AxisTitles(
-                            sideTitles: SideTitles(
-                              showTitles: true,
-                              reservedSize: 26,
-                              getTitlesWidget: (v, _) {
-                                final idx = v.toInt();
-                                if (idx < 0 || idx >= visibleMetrics.length) {
-                                  return const SizedBox.shrink();
-                                }
-                                final t = visibleMetrics[idx].title;
-                                return Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    t.length > 4 ? t.substring(0, 4) : t,
-                                    style: theme.textTheme.labelSmall,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                        barGroups: List.generate(visibleMetrics.length, (i) {
-                          final delta = visibleMetrics[i].lastNum.toDouble();
-                          final isNeg = delta < 0;
-                          return BarChartGroupData(
-                            x: i,
-                            barRods: [
-                              BarChartRodData(
-                                fromY: 0,
-                                toY: delta,
-                                width: 18,
-                                color: isNeg ? cs.error : cs.primary,
-                                borderRadius: isNeg
-                                    ? const BorderRadius.vertical(
-                                        bottom: Radius.circular(6),
-                                      )
-                                    : const BorderRadius.vertical(
-                                        top: Radius.circular(6),
-                                      ),
-                              ),
-                            ],
-                          );
-                        }),
                       ),
                     ),
-                  ),
+                  ],
                 );
               },
             ),
@@ -452,12 +612,8 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
     ColorScheme cs,
     CreatorManuscriptItem item,
   ) {
-    return Container(
+    return DesignSurfaceCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -474,7 +630,7 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
                 ),
               ),
               TextButton(
-                onPressed: () => Get.toNamed('/manuscripts'),
+                onPressed: () => RouteScope.pushNamed(context, '/manuscripts'),
                 child: const Text('全部稿件 >'),
               ),
             ],
@@ -527,8 +683,11 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
             spacing: 8,
             children: [
               OutlinedButton.icon(
-                onPressed: () =>
-                    Get.toNamed('/editVideo', arguments: {'aid': item.aid}),
+                onPressed: () => RouteScope.pushNamed(
+                  context,
+                  '/editVideo',
+                  arguments: {'aid': item.aid},
+                ),
                 icon: const DesignThemeIcon(role: AppIconRole.edit, size: 16),
                 label: const Text('编辑信息'),
               ),
@@ -579,12 +738,8 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
       ),
     ];
 
-    return Container(
+    return DesignSurfaceCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -600,8 +755,8 @@ class _CreatorCenterPageState extends State<CreatorCenterPage> {
             runSpacing: 8,
             children: [
               for (final (title, url, icon) in fixedTools)
-                ActionChip(
-                  avatar: DesignThemeIcon(icon: icon, size: 16),
+                DesignActionChip(
+                  avatar: DesignThemeIcon.adapt(Icon(icon, size: 15)),
                   label: Text(title),
                   onPressed: () => PageUtils.handleWebview(url, inApp: true),
                 ),

@@ -199,6 +199,102 @@ class MainActivity : AudioServiceActivity() {
     private fun b64(value: String): String =
         Uri.encode(Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
 
+    private fun downloadShareCoverUri(rawUrl: String): Uri? {
+        val cleanUrl = rawUrl.trim().let {
+            when {
+                it.startsWith("//") -> "https:$it"
+                it.startsWith("http://") -> it.replaceFirst("http://", "https://")
+                else -> it
+            }
+        }
+        if (!cleanUrl.startsWith("https://")) return null
+        return try {
+            val dir = File(cacheDir, "share_cards")
+            if (!dir.exists()) dir.mkdirs()
+            // Clean stale cached images older than 1 hour
+            val cutoff = System.currentTimeMillis() - 3600_000L
+            dir.listFiles()?.forEach { old ->
+                if (old.lastModified() < cutoff) old.delete()
+            }
+            val conn = (java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 2200
+                readTimeout = 2600
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 BiliDroid/8.43.0")
+            }
+            conn.connect()
+            if (conn.responseCode !in 200..299) {
+                conn.disconnect()
+                return null
+            }
+            val cType = conn.contentType?.lowercase() ?: ""
+            val ext = when {
+                cType.contains("png") -> "png"
+                cType.contains("webp") -> "webp"
+                else -> "jpg"
+            }
+            val outFile = File(dir, "share_${System.currentTimeMillis()}.$ext")
+            conn.inputStream.use { input ->
+                outFile.outputStream().use { out ->
+                    val buf = ByteArray(16384)
+                    var total = 0
+                    var read: Int
+                    while (input.read(buf).also { read = it } != -1) {
+                        total += read
+                        if (total > 4 * 1024 * 1024) {
+                            outFile.delete()
+                            conn.disconnect()
+                            return null
+                        }
+                        out.write(buf, 0, read)
+                    }
+                }
+            }
+            conn.disconnect()
+            if (!outFile.exists() || outFile.length() == 0L) return null
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun buildRichSendIntent(
+        text: String,
+        title: String,
+        imageUri: Uri?,
+        targetPkg: String?,
+        targetClass: String? = null,
+        extraMomentsDesc: Boolean = false
+    ): Intent {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, text)
+            if (extraMomentsDesc) {
+                putExtra("Kdescription", text)
+            }
+            if (imageUri != null) {
+                type = "image/*"
+                putExtra(Intent.EXTRA_STREAM, imageUri)
+                clipData = ClipData.newUri(contentResolver, title, imageUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } else {
+                type = "text/plain"
+            }
+            if (!targetPkg.isNullOrEmpty() && !targetClass.isNullOrEmpty()) {
+                component = android.content.ComponentName(targetPkg, targetClass)
+            } else if (!targetPkg.isNullOrEmpty()) {
+                setPackage(targetPkg)
+            }
+        }
+        if (imageUri != null && !targetPkg.isNullOrEmpty()) {
+            try {
+                grantUriPermission(targetPkg, imageUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {}
+        }
+        return intent
+    }
+
     private fun handleShareOfficialCard(args: Any?, result: MethodChannel.Result) {
         val map = (args as? Map<*, *>) ?: emptyMap<String, Any?>()
         val channel = map["channel"]?.toString() ?: "QQ"
@@ -211,59 +307,158 @@ class MainActivity : AudioServiceActivity() {
         val preferWebCard = (map["preferWebCard"] as? Boolean) ?: false
         val appName = map["appName"]?.toString() ?: "哔哩哔哩"
         val qqAppId = map["qqAppId"]?.toString() ?: "100951776"
+        val formatted = "【$appName】$title\n$summary\n$targetUrl"
 
+        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cb?.setPrimaryClip(ClipData.newPlainText("bili_card", formatted))
+
+        ioExecutor.execute {
+            val coverUri = if (imageUrl.isNotEmpty()) downloadShareCoverUri(imageUrl) else null
+            runOnUiThread {
+                dispatchOfficialShareCardOnUi(
+                    channel = channel,
+                    title = title,
+                    summary = summary,
+                    targetUrl = targetUrl,
+                    imageUrl = imageUrl,
+                    coverUri = coverUri,
+                    miniAppId = miniAppId,
+                    miniAppPath = miniAppPath,
+                    preferWebCard = preferWebCard,
+                    appName = appName,
+                    qqAppId = qqAppId,
+                    formatted = formatted,
+                    result = result
+                )
+            }
+        }
+    }
+
+    private fun dispatchOfficialShareCardOnUi(
+        channel: String,
+        title: String,
+        summary: String,
+        targetUrl: String,
+        imageUrl: String,
+        coverUri: Uri?,
+        miniAppId: String,
+        miniAppPath: String,
+        preferWebCard: Boolean,
+        appName: String,
+        qqAppId: String,
+        formatted: String,
+        result: MethodChannel.Result
+    ) {
         if (channel == "WEIXIN" || channel == "WEIXIN_MONMENT") {
-            val formatted = "【$appName】$title\n$summary\n$targetUrl"
-            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cb?.setPrimaryClip(ClipData.newPlainText("bili_card", formatted))
-
-            if (isPackageInstalled("com.tencent.mm")) {
-                try {
-                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, formatted)
-                        putExtra(Intent.EXTRA_SUBJECT, title)
-                        setPackage("com.tencent.mm")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val wechatInstalled = isPackageInstalled("com.tencent.mm")
+            val isMoment = channel == "WEIXIN_MONMENT"
+            if (wechatInstalled) {
+                if (isMoment) {
+                    if (coverUri != null) {
+                        val momentTargets = listOf(
+                            buildRichSendIntent(
+                                text = formatted,
+                                title = title,
+                                imageUri = coverUri,
+                                targetPkg = "com.tencent.mm",
+                                targetClass = "com.tencent.mm.ui.tools.ShareToTimeLineUI",
+                                extraMomentsDesc = true
+                            ),
+                            buildRichSendIntent(
+                                text = formatted,
+                                title = title,
+                                imageUri = coverUri,
+                                targetPkg = "com.tencent.mm",
+                                extraMomentsDesc = true
+                            )
+                        )
+                        for (candidate in momentTargets) {
+                            try {
+                                startActivity(candidate)
+                                result.success(mapOf(
+                                    "launched" to true,
+                                    "mode" to "wechat_moments_media",
+                                    "detail" to "已携带封面图与复制卡片文案拉起微信朋友圈"
+                                ))
+                                return
+                            } catch (_: Exception) {}
+                        }
                     }
-                    startActivity(sendIntent)
+                    // 微信朋友圈不支持纯文本直发，改走带提示的系统分享面板而非空开微信首页
+                    val chooser = Intent.createChooser(
+                        buildRichSendIntent(
+                            text = formatted,
+                            title = title,
+                            imageUri = coverUri,
+                            targetPkg = null,
+                            extraMomentsDesc = true
+                        ),
+                        "分享至朋友圈（卡片文案已复制）"
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    startActivity(chooser)
                     result.success(mapOf(
-                        "launched" to true,
-                        "mode" to "wechat_targeted",
-                        "detail" to "已携带官方短链文案拉起微信发送卡片"
+                        "launched" to false,
+                        "mode" to if (coverUri == null) "wechat_moments_no_image" else "system_chooser",
+                        "detail" to if (coverUri == null) "当前内容无封面图，微信朋友圈无法直接纯文本发布，已复制卡片文案并打开系统分享" else "当前微信版本限制直接拉起朋友圈入口，已复制文案并打开系统分享"
                     ))
                     return
-                } catch (_: Exception) {
-                    val launch = packageManager.getLaunchIntentForPackage("com.tencent.mm")
-                    if (launch != null) {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(launch)
+                }
+
+                // 微信好友会话：优先尝试图文直达（绕开第三方未签名 AppID 限制），失败回退微信包文本发送，再回退系统分享
+                val wechatCandidates = listOfNotNull(
+                    if (coverUri != null) {
+                        buildRichSendIntent(
+                            text = formatted,
+                            title = title,
+                            imageUri = coverUri,
+                            targetPkg = "com.tencent.mm",
+                            targetClass = "com.tencent.mm.ui.tools.ShareImgUI"
+                        )
+                    } else null,
+                    buildRichSendIntent(
+                        text = formatted,
+                        title = title,
+                        imageUri = coverUri,
+                        targetPkg = "com.tencent.mm"
+                    ),
+                    buildRichSendIntent(
+                        text = formatted,
+                        title = title,
+                        imageUri = null,
+                        targetPkg = "com.tencent.mm"
+                    )
+                )
+                for (candidate in wechatCandidates) {
+                    try {
+                        startActivity(candidate)
                         result.success(mapOf(
                             "launched" to true,
-                            "mode" to "wechat_clipboard",
-                            "detail" to "已复制官方卡片内容并打开微信"
+                            "mode" to if (candidate.type == "image/*") "wechat_media" else "wechat_text",
+                            "detail" to if (candidate.type == "image/*") "已携带封面与官方短链拉起微信好友选择（文案已同步复制）" else "已携带官方短链拉起微信发送（第三方客户端无官方微信 App 签名无法直接生成小程序卡片）"
                         ))
                         return
-                    }
+                    } catch (_: Exception) {}
                 }
             }
+
             val chooser = Intent.createChooser(
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, formatted)
-                },
-                "分享卡片至微信"
+                buildRichSendIntent(
+                    text = formatted,
+                    title = title,
+                    imageUri = coverUri,
+                    targetPkg = null
+                ),
+                "分享卡片至微信（文案已复制）"
             ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             startActivity(chooser)
             result.success(mapOf(
                 "launched" to false,
-                "mode" to "system",
-                "detail" to "未检测到微信客户端，已复制卡片并打开系统分享"
+                "mode" to if (wechatInstalled) "system_fallback" else "not_installed",
+                "detail" to if (wechatInstalled) "微信拒绝了直达意图，已复制卡片文案并打开系统分享" else "未检测到微信客户端，已复制卡片并打开系统分享"
             ))
             return
         }
 
-        // QQ / QZONE 官方 mqqapi://share/to_fri 构造（对齐 APK Tencent OpenSDK）
         val qqPkg = when {
             isPackageInstalled("com.tencent.mobileqq") -> "com.tencent.mobileqq"
             isPackageInstalled("com.tencent.tim") -> "com.tencent.tim"
@@ -272,15 +467,19 @@ class MainActivity : AudioServiceActivity() {
         }
         val qzonePkg = if (isPackageInstalled("com.qzone")) "com.qzone" else null
         val cflag = if (channel == "QZONE") "1" else "0"
-        if (qqPkg != null) {
+        val isOfficialBiliPkg = packageName == "tv.danmaku.bili"
+
+        // 修复：mqqapi 仅在官方包名与签名下调用且统一使用 file_type=news（原 file_type=miniapp + 第三方签名会导致 QQ 长时间转圈卡死）
+        if (qqPkg != null && isOfficialBiliPkg) {
             if (!preferWebCard &&
                 channel != "QZONE" &&
                 miniAppPath.isNotEmpty() &&
                 miniAppId.isNotEmpty()
             ) {
                 val miniUri = buildString {
-                    append("mqqapi://share/to_fri?file_type=miniapp&src_type=app&version=1")
+                    append("mqqapi://share/to_fri?file_type=news&src_type=app&version=1")
                     append("&share_id=").append(qqAppId)
+                    append("&pkg_name=").append(b64(packageName))
                     append("&req_type=").append(b64("7"))
                     append("&cflag=").append(b64(cflag))
                     append("&title=").append(b64(title))
@@ -306,10 +505,10 @@ class MainActivity : AudioServiceActivity() {
                 } catch (_: Exception) {}
             }
 
-            // Rich news/link card fallback (`req_type=1`)
             val newsUri = buildString {
                 append("mqqapi://share/to_fri?file_type=news&src_type=app&version=1")
                 append("&share_id=").append(qqAppId)
+                append("&pkg_name=").append(b64(packageName))
                 append("&req_type=").append(b64("1"))
                 append("&cflag=").append(b64(cflag))
                 append("&title=").append(b64(title))
@@ -333,34 +532,63 @@ class MainActivity : AudioServiceActivity() {
         }
 
         if (channel == "QZONE" && qzonePkg != null) {
-            val formattedQzone = "【$appName】$title\n$summary\n$targetUrl"
             try {
-                val qzoneIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, formattedQzone)
-                    putExtra(Intent.EXTRA_SUBJECT, title)
-                    setPackage(qzonePkg)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(qzoneIntent)
+                startActivity(
+                    buildRichSendIntent(
+                        text = formatted,
+                        title = title,
+                        imageUri = coverUri,
+                        targetPkg = qzonePkg
+                    )
+                )
                 result.success(mapOf(
                     "launched" to true,
                     "mode" to "qzone_app",
-                    "detail" to "已拉起 QQ 空间客户端分享"
+                    "detail" to "已拉起 QQ 空间客户端分享（卡片文案已同步复制）"
                 ))
                 return
             } catch (_: Exception) {}
         }
 
-        val shareText = "【$appName】$title\n$targetUrl"
-        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cb?.setPrimaryClip(ClipData.newPlainText("bili_card", shareText))
+        // 第三方编译签名包走无阻塞 QQ 原生图文直发（避免 mqqapi 校验 official share_id 卡死），可在预览弹窗选「QQ 网页卡片」
+        if (qqPkg != null) {
+            val qqCandidates = listOfNotNull(
+                if (coverUri != null) {
+                    buildRichSendIntent(
+                        text = formatted,
+                        title = title,
+                        imageUri = coverUri,
+                        targetPkg = qqPkg
+                    )
+                } else null,
+                buildRichSendIntent(
+                    text = formatted,
+                    title = title,
+                    imageUri = null,
+                    targetPkg = qqPkg
+                )
+            )
+            for (candidate in qqCandidates) {
+                try {
+                    startActivity(candidate)
+                    result.success(mapOf(
+                        "launched" to true,
+                        "mode" to if (candidate.type == "image/*") "qq_direct_media" else "qq_direct_text",
+                        "detail" to if (candidate.type == "image/*") "已携带封面与短链直达 QQ 选择联系人（完整卡片文案已复制，避免签名校验卡死）" else "已直达 QQ 发送面板并复制卡片链接"
+                    ))
+                    return
+                } catch (_: Exception) {}
+            }
+        }
+
         val chooser = Intent.createChooser(
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, shareText)
-            },
-            "分享至 QQ"
+            buildRichSendIntent(
+                text = formatted,
+                title = title,
+                imageUri = coverUri,
+                targetPkg = null
+            ),
+            "分享至 QQ（卡片文案已复制）"
         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         startActivity(chooser)
         result.success(mapOf(

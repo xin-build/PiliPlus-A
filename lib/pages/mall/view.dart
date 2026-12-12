@@ -1,6 +1,7 @@
 import 'dart:async' show Timer, unawaited;
 
 import 'package:PiliPlus/common/widgets/badge.dart';
+import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
@@ -22,7 +23,7 @@ import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide RefreshIndicator;
 
 /// Bilibili 会员购 · 商家小店 · 心愿单 · 购物车/订单 · 一起看放映厅
 class MallPage extends StatefulWidget {
@@ -1170,7 +1171,7 @@ class _MallPageState extends State<MallPage>
         ? (_ordersState as Success<List<MallOrderItem>>).response
         : const <MallOrderItem>[];
 
-    return RefreshIndicator(
+    return refreshIndicator(
       onRefresh: _loadCartAndOrders,
       child: CustomScrollView(
         cacheExtent: 500,
@@ -1178,8 +1179,8 @@ class _MallPageState extends State<MallPage>
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
             sliver: SliverToBoxAdapter(
-              child: Card(
-                margin: EdgeInsets.zero,
+              child: DesignSurfaceCard(
+                padding: EdgeInsets.zero,
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -1470,7 +1471,7 @@ class _MallPageState extends State<MallPage>
                                       '¥${line.priceYuan.toStringAsFixed(2)}',
                                       style: theme.textTheme.labelLarge
                                           ?.copyWith(
-                                        color: const Color(0xFFFF6699),
+                                        color: cs.primary,
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
@@ -1534,8 +1535,8 @@ class _MallPageState extends State<MallPage>
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               sliver: SliverToBoxAdapter(
-                child: Card(
-                  margin: EdgeInsets.zero,
+                child: DesignSurfaceCard(
+                  padding: EdgeInsets.zero,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
                     child: Column(
@@ -1574,7 +1575,7 @@ class _MallPageState extends State<MallPage>
                                 Text(
                                   '已选 ${selectedLines.length} 款 · ¥${selectedYuan.toStringAsFixed(2)}',
                                   style: theme.textTheme.titleSmall?.copyWith(
-                                    color: const Color(0xFFFF6699),
+                                    color: cs.primary,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -1722,7 +1723,8 @@ class _MallPageState extends State<MallPage>
                   else if (_ordersState case Error(:final errMsg))
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
-                      child: Card(
+                      child: DesignSurfaceCard(
+                        padding: EdgeInsets.zero,
                         child: Padding(
                           padding: const EdgeInsets.all(20),
                           child: Text(
@@ -1737,7 +1739,8 @@ class _MallPageState extends State<MallPage>
                   else if (orderList.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
-                      child: Card(
+                      child: DesignSurfaceCard(
+                        padding: EdgeInsets.zero,
                         child: Padding(
                           padding: const EdgeInsets.all(24),
                           child: Center(
@@ -1793,49 +1796,55 @@ class _MallPageState extends State<MallPage>
                   final o = orderList[idx];
                   return RepaintBoundary(
                     key: ValueKey('order_${o.orderId}'),
-                    child: Card(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      child: ListTile(
-                        leading: o.coverUrl.isNotEmpty
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: NetworkImgLayer(
-                                  src: o.coverUrl,
-                                  width: 52,
-                                  height: 52,
-                                  type: ImageType.emote,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: DesignSurfaceCard(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: o.coverUrl.isNotEmpty
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: NetworkImgLayer(
+                                    src: o.coverUrl,
+                                    width: 52,
+                                    height: 52,
+                                    type: ImageType.emote,
+                                  ),
+                                )
+                              : const CircleAvatar(
+                                  child: Icon(Icons.receipt_long_outlined),
                                 ),
-                              )
-                            : const CircleAvatar(
-                                child: Icon(Icons.receipt_long_outlined),
-                              ),
-                        title: Text(
-                          o.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${o.shopName} · ${o.statusDesc} · 共${o.itemCount}件',
-                        ),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            if (o.totalMoneyDesc.isNotEmpty)
+                          title: Text(
+                            o.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${o.shopName} · ${o.statusDesc} · 共${o.itemCount}件',
+                          ),
+                          trailing: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (o.totalMoneyDesc.isNotEmpty)
+                                Text(
+                                  o.totalMoneyDesc,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: cs.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               Text(
-                                o.totalMoneyDesc,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  color: cs.primary,
-                                  fontWeight: FontWeight.w700,
+                                '查看详情 ›',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: cs.onSurfaceVariant,
                                 ),
                               ),
-                            const Text(
-                              '查看详情 ›',
-                              style: TextStyle(fontSize: 11),
-                            ),
-                          ],
+                            ],
+                          ),
+                          onTap: () => _openOrderDetailSheet(o),
                         ),
-                        onTap: () => _openOrderDetailSheet(o),
                       ),
                     ),
                   );
@@ -1856,7 +1865,8 @@ class _MallPageState extends State<MallPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Card(
+              DesignSurfaceCard(
+                padding: EdgeInsets.zero,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -2029,7 +2039,8 @@ class _MallPageState extends State<MallPage>
                 ),
               ),
               const SizedBox(height: 14),
-              Card(
+              DesignSurfaceCard(
+                padding: EdgeInsets.zero,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -2118,7 +2129,8 @@ class _MallPageState extends State<MallPage>
   }
 
   Widget _buildFreyaCatalogCard(ThemeData theme, ColorScheme cs) {
-    return Card(
+    return DesignSurfaceCard(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -2570,16 +2582,12 @@ class _MallGoodsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final tokens = AppDesign.of(context);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      color: tokens.cardColor,
-      shape: tokens.cardShape(),
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return DesignSurfaceCard(
+      padding: EdgeInsets.zero,
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) => Stack(
@@ -2682,13 +2690,13 @@ class _MallGoodsCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(
-                            color: const Color(0xFFFF6699),
+                            color: cs.primary,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
                       const SizedBox(width: 4),
-                      InkWell(
+                      DesignInteractive(
                         borderRadius: BorderRadius.circular(8),
                         onTap: onShare,
                         child: Padding(
@@ -2704,30 +2712,37 @@ class _MallGoodsCard extends StatelessWidget {
                   ),
                   if (item.shopName.isNotEmpty) ...[
                     const SizedBox(height: 3),
-                    InkWell(
+                    DesignInteractive(
+                      borderRadius: BorderRadius.circular(6),
                       onTap: onTapShop,
-                      child: Row(
-                        children: [
-                          DesignThemeIcon.adapt(
-                            Icon(
-                              Icons.storefront_outlined,
-                              size: 12,
-                              color: cs.outline,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              item.shopName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 2,
+                        ),
+                        child: Row(
+                          children: [
+                            DesignThemeIcon.adapt(
+                              Icon(
+                                Icons.storefront_outlined,
+                                size: 12,
                                 color: cs.outline,
-                                decoration: TextDecoration.underline,
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                item.shopName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: cs.outline,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -2736,7 +2751,6 @@ class _MallGoodsCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }
@@ -2797,6 +2811,17 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
     final seenUrls = <String>{};
     final uniqueAtts = attachments.where((a) => seenUrls.add(a.url)).toList();
 
+    final detailStatus = detail?.statusDesc.trim() ?? '';
+    final effectiveStatus =
+        (detailStatus.isNotEmpty && detailStatus != '订单状态同步中')
+        ? detailStatus
+        : (widget.order.statusDesc.trim().isNotEmpty
+              ? widget.order.statusDesc.trim()
+              : (detailStatus.isNotEmpty ? detailStatus : '状态同步中'));
+    final effectiveMoney = detail?.totalMoneyDesc.isNotEmpty == true
+        ? detail!.totalMoneyDesc
+        : widget.order.totalMoneyDesc;
+
     return DesignAlertDialog(
       maxWidth: 520,
       titleIconRole: AppIconRole.cart,
@@ -2810,20 +2835,20 @@ class _MallOrderDetailDialogState extends State<_MallOrderDetailDialog> {
             children: [
               Row(
                 children: [
-                  Chip(
-                    label: Text(detail?.statusDesc ?? widget.order.statusDesc),
-                    visualDensity: VisualDensity.compact,
+                  DesignChoiceChip(
+                    selected: false,
+                    label: Text(effectiveStatus),
+                    onSelected: null,
                   ),
                   const Spacer(),
-                  Text(
-                    detail?.totalMoneyDesc.isNotEmpty == true
-                        ? detail!.totalMoneyDesc
-                        : widget.order.totalMoneyDesc,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: const Color(0xFFFF6699),
-                      fontWeight: FontWeight.w800,
+                  if (effectiveMoney.isNotEmpty)
+                    Text(
+                      effectiveMoney,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
                 ],
               ),
               const SizedBox(height: 8),

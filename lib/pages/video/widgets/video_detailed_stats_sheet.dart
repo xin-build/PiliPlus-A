@@ -224,6 +224,7 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
       a.favRate,
       a.shareRate,
       a.replyRate,
+      a.engagementRate,
     ].fold<double>(0.01, max);
 
     AnalyticsSharePosterDialog.show(
@@ -292,7 +293,7 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
           ),
           AnalyticsPosterBar(
             label: '总互动',
-            ratio: 1.0,
+            ratio: a.engagementRate / maxRate,
             valueText: '${a.engagementRate.toStringAsFixed(2)}%',
           ),
         ],

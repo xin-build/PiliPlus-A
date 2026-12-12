@@ -144,8 +144,12 @@ abstract final class ShareHttp {
           'success': 'true',
           if (Accounts.main.csrf.isNotEmpty) 'csrf': Accounts.main.csrf,
         },
-        options: Options(contentType: Headers.formUrlEncodedContentType),
-      );
+        options: Options(
+          contentType: Headers.formUrlEncodedContentType,
+          sendTimeout: const Duration(seconds: 3),
+          receiveTimeout: const Duration(seconds: 3),
+        ),
+      ).timeout(const Duration(seconds: 4));
     } catch (_) {}
   }
 
@@ -198,26 +202,30 @@ abstract final class ShareHttp {
 
     if (resolvedOid.isNotEmpty) {
       try {
-        final res = await Request().post(
-          '${HttpString.apiBaseUrl}/x/share/click',
-          data: {
-            'build': '8430300',
-            'buvid': buvid,
-            'oid': resolvedOid,
-            'platform': 'android',
-            'mobi_app': 'android',
-            'share_channel': channel,
-            'share_id': effectiveShareId,
-            'share_origin': effectiveOrigin,
-            'share_mode': effectiveShareMode,
-            'panel_type': 1,
-            if (Accounts.main.csrf.isNotEmpty) 'csrf': Accounts.main.csrf,
-          },
-          options: Options(
-            contentType: Headers.formUrlEncodedContentType,
-            headers: const {'User-Agent': _biliAndroidUa},
-          ),
-        );
+        final res = await Request()
+            .post(
+              '${HttpString.apiBaseUrl}/x/share/click',
+              data: {
+                'build': '8430300',
+                'buvid': buvid,
+                'oid': resolvedOid,
+                'platform': 'android',
+                'mobi_app': 'android',
+                'share_channel': channel,
+                'share_id': effectiveShareId,
+                'share_origin': effectiveOrigin,
+                'share_mode': effectiveShareMode,
+                'panel_type': 1,
+                if (Accounts.main.csrf.isNotEmpty) 'csrf': Accounts.main.csrf,
+              },
+              options: Options(
+                contentType: Headers.formUrlEncodedContentType,
+                headers: const {'User-Agent': _biliAndroidUa},
+                sendTimeout: const Duration(seconds: 4),
+                receiveTimeout: const Duration(seconds: 4),
+              ),
+            )
+            .timeout(const Duration(seconds: 5));
         if (res.data is Map && res.data['code'] == 0 && res.data['data'] is Map) {
           final data = (res.data['data'] as Map).cast<String, dynamic>();
           var card = BiliOfficialShareCard.fromJson(

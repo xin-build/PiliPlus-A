@@ -206,7 +206,7 @@ class _ChatItemState extends State<ChatItem> {
           color: bubbleBg,
           borderRadius: bubbleRadius,
           border: bubbleBorder,
-          boxShadow: tokens.isFluent
+          boxShadow: (tokens.isFluent || tokens.isMiuix)
               ? null
               : [
                   BoxShadow(
@@ -434,12 +434,13 @@ class _ChatItemState extends State<ChatItem> {
   }
 
   Widget msgType_16(ThemeData theme, content, Color textColor) {
+    final tokens = AppDesign.of(context);
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 400),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.onInverseSurface,
-          borderRadius: const BorderRadius.all(Radius.circular(16)),
+        decoration: ShapeDecoration(
+          color: tokens.cardColor,
+          shape: tokens.cardShape(),
         ),
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -540,6 +541,7 @@ class _ChatItemState extends State<ChatItem> {
   }
 
   Widget msgTypeVideoCard_11(ThemeData theme, content, Color textColor) {
+    final tokens = AppDesign.of(context);
     String? attachMsg;
     try {
       attachMsg = content['attach_msg']?['content'];
@@ -548,9 +550,9 @@ class _ChatItemState extends State<ChatItem> {
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 400.0),
-        decoration: BoxDecoration(
-          borderRadius: Style.mdRadius,
-          color: theme.colorScheme.onInverseSurface,
+        decoration: ShapeDecoration(
+          shape: tokens.cardShape(),
+          color: tokens.cardColor,
         ),
         child: LayoutBuilder(
           builder: (_, constrains) {
@@ -881,12 +883,13 @@ class _ChatItemState extends State<ChatItem> {
       return null;
     }
 
+    final tokens = AppDesign.of(context);
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 400),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.onInverseSurface,
-          borderRadius: const BorderRadius.all(Radius.circular(16)),
+        decoration: ShapeDecoration(
+          color: tokens.cardColor,
+          shape: tokens.cardShape(),
         ),
         padding: const EdgeInsets.all(12),
         child: Column(

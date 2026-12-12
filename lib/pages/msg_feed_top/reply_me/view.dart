@@ -17,6 +17,7 @@ import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dar
 import 'package:PiliPlus/pages/msg_feed_top/widgets/quick_reply_sheet.dart';
 import 'package:PiliPlus/pages/whisper_settings/view.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:get/get.dart';
@@ -51,9 +52,9 @@ class _ReplyMePageState extends State<ReplyMePage> {
             imSettingType: IMSettingType.SETTING_TYPE_OLD_REPLY_ME,
           ),
         ),
-        icon: Icon(
+        icon: DesignThemeIcon(
+          role: AppIconRole.settings,
           size: 20,
-          Icons.settings_outlined,
           color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
         ),
       ),

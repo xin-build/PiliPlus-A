@@ -420,7 +420,7 @@ void main() {
 
       await tester.tap(find.text('渠道与多备用'));
       await tester.pumpAndSettle();
-      expect(find.text('容灾降级流水线 (Failover Pipeline)'), findsOneWidget);
+      expect(find.text('容灾降级流水线 (Failover)'), findsOneWidget);
 
       await tester.tap(find.text('自主接管 · 心跳 · 并发'));
       await tester.pumpAndSettle();

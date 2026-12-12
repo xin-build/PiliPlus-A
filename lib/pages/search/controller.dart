@@ -132,6 +132,10 @@ class SSearchController extends GetxController
       if (text != null) onValueChanged(text);
     }
 
+    if (enableTrending && trendingState.value is! Success) {
+      queryTrendingList();
+    }
+
     if (enableSearchRcmd) {
       recommendData = LoadingState<SearchRcmdData>.loading().obs;
       queryRecommendList();
