@@ -7,11 +7,13 @@ import android.net.VpnService
 import android.os.Build
 import android.system.Os
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -20,13 +22,18 @@ class AgentRuntimeBridge(private val activity: Activity) {
 
     companion object {
         const val LINUX_CONTAINER_CHANNEL = "com.example.piliplus/linux_container"
+        const val LINUX_CONTAINER_STREAM_CHANNEL = "com.example.piliplus/linux_container_stream"
         const val AGENT_PROXY_CHANNEL = "com.example.piliplus/agent_proxy"
         const val REQUEST_VPN_PERMISSION = 40921
     }
 
     private val workerExecutor = Executors.newCachedThreadPool()
     private val activeContainerProcesses = CopyOnWriteArrayList<Process>()
+    private val sessionProcesses = ConcurrentHashMap<String, Process>()
     private val proxyLogLines = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    private var containerStreamSink: EventChannel.EventSink? = null
 
     @Volatile
     private var proxyCoreProcess: Process? = null
@@ -58,6 +65,18 @@ class AgentRuntimeBridge(private val activity: Activity) {
         MethodChannel(messenger, LINUX_CONTAINER_CHANNEL).setMethodCallHandler { call, result ->
             handleLinuxContainerCall(call, result)
         }
+
+        EventChannel(messenger, LINUX_CONTAINER_STREAM_CHANNEL).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    containerStreamSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    containerStreamSink = null
+                }
+            },
+        )
 
         MethodChannel(messenger, AGENT_PROXY_CHANNEL).setMethodCallHandler { call, result ->
             handleAgentProxyCall(call, result)
@@ -125,6 +144,51 @@ class AgentRuntimeBridge(private val activity: Activity) {
                         timeoutMs = timeoutMs,
                     )
                     activity.runOnUiThread { result.success(execResult) }
+                }
+            }
+            "startContainerStream" -> {
+                val sessionId = call.argument<String>("sessionId") ?: "term-1"
+                val command = call.argument<String>("command") ?: ""
+                val rootfsDir = call.argument<String>("rootfsDir") ?: ""
+                val binDir = call.argument<String>("binDir") ?: ""
+                val tmpDir = call.argument<String>("tmpDir") ?: ""
+                val workspaceDir = call.argument<String>("workspaceDir") ?: ""
+                val workingDir = call.argument<String>("workingDir") ?: "/root/workspace"
+                val backend = call.argument<String>("backend") ?: "proot"
+                val envArg = call.argument<Map<*, *>>("env")
+                val timeoutMs = (call.argument<Number>("timeoutMs")?.toLong() ?: 120_000L)
+                    .coerceIn(1_000L, 600_000L)
+
+                workerExecutor.execute {
+                    val launched = startContainerStreamCommand(
+                        sessionId = sessionId,
+                        command = command,
+                        rootfsDir = rootfsDir,
+                        binDir = binDir,
+                        tmpDir = tmpDir,
+                        workspaceDir = workspaceDir,
+                        workingDir = workingDir,
+                        backend = backend,
+                        extraEnv = envArg,
+                        timeoutMs = timeoutMs,
+                    )
+                    activity.runOnUiThread { result.success(launched) }
+                }
+            }
+            "sendContainerStdin" -> {
+                val sessionId = call.argument<String>("sessionId") ?: ""
+                val input = call.argument<String>("input") ?: ""
+                val rawBytes = call.argument<Boolean>("raw") == true
+                workerExecutor.execute {
+                    val ok = writeContainerStdin(sessionId, input, rawBytes)
+                    activity.runOnUiThread { result.success(ok) }
+                }
+            }
+            "stopContainerSession" -> {
+                val sessionId = call.argument<String>("sessionId") ?: ""
+                workerExecutor.execute {
+                    val stopped = stopContainerSessionProcess(sessionId)
+                    activity.runOnUiThread { result.success(stopped) }
                 }
             }
             "stopAll" -> {
@@ -378,7 +442,13 @@ class AgentRuntimeBridge(private val activity: Activity) {
         )
     }
 
-    private fun runContainerCommand(
+    private data class PreparedContainerLaunch(
+        val processBuilder: ProcessBuilder?,
+        val backendUsed: String,
+        val errorResult: Map<String, Any>? = null,
+    )
+
+    private fun prepareContainerProcessBuilder(
         command: String,
         rootfsDir: String,
         binDir: String,
@@ -387,12 +457,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
         workingDir: String,
         backend: String,
         extraEnv: Map<*, *>?,
-        timeoutMs: Long,
-    ): Map<String, Any> {
-        if (command.isBlank()) {
-            return mapOf("exitCode" to 0, "stdout" to "", "stderr" to "", "backendUsed" to "android_$backend")
-        }
-
+    ): PreparedContainerLaunch {
         lastRootfsDir = rootfsDir
         lastBinDir = binDir
         lastContainerBackend = backend
@@ -400,17 +465,20 @@ class AgentRuntimeBridge(private val activity: Activity) {
         val rootfs = File(rootfsDir)
         val tmp = File(tmpDir).apply { if (!exists()) mkdirs() }
         val workspace = File(workspaceDir).apply { if (!exists()) mkdirs() }
-        val targetWorking = File(rootfs, workingDir.trimStart('/')).apply { if (!exists()) mkdirs() }
         val hasShellInRootfs = File(rootfs, "bin/sh").exists() ||
             File(rootfs, "usr/bin/sh").exists() ||
             File(rootfs, "bin/bash").exists()
 
         if (!hasShellInRootfs) {
-            return mapOf(
-                "exitCode" to 127,
-                "stdout" to "",
-                "stderr" to "未找到 Debian RootFS 中的 /bin/sh（镜像尚未下载或解压不完整，请点击「重新下载/修复镜像」）",
-                "backendUsed" to "android_$backend",
+            return PreparedContainerLaunch(
+                processBuilder = null,
+                backendUsed = "android_$backend",
+                errorResult = mapOf(
+                    "exitCode" to 127,
+                    "stdout" to "",
+                    "stderr" to "未找到 Debian RootFS 中的 /bin/sh（镜像尚未下载或解压不完整，请点击「重新下载/修复镜像」）",
+                    "backendUsed" to "android_$backend",
+                ),
             )
         }
 
@@ -434,27 +502,35 @@ class AgentRuntimeBridge(private val activity: Activity) {
         }
 
         val safeCwd = shSingleQuote(workingDir)
-        val wrappedCmd = "mkdir -p $safeCwd && cd $safeCwd && $command"
+        val wrappedCmd = "mkdir -p /root/workspace 2>/dev/null || true; (cd $safeCwd 2>/dev/null || cd /root/workspace 2>/dev/null || cd /); $command"
         val cmdArgs: List<String>
         val backendUsed: String
 
         when (backend) {
             "ruri" -> {
                 if (!probeRootSu()) {
-                    return mapOf(
-                        "exitCode" to 126,
-                        "stdout" to "",
-                        "stderr" to "Ruri 容器需要 Root (su) 权限，当前设备未授权或无 Root，请切换 PRoot 免 Root 模式",
-                        "backendUsed" to "android_ruri",
+                    return PreparedContainerLaunch(
+                        processBuilder = null,
+                        backendUsed = "android_ruri",
+                        errorResult = mapOf(
+                            "exitCode" to 126,
+                            "stdout" to "",
+                            "stderr" to "Ruri 容器需要 Root (su) 权限，当前设备未授权或无 Root，请切换 PRoot 免 Root 模式",
+                            "backendUsed" to "android_ruri",
+                        ),
                     )
                 }
                 var ruriPath = resolveRuriBinary(binDir)
                 if (ruriPath.isEmpty()) {
-                    return mapOf(
-                        "exitCode" to 127,
-                        "stdout" to "",
-                        "stderr" to "未找到 Ruri 容器二进制文件，请在容器面板点击「下载 Ruri」或重新部署镜像",
-                        "backendUsed" to "android_ruri",
+                    return PreparedContainerLaunch(
+                        processBuilder = null,
+                        backendUsed = "android_ruri",
+                        errorResult = mapOf(
+                            "exitCode" to 127,
+                            "stdout" to "",
+                            "stderr" to "未找到 Ruri 容器二进制文件，请在容器面板点击「下载 Ruri」或重新部署镜像",
+                            "backendUsed" to "android_ruri",
+                        ),
                     )
                 }
                 if (!ruriPath.startsWith("/data/local/tmp/piliplus_bin/")) {
@@ -480,11 +556,15 @@ class AgentRuntimeBridge(private val activity: Activity) {
 
             "chroot" -> {
                 if (!probeRootSu()) {
-                    return mapOf(
-                        "exitCode" to 126,
-                        "stdout" to "",
-                        "stderr" to "Linux Chroot 需要 Root (su) 权限，当前设备未授权或无 Root，请切换 PRoot 免 Root 模式",
-                        "backendUsed" to "android_chroot",
+                    return PreparedContainerLaunch(
+                        processBuilder = null,
+                        backendUsed = "android_chroot",
+                        errorResult = mapOf(
+                            "exitCode" to 126,
+                            "stdout" to "",
+                            "stderr" to "Linux Chroot 需要 Root (su) 权限，当前设备未授权或无 Root，请切换 PRoot 免 Root 模式",
+                            "backendUsed" to "android_chroot",
+                        ),
                     )
                 }
                 val rf = shSingleQuote(rootfs.absolutePath)
@@ -509,11 +589,15 @@ class AgentRuntimeBridge(private val activity: Activity) {
             else -> {
                 val prootPath = resolveProotBinary(binDir)
                 if (prootPath.isEmpty()) {
-                    return mapOf(
-                        "exitCode" to 127,
-                        "stdout" to "",
-                        "stderr" to "未找到 PRoot 二进制，请点击「重新下载/修复镜像」自动拉取 PRoot 与 libtalloc",
-                        "backendUsed" to "android_proot",
+                    return PreparedContainerLaunch(
+                        processBuilder = null,
+                        backendUsed = "android_proot",
+                        errorResult = mapOf(
+                            "exitCode" to 127,
+                            "stdout" to "",
+                            "stderr" to "未找到 PRoot 二进制，请点击「重新下载/修复镜像」自动拉取 PRoot 与 libtalloc",
+                            "backendUsed" to "android_proot",
+                        ),
                     )
                 }
                 val guestEnvArgs = mutableListOf("/usr/bin/env", "-i")
@@ -542,20 +626,51 @@ class AgentRuntimeBridge(private val activity: Activity) {
             }
         }
 
-        return try {
-            val pb = ProcessBuilder(cmdArgs)
-            val env = pb.environment()
-            env["PROOT_TMP_DIR"] = tmp.absolutePath
-            env["PROOT_NO_SECCOMP"] = "1"
-            if (File(binDir).exists()) {
-                val curLd = env["LD_LIBRARY_PATH"]
-                env["LD_LIBRARY_PATH"] = if (curLd.isNullOrBlank()) binDir else "$binDir:$curLd"
-            }
-            if (workspace.exists()) {
-                pb.directory(workspace)
-            }
+        val pb = ProcessBuilder(cmdArgs)
+        val env = pb.environment()
+        env["PROOT_TMP_DIR"] = tmp.absolutePath
+        env["PROOT_NO_SECCOMP"] = "1"
+        if (File(binDir).exists()) {
+            val curLd = env["LD_LIBRARY_PATH"]
+            env["LD_LIBRARY_PATH"] = if (curLd.isNullOrBlank()) binDir else "$binDir:$curLd"
+        }
+        if (workspace.exists()) {
+            pb.directory(workspace)
+        }
+        return PreparedContainerLaunch(processBuilder = pb, backendUsed = backendUsed)
+    }
 
-            val proc = pb.start()
+    private fun runContainerCommand(
+        command: String,
+        rootfsDir: String,
+        binDir: String,
+        tmpDir: String,
+        workspaceDir: String,
+        workingDir: String,
+        backend: String,
+        extraEnv: Map<*, *>?,
+        timeoutMs: Long,
+    ): Map<String, Any> {
+        if (command.isBlank()) {
+            return mapOf("exitCode" to 0, "stdout" to "", "stderr" to "", "backendUsed" to "android_$backend")
+        }
+
+        val prep = prepareContainerProcessBuilder(
+            command = command,
+            rootfsDir = rootfsDir,
+            binDir = binDir,
+            tmpDir = tmpDir,
+            workspaceDir = workspaceDir,
+            workingDir = workingDir,
+            backend = backend,
+            extraEnv = extraEnv,
+        )
+        if (prep.errorResult != null || prep.processBuilder == null) {
+            return prep.errorResult ?: mapOf("exitCode" to 1, "stdout" to "", "stderr" to "容器未就绪", "backendUsed" to prep.backendUsed)
+        }
+
+        return try {
+            val proc = prep.processBuilder.start()
             activeContainerProcesses.add(proc)
             val outBuf = ByteArrayOutputStream()
             val errBuf = ByteArrayOutputStream()
@@ -572,7 +687,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                     "exitCode" to 124,
                     "stdout" to outBuf.toString("UTF-8"),
                     "stderr" to "${errBuf.toString("UTF-8")}\n[Android Container] 命令执行超时 (${timeoutMs}ms)",
-                    "backendUsed" to backendUsed,
+                    "backendUsed" to prep.backendUsed,
                 )
             }
             tOut.join(500)
@@ -582,7 +697,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 "exitCode" to proc.exitValue(),
                 "stdout" to outBuf.toString("UTF-8"),
                 "stderr" to errBuf.toString("UTF-8"),
-                "backendUsed" to backendUsed,
+                "backendUsed" to prep.backendUsed,
             )
         } catch (e: Exception) {
             val hint = if (e.message?.contains("Permission denied") == true) {
@@ -594,8 +709,180 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 "exitCode" to 1,
                 "stdout" to "",
                 "stderr" to "${e.javaClass.simpleName}: ${e.message}$hint",
-                "backendUsed" to backendUsed,
+                "backendUsed" to prep.backendUsed,
             )
+        }
+    }
+
+    private fun emitStreamEvent(payload: Map<String, Any?>) {
+        val sink = containerStreamSink ?: return
+        activity.runOnUiThread {
+            try {
+                sink.success(payload)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun startContainerStreamCommand(
+        sessionId: String,
+        command: String,
+        rootfsDir: String,
+        binDir: String,
+        tmpDir: String,
+        workspaceDir: String,
+        workingDir: String,
+        backend: String,
+        extraEnv: Map<*, *>?,
+        timeoutMs: Long,
+    ): Map<String, Any> {
+        stopContainerSessionProcess(sessionId)
+        val prep = prepareContainerProcessBuilder(
+            command = command,
+            rootfsDir = rootfsDir,
+            binDir = binDir,
+            tmpDir = tmpDir,
+            workspaceDir = workspaceDir,
+            workingDir = workingDir,
+            backend = backend,
+            extraEnv = extraEnv,
+        )
+        if (prep.errorResult != null || prep.processBuilder == null) {
+            val err = prep.errorResult ?: mapOf("exitCode" to 1, "stderr" to "容器未就绪")
+            emitStreamEvent(
+                mapOf(
+                    "type" to "stderr",
+                    "sessionId" to sessionId,
+                    "data" to (err["stderr"]?.toString() ?: ""),
+                ),
+            )
+            emitStreamEvent(
+                mapOf(
+                    "type" to "exit",
+                    "sessionId" to sessionId,
+                    "exitCode" to (err["exitCode"] ?: 1),
+                    "backendUsed" to prep.backendUsed,
+                ),
+            )
+            return mapOf("started" to false, "backendUsed" to prep.backendUsed)
+        }
+
+        return try {
+            val proc = prep.processBuilder.start()
+            sessionProcesses[sessionId] = proc
+            activeContainerProcesses.add(proc)
+
+            fun pumpStream(stream: InputStream, type: String): Thread {
+                return Thread {
+                    val buf = ByteArray(4096)
+                    try {
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n <= 0) break
+                            val text = String(buf, 0, n, Charsets.UTF_8)
+                            emitStreamEvent(
+                                mapOf(
+                                    "type" to type,
+                                    "sessionId" to sessionId,
+                                    "data" to text,
+                                ),
+                            )
+                        }
+                    } catch (_: Exception) {}
+                }.apply { start() }
+            }
+
+            val tOut = pumpStream(proc.inputStream, "stdout")
+            val tErr = pumpStream(proc.errorStream, "stderr")
+
+            workerExecutor.execute {
+                try {
+                    val finished = proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+                    var exitCode = 0
+                    if (!finished) {
+                        proc.destroyForcibly()
+                        exitCode = 124
+                        emitStreamEvent(
+                            mapOf(
+                                "type" to "stderr",
+                                "sessionId" to sessionId,
+                                "data" to "\n[Android Container] 命令执行超时 (${timeoutMs}ms)",
+                            ),
+                        )
+                    } else {
+                        exitCode = proc.exitValue()
+                    }
+                    tOut.join(500)
+                    tErr.join(500)
+                    emitStreamEvent(
+                        mapOf(
+                            "type" to "exit",
+                            "sessionId" to sessionId,
+                            "exitCode" to exitCode,
+                            "backendUsed" to prep.backendUsed,
+                        ),
+                    )
+                } catch (e: Exception) {
+                    emitStreamEvent(
+                        mapOf(
+                            "type" to "stderr",
+                            "sessionId" to sessionId,
+                            "data" to "\n${e.message}",
+                        ),
+                    )
+                    emitStreamEvent(
+                        mapOf(
+                            "type" to "exit",
+                            "sessionId" to sessionId,
+                            "exitCode" to 1,
+                            "backendUsed" to prep.backendUsed,
+                        ),
+                    )
+                } finally {
+                    sessionProcesses.remove(sessionId, proc)
+                    activeContainerProcesses.remove(proc)
+                }
+            }
+            mapOf("started" to true, "backendUsed" to prep.backendUsed)
+        } catch (e: Exception) {
+            emitStreamEvent(
+                mapOf(
+                    "type" to "stderr",
+                    "sessionId" to sessionId,
+                    "data" to "${e.javaClass.simpleName}: ${e.message}",
+                ),
+            )
+            emitStreamEvent(
+                mapOf(
+                    "type" to "exit",
+                    "sessionId" to sessionId,
+                    "exitCode" to 1,
+                    "backendUsed" to prep.backendUsed,
+                ),
+            )
+            mapOf("started" to false, "backendUsed" to prep.backendUsed)
+        }
+    }
+
+    private fun writeContainerStdin(sessionId: String, input: String, raw: Boolean): Boolean {
+        val proc = sessionProcesses[sessionId] ?: return false
+        return try {
+            val text = if (raw) input else "$input\n"
+            proc.outputStream.write(text.toByteArray(Charsets.UTF_8))
+            proc.outputStream.flush()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun stopContainerSessionProcess(sessionId: String): Boolean {
+        val proc = sessionProcesses.remove(sessionId) ?: return false
+        activeContainerProcesses.remove(proc)
+        return try {
+            proc.destroyForcibly()
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -617,6 +904,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
     }
 
     private fun stopAllContainerProcesses() {
+        sessionProcesses.clear()
         val snapshot = activeContainerProcesses.toList()
         activeContainerProcesses.clear()
         for (proc in snapshot) {

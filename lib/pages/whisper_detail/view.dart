@@ -17,6 +17,7 @@ import 'package:PiliPlus/http/msg.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/pages/common/publish/common_rich_text_pub_page.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
+import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dart';
 import 'package:PiliPlus/pages/whisper_detail/controller.dart';
 import 'package:PiliPlus/pages/whisper_detail/widget/chat_item.dart';
 import 'package:PiliPlus/pages/whisper_link_setting/view.dart';
@@ -39,7 +40,10 @@ class WhisperDetailPage extends CommonRichTextPubPage {
   const WhisperDetailPage({
     super.key,
     super.autofocus = false,
+    this.embedded = false,
   });
+
+  final bool embedded;
 
   @override
   State<WhisperDetailPage> createState() => _WhisperDetailPageState();
@@ -68,95 +72,106 @@ class _WhisperDetailPageState
       theme.hoverColor,
       1,
     );
-    return SimpleScaffold(
-      appBar: AppBar(
-        title: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            if (_whisperDetailController.mid != null) {
-              feedBack();
-              Get.toNamed('/member?mid=${_whisperDetailController.mid}');
-            }
-          },
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              NetworkImgLayer(
-                width: 34,
-                height: 34,
-                type: ImageType.avatar,
-                src: _whisperDetailController.face,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  _whisperDetailController.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(height: 1, fontSize: 16),
-                  strutStyle: const StrutStyle(
-                    leading: 0,
-                    height: 1,
-                    fontSize: 16,
-                  ),
-                ),
-              ),
-              if (_whisperDetailController.isLive) ...[
-                const SizedBox(width: 10),
-                Image.asset(
-                  Assets.livingRect,
-                  height: 16,
-                  cacheHeight: 16.cacheSize(context),
-                  filterQuality: FilterQuality.low,
-                ),
-              ],
-            ],
+    final titleWidget = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (_whisperDetailController.mid != null) {
+          feedBack();
+          Get.toNamed('/member?mid=${_whisperDetailController.mid}');
+        }
+      },
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          NetworkImgLayer(
+            width: 34,
+            height: 34,
+            type: ImageType.avatar,
+            src: _whisperDetailController.face,
           ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: '设置',
-            onPressed: () => Get.to(
-              WhisperLinkSettingPage(
-                talkerUid: _whisperDetailController.talkerId,
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              _whisperDetailController.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(height: 1, fontSize: 16),
+              strutStyle: const StrutStyle(
+                leading: 0,
+                height: 1,
+                fontSize: 16,
               ),
             ),
-            icon: Icon(
-              size: 22,
-              Icons.settings,
-              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-            ),
           ),
-          const SizedBox(width: 5),
+          if (_whisperDetailController.isLive) ...[
+            const SizedBox(width: 10),
+            Image.asset(
+              Assets.livingRect,
+              height: 16,
+              cacheHeight: 16.cacheSize(context),
+              filterQuality: FilterQuality.low,
+            ),
+          ],
         ],
       ),
-      body: Padding(
-        padding: EdgeInsets.only(left: padding.left, right: padding.right),
-        child: Column(
-          children: [
-            Expanded(
-              child: Listener(
-                onPointerDown: hidePanel,
-                behavior: .opaque,
-                child: Obx(
-                  () => _buildBody(_whisperDetailController.loadingState.value),
-                ),
-              ),
-            ),
-            if (_whisperDetailController.mid != null) ...[
-              ConstrainedBox(
-                constraints: _kConstraints,
-                child: _buildInputView(containerColor),
-              ),
-              ConstrainedBox(
-                constraints: _kConstraints,
-                child: buildPanelContainer(containerColor),
-              ),
-            ] else
-              SizedBox(height: padding.bottom),
-          ],
+    );
+    final actionWidgets = <Widget>[
+      IconButton(
+        tooltip: '设置',
+        onPressed: () => Get.to(
+          WhisperLinkSettingPage(
+            talkerUid: _whisperDetailController.talkerId,
+          ),
+        ),
+        icon: Icon(
+          size: 20,
+          Icons.settings_outlined,
+          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
         ),
       ),
+    ];
+    final chatBody = Padding(
+      padding: widget.embedded
+          ? EdgeInsets.zero
+          : EdgeInsets.only(left: padding.left, right: padding.right),
+      child: Column(
+        children: [
+          Expanded(
+            child: Listener(
+              onPointerDown: hidePanel,
+              behavior: .opaque,
+              child: Obx(
+                () => _buildBody(_whisperDetailController.loadingState.value),
+              ),
+            ),
+          ),
+          if (_whisperDetailController.mid != null) ...[
+            ConstrainedBox(
+              constraints: _kConstraints,
+              child: _buildInputView(containerColor),
+            ),
+            ConstrainedBox(
+              constraints: _kConstraints,
+              child: buildPanelContainer(containerColor),
+            ),
+          ] else
+            SizedBox(height: widget.embedded ? 8 : padding.bottom),
+        ],
+      ),
+    );
+    if (widget.embedded) {
+      return EmbeddedMsgPaneShell(
+        title: titleWidget,
+        actions: actionWidgets,
+        child: chatBody,
+      );
+    }
+    return SimpleScaffold(
+      appBar: AppBar(
+        title: titleWidget,
+        actions: [...actionWidgets, const SizedBox(width: 5)],
+      ),
+      body: chatBody,
     );
   }
 

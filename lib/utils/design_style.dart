@@ -110,8 +110,8 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
               ? const Color(0x1CFFFFFF)
               : const Color(0x12000000),
           cardRadius: 20.0,
-          controlRadius: 14.0,
-          navRadius: 16.0,
+          controlRadius: 10.0,
+          navRadius: 12.0,
           cardBorderWidth: 0.0,
           useSquircle: true,
           useLargeHeader: true,
@@ -156,9 +156,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
           cardColor: colorScheme.surfaceContainerLow,
           elevatedFillColor: colorScheme.surfaceContainerHighest,
           hairlineColor: colorScheme.outlineVariant.withValues(alpha: 0.22),
-          cardRadius: 16.0,
-          controlRadius: 12.0,
-          navRadius: 12.0,
+          cardRadius: 14.0,
+          controlRadius: 10.0,
+          navRadius: 10.0,
           cardBorderWidth: 1.0,
           useSquircle: false,
           useLargeHeader: false,
@@ -3082,11 +3082,16 @@ class DesignActionChip extends StatelessWidget {
         label: label,
         onPressed: onPressed,
         tooltip: tooltip,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(
+            Radius.circular(tokens.controlRadius),
+          ),
+        ),
         visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
       );
     }
 
-    final radius = tokens.isFluent ? 4.0 : 12.0;
+    final radius = tokens.controlRadius;
     final ShapeBorder shape = tokens.useSquircle
         ? RoundedSuperellipseBorder(
             borderRadius: BorderRadius.all(Radius.circular(radius)),

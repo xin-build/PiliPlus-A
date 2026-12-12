@@ -1,5 +1,6 @@
 import 'package:PiliPlus/models/model_avatar.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/watched_show.dart';
+import 'package:PiliPlus/models_new/space/space/sys_notice.dart';
 
 class MemberInfoModel {
   MemberInfoModel({
@@ -15,6 +16,7 @@ class MemberInfoModel {
     this.vip,
     this.liveRoom,
     this.isSeniorMember,
+    this.sysNotice,
   });
 
   int? mid;
@@ -29,24 +31,26 @@ class MemberInfoModel {
   Vip? vip;
   LiveRoom? liveRoom;
   int? isSeniorMember;
+  SpaceSysNotice? sysNotice;
 
   MemberInfoModel.fromJson(Map<String, dynamic> json) {
-    mid = json['mid'];
+    mid = (json['mid'] as num?)?.toInt();
     name = json['name'];
     sex = json['sex'];
     face = json['face'];
     sign = json['sign'];
-    level = json['level'];
+    level = (json['level'] as num?)?.toInt();
     isFollowed = json['is_followed'];
     topPhoto = json['top_photo'];
     official = json['official'] == null
         ? null
         : BaseOfficialVerify.fromJson(json['official']);
-    vip = Vip.fromJson(json['vip']);
+    vip = json['vip'] == null ? null : Vip.fromJson(json['vip']);
     liveRoom = json['live_room'] != null
         ? LiveRoom.fromJson(json['live_room'])
         : null;
-    isSeniorMember = json['is_senior_member'];
+    isSeniorMember = (json['is_senior_member'] as num?)?.toInt();
+    sysNotice = SpaceSysNotice.fromDynamicJson(json['sys_notice']);
   }
 }
 

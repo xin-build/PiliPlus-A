@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/common/widgets/ai_account_badge.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
@@ -31,6 +32,7 @@ import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_threaded_indent_box.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/zan_grpc.dart';
 import 'package:PiliPlus/pages/video/reply_reply/tree.dart';
+import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
@@ -671,6 +673,28 @@ class _ReplyItemGrpcState extends State<ReplyItemGrpc> {
       );
     }
 
+    final flagSvc = AiAccountFlagService.instance;
+    final replyMid = replyItem.hasMid() ? replyItem.mid.toInt() : 0;
+    Widget? aiBadge;
+    if (flagSvc.isEnabled && replyMid > 0) {
+      flagSvc.recordProfileSnippet(
+        mid: replyMid,
+        name: member.name,
+      );
+      if (flagSvc.isAutoProbeEnabled && flagSvc.getCached(replyMid) == null) {
+        Future.microtask(() => flagSvc.ensureChecked(replyMid));
+      }
+      aiBadge = ValueListenableBuilder<AiAccountFlagInfo?>(
+        valueListenable: flagSvc.listenableFor(replyMid),
+        builder: (_, info, _) {
+          if (info == null || !info.isAnyAiFlag) {
+            return const SizedBox.shrink();
+          }
+          return AiAccountBadge(compact: true, flag: info);
+        },
+      );
+    }
+
     return _replyUserInfoLayout(
       nameRow: _replyUserNameRow(
         name: Text(
@@ -687,7 +711,13 @@ class _ReplyItemGrpcState extends State<ReplyItemGrpc> {
           isSeniorMember: member.isSeniorMember == 1,
           height: 11,
         ),
-        trailing: trailing,
+        trailing: (trailing == null && aiBadge == null)
+            ? null
+            : Row(
+                mainAxisSize: .min,
+                spacing: 4,
+                children: [?aiBadge, ?trailing],
+              ),
       ),
       timeLine: Text.rich(
         maxLines: 1,
@@ -1016,6 +1046,23 @@ class _ReplyItemGrpcState extends State<ReplyItemGrpc> {
                   ),
                 ),
                 const TextSpan(text: ' '),
+              ],
+              if (AiAccountFlagService.instance.isEnabled &&
+                  childReply.hasMid() &&
+                  (AiAccountFlagService.instance
+                          .getCached(childReply.mid.toInt())
+                          ?.isAnyAiFlag ==
+                      true)) ...[
+                const TextSpan(text: ' '),
+                WidgetSpan(
+                  alignment: .middle,
+                  child: AiAccountBadge(
+                    compact: true,
+                    flag: AiAccountFlagService.instance.getCached(
+                      childReply.mid.toInt(),
+                    )!,
+                  ),
+                ),
               ],
               if (childReply.root == childReply.parent)
                 const TextSpan(text: ': ')

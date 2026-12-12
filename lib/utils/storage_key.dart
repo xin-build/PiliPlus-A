@@ -326,7 +326,9 @@ abstract final class SettingBoxKey {
       linuxContainerEnabled = 'linuxContainerEnabled',
       linuxContainerConfig = 'linuxContainerConfig',
       agentProxyEnabled = 'agentProxyEnabled',
-      agentProxyConfig = 'agentProxyConfig';
+      agentProxyConfig = 'agentProxyConfig',
+      enableAiAccountBadge = 'enableAiAccountBadge',
+      autoProbeReplyAiAccount = 'autoProbeReplyAiAccount';
 }
 
 abstract final class LocalCacheKey {

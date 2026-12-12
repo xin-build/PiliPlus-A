@@ -359,16 +359,83 @@ class ContainerExecResult {
   }
 }
 
+enum TerminalSessionStatus {
+  idle('空闲'),
+  running('运行中'),
+  closed('已关闭');
+
+  const TerminalSessionStatus(this.label);
+  final String label;
+}
+
 class ContainerConsoleLine {
   const ContainerConsoleLine({
     required this.timestampMs,
     required this.text,
     this.isCommand = false,
     this.isError = false,
+    this.isSystem = false,
   });
 
   final int timestampMs;
   final String text;
   final bool isCommand;
   final bool isError;
+  final bool isSystem;
+}
+
+/// 虚拟容器多会话交互终端状态模型
+class TerminalSessionState {
+  const TerminalSessionState({
+    required this.id,
+    required this.title,
+    this.workingDir = '/root/workspace',
+    this.sessionEnv = const {},
+    this.commandHistory = const [],
+    this.status = TerminalSessionStatus.idle,
+    this.activeCommand = '',
+    this.lastExitCode,
+    this.createdAtMs = 0,
+    this.lines = const [],
+  });
+
+  final String id;
+  final String title;
+  final String workingDir;
+  final Map<String, String> sessionEnv;
+  final List<String> commandHistory;
+  final TerminalSessionStatus status;
+  final String activeCommand;
+  final int? lastExitCode;
+  final int createdAtMs;
+  final List<ContainerConsoleLine> lines;
+
+  bool get isRunning => status == TerminalSessionStatus.running;
+
+  TerminalSessionState copyWith({
+    String? id,
+    String? title,
+    String? workingDir,
+    Map<String, String>? sessionEnv,
+    List<String>? commandHistory,
+    TerminalSessionStatus? status,
+    String? activeCommand,
+    int? lastExitCode,
+    bool clearExitCode = false,
+    int? createdAtMs,
+    List<ContainerConsoleLine>? lines,
+  }) {
+    return TerminalSessionState(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      workingDir: workingDir ?? this.workingDir,
+      sessionEnv: sessionEnv ?? this.sessionEnv,
+      commandHistory: commandHistory ?? this.commandHistory,
+      status: status ?? this.status,
+      activeCommand: activeCommand ?? this.activeCommand,
+      lastExitCode: clearExitCode ? null : (lastExitCode ?? this.lastExitCode),
+      createdAtMs: createdAtMs ?? this.createdAtMs,
+      lines: lines ?? this.lines,
+    );
+  }
 }

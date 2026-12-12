@@ -1139,7 +1139,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                   Flexible(
                     child: InkWell(
                       onTap: _showQuickModelSwitcher,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(
+                        AppDesign.of(context).controlRadius,
+                      ),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -1149,7 +1151,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
                           color: ready
                               ? cs.surfaceContainerHigh
                               : cs.errorContainer.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(
+                            AppDesign.of(context).controlRadius,
+                          ),
                           border: Border.all(
                             color: cs.outlineVariant.withValues(alpha: 0.5),
                           ),
@@ -1767,9 +1771,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
   Widget _buildMobileNavBar(ThemeData theme, ColorScheme cs) {
     final pillDur = AppMotion.navIndicatorDuration;
     final tokens = AppDesign.of(context);
-    final pillRadius = BorderRadius.circular(
-      tokens.isMaterial ? 999 : tokens.navRadius,
-    );
+    final pillRadius = BorderRadius.circular(tokens.navRadius);
     return Container(
       constraints: const BoxConstraints(minHeight: 54),
       color: tokens.sidebarColor,

@@ -138,6 +138,7 @@ class _MemberPageState extends State<MemberPage> {
                         guards: _userController.guards,
                         guardCount: _userController.guardCount,
                         hasMedal: _userController.medal == 1,
+                        sysNotice: _userController.sysNotice.value,
                       ),
                     ),
                   ),

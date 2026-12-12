@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
@@ -13,9 +14,11 @@ import 'package:PiliPlus/models_new/space/space/elec.dart';
 import 'package:PiliPlus/models_new/space/space/live.dart';
 import 'package:PiliPlus/models_new/space/space/reservation_card_list.dart';
 import 'package:PiliPlus/models_new/space/space/setting.dart';
+import 'package:PiliPlus/models_new/space/space/sys_notice.dart';
 import 'package:PiliPlus/models_new/space/space/tab2.dart';
 import 'package:PiliPlus/pages/common/common_data_controller.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
+import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
 import 'package:PiliPlus/utils/motion_utils.dart';
@@ -65,6 +68,7 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
   bool get hasGuard => guards?.isNotEmpty ?? false;
 
   List<ReservationCardItem>? reserves;
+  final Rxn<SpaceSysNotice> sysNotice = Rxn<SpaceSysNotice>();
 
   final fromViewAid = RouteScope.parametersOf()['from_view_aid'];
 
@@ -74,6 +78,19 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
   void onInit() {
     super.onInit();
     queryData();
+    unawaited(_syncWebSysNotice());
+  }
+
+  Future<void> _syncWebSysNotice() async {
+    if (!AiAccountFlagService.instance.isEnabled || mid <= 0) return;
+    final cached = AiAccountFlagService.instance.getCached(mid);
+    if (cached?.officialNotice != null) {
+      sysNotice.value = cached!.officialNotice;
+    }
+    final checked = await AiAccountFlagService.instance.ensureChecked(mid);
+    if (checked?.officialNotice != null && sysNotice.value == null) {
+      sysNotice.value = checked!.officialNotice;
+    }
   }
 
   @override
@@ -82,6 +99,11 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
     final card = data.card;
     username = card?.name ?? '';
     userAvatar = card?.face;
+    final appNotice = data.sysNotice ?? card?.sysNotice;
+    if (appNotice != null) {
+      sysNotice.value = appNotice;
+    }
+    AiAccountFlagService.instance.recordSpaceData(data);
 
     isFollowed = card?.relation?.isFollowed;
 

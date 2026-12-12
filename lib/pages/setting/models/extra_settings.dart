@@ -374,6 +374,24 @@ List<SettingsModel> get extraSettings => [
     onTap: _showHkProxyDialog,
   ),
   const SectionModel(
+    title: 'B 站 Web 端 AI 账号识别适配',
+    leading: Icon(Icons.smart_toy_outlined),
+  ),
+  SwitchModel(
+    title: '显示 B 站 AI 智能体账号标识',
+    subtitle: '适配官方个人空间 sys_notice 警示横幅，并在 UP 名片、评论与动态展示 [AI账号] 标记',
+    leading: const Icon(Icons.warning_amber_rounded),
+    setKey: SettingBoxKey.enableAiAccountBadge,
+    defaultVal: true,
+  ),
+  SwitchModel(
+    title: '评论区主动探测官方 AI 标识（实验中）',
+    subtitle: '关闭时仅显示主页已探测缓存与签名自述；开启后将轻量拉取 Web 接口标记评论区 AI 账号',
+    leading: const Icon(Icons.radar_rounded),
+    setKey: SettingBoxKey.autoProbeReplyAiAccount,
+    defaultVal: false,
+  ),
+  const SectionModel(
     title: '应用更新',
     leading: Icon(Icons.system_update_alt),
   ),

@@ -1647,4 +1647,10 @@ abstract final class Pref {
 
   static String? get agentProxyConfigRaw =>
       _setting.get(SettingBoxKey.agentProxyConfig)?.toString();
+
+  static bool get enableAiAccountBadge =>
+      _asBool(_setting.get(SettingBoxKey.enableAiAccountBadge), true);
+
+  static bool get autoProbeReplyAiAccount =>
+      _asBool(_setting.get(SettingBoxKey.autoProbeReplyAiAccount), false);
 }

@@ -108,18 +108,27 @@ abstract final class ThemeUtils {
           ),
         ),
       ),
-      UiDesignStyle.miuix => const ButtonStyle(
+      UiDesignStyle.miuix => ButtonStyle(
         splashFactory: NoSplash.splashFactory,
-        shadowColor: WidgetStatePropertyAll(Colors.transparent),
-        overlayColor: WidgetStatePropertyAll(Color(0x0A000000)),
+        shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+        overlayColor: const WidgetStatePropertyAll(Color(0x0A000000)),
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(14)),
+          RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.all(
+              Radius.circular(baseTokens.controlRadius),
+            ),
           ),
         ),
       ),
-      UiDesignStyle.material => const ButtonStyle(
-        shadowColor: WidgetStatePropertyAll(Colors.transparent),
+      UiDesignStyle.material => ButtonStyle(
+        shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(
+              Radius.circular(baseTokens.controlRadius),
+            ),
+          ),
+        ),
       ),
     };
 
@@ -142,13 +151,23 @@ abstract final class ThemeUtils {
         overlayColor: WidgetStatePropertyAll(
           isDark ? const Color(0x12FFFFFF) : const Color(0x0A000000),
         ),
-        shape: const WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(12)),
+        shape: WidgetStatePropertyAll(
+          RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.all(
+              Radius.circular(baseTokens.controlRadius),
+            ),
           ),
         ),
       ),
-      UiDesignStyle.material => const ButtonStyle(),
+      UiDesignStyle.material => ButtonStyle(
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(
+              Radius.circular(baseTokens.controlRadius),
+            ),
+          ),
+        ),
+      ),
     };
 
     final theme = ThemeData(
@@ -224,8 +243,16 @@ abstract final class ThemeUtils {
               Radius.circular(baseTokens.navRadius),
             ),
           ),
-          UiDesignStyle.miuix => const StadiumBorder(),
-          UiDesignStyle.material => const StadiumBorder(),
+          UiDesignStyle.miuix => RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.all(
+              Radius.circular(baseTokens.navRadius),
+            ),
+          ),
+          UiDesignStyle.material => RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(
+              Radius.circular(baseTokens.navRadius),
+            ),
+          ),
         },
       ),
       navigationRailTheme: NavigationRailThemeData(
@@ -235,19 +262,11 @@ abstract final class ThemeUtils {
         indicatorColor: designStyle == UiDesignStyle.miuix
             ? effectiveScheme.primary.withValues(alpha: 0.12)
             : null,
-        indicatorShape: switch (designStyle) {
-          UiDesignStyle.fluent => RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(
-              Radius.circular(baseTokens.navRadius),
-            ),
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(
+            Radius.circular(baseTokens.navRadius),
           ),
-          UiDesignStyle.miuix => RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(
-              Radius.circular(baseTokens.navRadius),
-            ),
-          ),
-          UiDesignStyle.material => null,
-        },
+        ),
       ),
       tabBarTheme: TabBarThemeData(
         indicatorSize: TabBarIndicatorSize.label,
@@ -657,6 +676,7 @@ abstract final class ThemeUtils {
             : baseTokens.cardShape(radius: baseTokens.controlRadius),
       ),
       filledButtonTheme: FilledButtonThemeData(style: shapeButtonStyle),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: shapeButtonStyle),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: designStyle == UiDesignStyle.fluent
             ? shapeButtonStyle.copyWith(
@@ -668,50 +688,81 @@ abstract final class ThemeUtils {
       ),
       textButtonTheme: TextButtonThemeData(style: subtleButtonStyle),
       iconButtonTheme: IconButtonThemeData(style: subtleButtonStyle),
-      chipTheme: designStyle == UiDesignStyle.material
-          ? null
-          : ChipThemeData(
-              backgroundColor: designStyle == UiDesignStyle.miuix
-                  ? baseTokens.elevatedFillColor
-                  : baseTokens.cardColor,
-              selectedColor: effectiveScheme.primary.withValues(alpha: 0.14),
-              side: designStyle == UiDesignStyle.fluent
+      chipTheme: ChipThemeData(
+        backgroundColor: designStyle == UiDesignStyle.miuix
+            ? baseTokens.elevatedFillColor
+            : baseTokens.cardColor,
+        selectedColor: effectiveScheme.primary.withValues(alpha: 0.14),
+        side: designStyle == UiDesignStyle.material
+            ? BorderSide(
+                color: effectiveScheme.outlineVariant.withValues(alpha: 0.45),
+              )
+            : (designStyle == UiDesignStyle.fluent
                   ? BorderSide(color: baseTokens.hairlineColor)
-                  : BorderSide.none,
-              shape: designStyle == UiDesignStyle.miuix
-                  ? const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                    )
-                  : const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(4)),
-                    ),
-            ),
+                  : BorderSide.none),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(
+            Radius.circular(baseTokens.controlRadius),
+          ),
+        ),
+      ),
       inputDecorationTheme: designStyle == UiDesignStyle.material
-          ? null
+          ? InputDecorationTheme(
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.all(
+                  Radius.circular(baseTokens.controlRadius),
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.all(
+                  Radius.circular(baseTokens.controlRadius),
+                ),
+                borderSide: BorderSide(
+                  color: effectiveScheme.outlineVariant.withValues(alpha: 0.6),
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.all(
+                  Radius.circular(baseTokens.controlRadius),
+                ),
+                borderSide: BorderSide(
+                  color: effectiveScheme.primary,
+                  width: 1.5,
+                ),
+              ),
+            )
           : InputDecorationTheme(
               filled: true,
               fillColor: designStyle == UiDesignStyle.miuix
                   ? baseTokens.elevatedFillColor
                   : baseTokens.cardColor,
               enabledBorder: designStyle == UiDesignStyle.miuix
-                  ? const OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(14)),
+                  ? OutlineInputBorder(
+                      borderRadius: BorderRadius.all(
+                        Radius.circular(baseTokens.controlRadius),
+                      ),
                       borderSide: BorderSide.none,
                     )
                   : OutlineInputBorder(
-                      borderRadius: const BorderRadius.all(Radius.circular(4)),
+                      borderRadius: BorderRadius.all(
+                        Radius.circular(baseTokens.controlRadius),
+                      ),
                       borderSide: BorderSide(color: baseTokens.hairlineColor),
                     ),
               focusedBorder: designStyle == UiDesignStyle.miuix
                   ? OutlineInputBorder(
-                      borderRadius: const BorderRadius.all(Radius.circular(14)),
+                      borderRadius: BorderRadius.all(
+                        Radius.circular(baseTokens.controlRadius),
+                      ),
                       borderSide: BorderSide(
                         color: effectiveScheme.primary.withValues(alpha: 0.55),
                         width: 1.5,
                       ),
                     )
                   : OutlineInputBorder(
-                      borderRadius: const BorderRadius.all(Radius.circular(4)),
+                      borderRadius: BorderRadius.all(
+                        Radius.circular(baseTokens.controlRadius),
+                      ),
                       borderSide: BorderSide(
                         color: effectiveScheme.primary,
                         width: 1.5,

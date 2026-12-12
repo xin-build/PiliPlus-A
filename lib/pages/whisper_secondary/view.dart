@@ -2,9 +2,11 @@ import 'package:PiliPlus/common/skeleton/whisper_item.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/grpc/bilibili/app/im/v1.pb.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dart';
 import 'package:PiliPlus/pages/whisper/widgets/item.dart';
 import 'package:PiliPlus/pages/whisper_secondary/controller.dart';
 import 'package:PiliPlus/utils/extension/three_dot_ext.dart';
@@ -16,10 +18,14 @@ class WhisperSecPage extends StatefulWidget {
     super.key,
     required this.name,
     required this.sessionPageType,
+    this.embedded = false,
+    this.onSelectSession,
   });
 
   final String name;
   final SessionPageType sessionPageType;
+  final bool embedded;
+  final ValueChanged<Session>? onSelectSession;
 
   @override
   State<WhisperSecPage> createState() => _WhisperSecPageState();
@@ -31,61 +37,74 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
   @override
   void initState() {
     super.initState();
-    _controller = Get.put(
-      WhisperSecController(sessionPageType: widget.sessionPageType),
-      tag: widget.sessionPageType.name,
+    _controller = RouteScope.putScoped(
+      context,
+      () => WhisperSecController(sessionPageType: widget.sessionPageType),
+      baseTag: widget.sessionPageType.name,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final actions = <Widget>[
+      Obx(() {
+        final threeDotItems = _controller.threeDotItems.value;
+        if (threeDotItems != null && threeDotItems.isNotEmpty) {
+          return PopupMenuButton(
+            itemBuilder: (context) {
+              return threeDotItems
+                  .map(
+                    (e) => PopupMenuItem(
+                      onTap: () => e.type.action(
+                        context: context,
+                        controller: _controller,
+                        item: e,
+                      ),
+                      child: Row(
+                        children: [
+                          e.type.icon,
+                          Text('  ${e.title}'),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList();
+            },
+          );
+        }
+        return const SizedBox.shrink();
+      }),
+    ];
+    final body = refreshIndicator(
+      onRefresh: _controller.onRefresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.only(
+              bottom: widget.embedded
+                  ? 24
+                  : MediaQuery.viewPaddingOf(context).bottom + 100,
+            ),
+            sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+          ),
+        ],
+      ),
+    );
+    if (widget.embedded) {
+      return EmbeddedMsgPaneShell(
+        title: Text(widget.name),
+        actions: actions,
+        maxBodyWidth: 880,
+        child: body,
+      );
+    }
     return SimpleScaffold(
       appBar: AppBar(
         title: Text(widget.name),
-        actions: [
-          Obx(() {
-            final threeDotItems = _controller.threeDotItems.value;
-            if (threeDotItems != null && threeDotItems.isNotEmpty) {
-              return PopupMenuButton(
-                itemBuilder: (context) {
-                  return threeDotItems
-                      .map(
-                        (e) => PopupMenuItem(
-                          onTap: () => e.type.action(
-                            context: context,
-                            controller: _controller,
-                            item: e,
-                          ),
-                          child: Row(
-                            children: [
-                              e.type.icon,
-                              Text('  ${e.title}'),
-                            ],
-                          ),
-                        ),
-                      )
-                      .toList();
-                },
-              );
-            }
-            return const SizedBox.shrink();
-          }),
-        ],
+        actions: actions,
       ),
-      body: refreshIndicator(
-        onRefresh: _controller.onRefresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-              ),
-              sliver: Obx(() => _buildBody(_controller.loadingState.value)),
-            ),
-          ],
-        ),
-      ),
+      body: constrainWideMsgBody(context, body),
     );
   }
 
@@ -116,6 +135,9 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
               final item = response[index];
               return WhisperSessionItem(
                 item: item,
+                onTapOverride: widget.onSelectSession == null
+                    ? null
+                    : () => widget.onSelectSession!(item),
                 onSetTop: (isTop, talkerId) =>
                     _controller.onSetTop(item, index, isTop, talkerId),
                 onSetMute: (isMuted, talkerUid) =>

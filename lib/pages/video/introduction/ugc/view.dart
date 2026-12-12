@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/ai_account_badge.dart';
 import 'package:PiliPlus/common/widgets/animated_height.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/expandable.dart';
@@ -28,6 +29,7 @@ import 'package:PiliPlus/pages/video/introduction/ugc/widgets/action_item.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/page.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/season.dart';
 import 'package:PiliPlus/pages/video/widgets/video_detailed_stats_sheet.dart';
+import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_colors.dart';
@@ -955,16 +957,38 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
             Column(
               crossAxisAlignment: .start,
               children: [
-                Text(
-                  userStat.card?.name ?? "",
-                  maxLines: 1,
-                  overflow: .ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: isVip && userStat.card?.vip?.type == 2
-                        ? colorScheme.vipColor
-                        : null,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        userStat.card?.name ?? "",
+                        maxLines: 1,
+                        overflow: .ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isVip && userStat.card?.vip?.type == 2
+                              ? colorScheme.vipColor
+                              : null,
+                        ),
+                      ),
+                    ),
+                    if (AiAccountFlagService.instance.isEnabled &&
+                        (int.tryParse(userStat.card?.mid ?? '') ?? 0) > 0)
+                      ValueListenableBuilder<AiAccountFlagInfo?>(
+                        valueListenable: AiAccountFlagService.instance
+                            .listenableFor(
+                              int.parse(userStat.card!.mid!),
+                            ),
+                        builder: (_, flag, _) {
+                          if (flag == null || !flag.isAnyAiFlag) {
+                            return const SizedBox.shrink();
+                          }
+                          return AiAccountBadge(compact: true, flag: flag);
+                        },
+                      ),
+                  ],
                 ),
                 Text(
                   '${NumUtils.numFormat(userStat.follower)}粉丝    ${'${NumUtils.numFormat(userStat.archiveCount)}视频'}',

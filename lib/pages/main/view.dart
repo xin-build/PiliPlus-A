@@ -239,13 +239,15 @@ class _MainAppState extends PopScopeState<MainApp>
       };
 
       final ShapeBorder itemShape = switch (tokens.style) {
-        UiDesignStyle.miuix => const RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.all(Radius.circular(18)),
+        UiDesignStyle.miuix => RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
         ),
-        UiDesignStyle.fluent => const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(4)),
+        UiDesignStyle.fluent => RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
         ),
-        UiDesignStyle.material => const StadiumBorder(),
+        UiDesignStyle.material => RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
+        ),
       };
 
       final Color plateColor = switch (tokens.style) {
@@ -401,13 +403,15 @@ class _MainAppState extends PopScopeState<MainApp>
 
       final ShapeBorder itemShape = switch (tokens.style) {
         UiDesignStyle.fluent => RoundedRectangleBorder(
-          borderRadius: const BorderRadius.all(Radius.circular(4)),
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
           side: BorderSide(color: tokens.hairlineColor),
         ),
-        UiDesignStyle.miuix => const RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
+        UiDesignStyle.miuix => RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
         ),
-        UiDesignStyle.material => const StadiumBorder(),
+        UiDesignStyle.material => RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
+        ),
       };
 
       return DecoratedBox(
@@ -561,13 +565,15 @@ class _MainAppState extends PopScopeState<MainApp>
 
       final ShapeBorder itemShape = switch (tokens.style) {
         UiDesignStyle.fluent => RoundedRectangleBorder(
-          borderRadius: const BorderRadius.all(Radius.circular(4)),
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
           side: BorderSide(color: tokens.hairlineColor),
         ),
-        UiDesignStyle.miuix => const RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
+        UiDesignStyle.miuix => RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
         ),
-        UiDesignStyle.material => const StadiumBorder(),
+        UiDesignStyle.material => RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(tokens.navRadius)),
+        ),
       };
 
       final Color plateColor = switch (tokens.style) {

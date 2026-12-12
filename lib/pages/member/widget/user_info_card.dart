@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/ai_account_badge.dart';
 import 'package:PiliPlus/common/widgets/avatars.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
@@ -18,6 +19,7 @@ import 'package:PiliPlus/models_new/space/space/followings_followed_upper.dart';
 import 'package:PiliPlus/models_new/space/space/images.dart';
 import 'package:PiliPlus/models_new/space/space/live.dart';
 import 'package:PiliPlus/models_new/space/space/pr_info.dart';
+import 'package:PiliPlus/models_new/space/space/sys_notice.dart';
 import 'package:PiliPlus/models_new/space/space/top.dart';
 import 'package:PiliPlus/pages/fan/view.dart';
 import 'package:PiliPlus/pages/follow/view.dart';
@@ -26,6 +28,7 @@ import 'package:PiliPlus/pages/member/widget/header_layout_widget.dart';
 import 'package:PiliPlus/pages/member/widget/medal_widget.dart';
 import 'package:PiliPlus/pages/member_guard/view.dart';
 import 'package:PiliPlus/pages/member_upower_rank/view.dart';
+import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
@@ -63,6 +66,7 @@ class UserInfoCard extends StatelessWidget {
     required this.guards,
     required this.guardCount,
     required this.hasMedal,
+    this.sysNotice,
   });
 
   final bool isOwner;
@@ -79,6 +83,7 @@ class UserInfoCard extends StatelessWidget {
   final List<Owner>? guards;
   final Object? guardCount;
   final bool hasMedal;
+  final SpaceSysNotice? sysNotice;
 
   @override
   Widget build(BuildContext context) {
@@ -155,8 +160,11 @@ class UserInfoCard extends StatelessWidget {
     bool isLight,
     bool isPortrait,
   ) {
+    final effectiveNotice = sysNotice ?? card.sysNotice;
     return [
       _buildName(context, colorScheme),
+      if (effectiveNotice != null && effectiveNotice.isValid)
+        SpaceNoticeBanner(notice: effectiveNotice),
       if (card.officialVerify?.desc?.isNotEmpty ?? false)
         _buildVerify(colorScheme),
       if (card.sign?.isNotEmpty ?? false) _buildSign(),
@@ -228,6 +236,36 @@ class UserInfoCard extends StatelessWidget {
             card.levelInfo!.currentLevel!,
             isSeniorMember: card.levelInfo?.identity == 2,
             height: 11,
+          ),
+          Builder(
+            builder: (_) {
+              final midInt = int.tryParse(card.mid ?? '') ?? 0;
+              final flagSvc = AiAccountFlagService.instance;
+              if (!flagSvc.isEnabled || midInt <= 0) {
+                return const SizedBox.shrink();
+              }
+              final effectiveNotice = sysNotice ?? card.sysNotice;
+              if (effectiveNotice?.isAiAccountNotice == true) {
+                return AiAccountBadge(
+                  compact: false,
+                  flag: AiAccountFlagInfo(
+                    mid: midInt,
+                    isOfficialAiFlag: true,
+                    officialNotice: effectiveNotice,
+                    updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+                  ),
+                );
+              }
+              return ValueListenableBuilder<AiAccountFlagInfo?>(
+                valueListenable: flagSvc.listenableFor(midInt),
+                builder: (_, info, _) {
+                  if (info == null || !info.isAnyAiFlag) {
+                    return const SizedBox.shrink();
+                  }
+                  return AiAccountBadge(compact: false, flag: info);
+                },
+              );
+            },
           ),
           if (card.vip?.status == 1)
             Container(

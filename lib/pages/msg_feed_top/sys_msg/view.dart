@@ -10,6 +10,7 @@ import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/msg/msg_sys/data.dart';
 import 'package:PiliPlus/pages/msg_feed_top/sys_msg/controller.dart';
+import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -19,7 +20,9 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 class SysMsgPage extends StatefulWidget {
-  const SysMsgPage({super.key});
+  const SysMsgPage({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   State<SysMsgPage> createState() => _SysMsgPageState();
@@ -41,24 +44,34 @@ class _SysMsgPageState extends State<SysMsgPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final body = refreshIndicator(
+      onRefresh: _sysMsgController.onRefresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.only(
+              bottom: widget.embedded
+                  ? 24
+                  : MediaQuery.viewPaddingOf(context).bottom + 100,
+            ),
+            sliver: Obx(
+              () => _buildBody(theme, _sysMsgController.loadingState.value),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (widget.embedded) {
+      return EmbeddedMsgPaneShell(
+        title: const Text('系统通知'),
+        maxBodyWidth: 880,
+        child: body,
+      );
+    }
     return SimpleScaffold(
       appBar: AppBar(title: const Text('系统通知')),
-      body: refreshIndicator(
-        onRefresh: _sysMsgController.onRefresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-              ),
-              sliver: Obx(
-                () => _buildBody(theme, _sysMsgController.loadingState.value),
-              ),
-            ),
-          ],
-        ),
-      ),
+      body: constrainWideMsgBody(context, body),
     );
   }
 

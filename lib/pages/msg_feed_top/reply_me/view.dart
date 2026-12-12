@@ -13,6 +13,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/msg/msg_reply/item.dart';
 import 'package:PiliPlus/pages/msg_feed_top/reply_me/controller.dart';
+import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dart';
 import 'package:PiliPlus/pages/msg_feed_top/widgets/quick_reply_sheet.dart';
 import 'package:PiliPlus/pages/whisper_settings/view.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
@@ -22,7 +23,9 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 class ReplyMePage extends StatefulWidget {
-  const ReplyMePage({super.key});
+  const ReplyMePage({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   State<ReplyMePage> createState() => _ReplyMePageState();
@@ -40,41 +43,53 @@ class _ReplyMePageState extends State<ReplyMePage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final actions = <Widget>[
+      IconButton(
+        tooltip: '消息设置',
+        onPressed: () => Get.to(
+          const WhisperSettingsPage(
+            imSettingType: IMSettingType.SETTING_TYPE_OLD_REPLY_ME,
+          ),
+        ),
+        icon: Icon(
+          size: 20,
+          Icons.settings_outlined,
+          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+        ),
+      ),
+    ];
+    final body = refreshIndicator(
+      onRefresh: _replyMeController.onRefresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.only(
+              bottom: widget.embedded
+                  ? 24
+                  : MediaQuery.viewPaddingOf(context).bottom + 100,
+            ),
+            sliver: Obx(
+              () => _buildBody(theme, _replyMeController.loadingState.value),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (widget.embedded) {
+      return EmbeddedMsgPaneShell(
+        title: const Text('回复我的'),
+        actions: actions,
+        maxBodyWidth: 880,
+        child: body,
+      );
+    }
     return SimpleScaffold(
       appBar: AppBar(
         title: const Text('回复我的'),
-        actions: [
-          IconButton(
-            onPressed: () => Get.to(
-              const WhisperSettingsPage(
-                imSettingType: IMSettingType.SETTING_TYPE_OLD_REPLY_ME,
-              ),
-            ),
-            icon: Icon(
-              size: 20,
-              Icons.settings,
-              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-            ),
-          ),
-          const SizedBox(width: 10),
-        ],
+        actions: [...actions, const SizedBox(width: 10)],
       ),
-      body: refreshIndicator(
-        onRefresh: _replyMeController.onRefresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-              ),
-              sliver: Obx(
-                () => _buildBody(theme, _replyMeController.loadingState.value),
-              ),
-            ),
-          ],
-        ),
-      ),
+      body: constrainWideMsgBody(context, body),
     );
   }
 

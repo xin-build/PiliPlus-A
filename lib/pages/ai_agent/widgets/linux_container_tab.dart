@@ -5,9 +5,9 @@ import 'package:PiliPlus/ai_agent/container/container_models.dart';
 import 'package:PiliPlus/ai_agent/container/debian_container_service.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
 import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
+import 'package:PiliPlus/pages/ai_agent/widgets/container_terminal.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,10 +29,7 @@ class AgentLinuxContainerTab extends StatefulWidget {
 
 class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
   final DebianContainerService _svc = DebianContainerService.instance;
-  final TextEditingController _cmdCtr = TextEditingController();
-  final ScrollController _logScrollCtr = ScrollController();
 
-  bool _runningCmd = false;
   bool _installingAgy = false;
   String? _acpProbeSummary;
 
@@ -40,33 +37,6 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
   void initState() {
     super.initState();
     unawaited(_svc.probeHostCapabilities());
-  }
-
-  @override
-  void dispose() {
-    _cmdCtr.dispose();
-    _logScrollCtr.dispose();
-    super.dispose();
-  }
-
-  Future<void> _execQuickCommand(String raw) async {
-    final cmd = raw.trim();
-    if (cmd.isEmpty || _runningCmd) return;
-    setState(() => _runningCmd = true);
-    try {
-      await _svc.exec(cmd);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_logScrollCtr.hasClients) {
-          _logScrollCtr.animateTo(
-            _logScrollCtr.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-          );
-        }
-      });
-    } finally {
-      if (mounted) setState(() => _runningCmd = false);
-    }
   }
 
   Future<void> _downloadRootfs() async {
@@ -280,7 +250,6 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
       final progress = _svc.downloadProgress.value;
       final statusMsg = _svc.statusMessage.value;
       final diskBytes = _svc.rootfsSizeBytes.value;
-      final logs = _svc.consoleLogs;
 
       final isBusy =
           state == ContainerLifecycleState.downloading ||
@@ -852,7 +821,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
           ),
           const SizedBox(height: 14),
 
-          // 4. 虚拟终端 / Shell 执行台
+          // 4. 完整多会话交互终端控制台
           Card(
             elevation: 0,
             color: tokens.cardColor,
@@ -862,147 +831,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        '容器交互控制台 (Debian Shell)',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        tooltip: '复制控制台输出',
-                        onPressed: logs.isEmpty
-                            ? null
-                            : () async {
-                                final text = logs.map((e) => e.text).join('\n');
-                                await Clipboard.setData(
-                                  ClipboardData(text: text),
-                                );
-                                SmartDialog.showToast('已复制容器输出日志');
-                              },
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                      ),
-                      IconButton(
-                        tooltip: '清空控制台',
-                        onPressed: logs.isEmpty ? null : logs.clear,
-                        icon: const Icon(Icons.clear_all_rounded, size: 18),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final preset in const [
-                        'uname -a',
-                        'cat /etc/os-release',
-                        'ls -la /root/workspace',
-                        'env',
-                        'agy acp --help',
-                      ])
-                        DesignActionChip(
-                          label: Text(preset),
-                          onPressed: !cfg.enabled || _runningCmd
-                              ? null
-                              : () => _execQuickCommand(preset),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    height: 220,
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF101318),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: cs.outlineVariant.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: logs.isEmpty
-                        ? Center(
-                            child: Text(
-                              cfg.enabled
-                                  ? '输入命令或点击上方快捷指令在 Debian 容器内执行...'
-                                  : '容器当前处于默认关闭状态 · 开启并启动后即可执行命令',
-                              style: const TextStyle(
-                                color: Color(0xFF9AA4B2),
-                                fontSize: 12,
-                              ),
-                            ),
-                          )
-                        : ListView.builder(
-                            controller: _logScrollCtr,
-                            itemCount: logs.length,
-                            itemBuilder: (_, i) {
-                              final line = logs[i];
-                              final color = line.isCommand
-                                  ? const Color(0xFF7DD3FC)
-                                  : (line.isError
-                                        ? const Color(0xFFFCA5A5)
-                                        : const Color(0xFFE5E7EB));
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 2),
-                                child: SelectableText(
-                                  line.text,
-                                  style: TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 12,
-                                    color: color,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _cmdCtr,
-                          enabled: cfg.enabled && !_runningCmd,
-                          onSubmitted: (v) {
-                            _cmdCtr.clear();
-                            unawaited(_execQuickCommand(v));
-                          },
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                            hintText: '输入 Debian Shell 命令 (例如 apt update / ls -la)...',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: !cfg.enabled || _runningCmd
-                            ? null
-                            : () {
-                                final cmd = _cmdCtr.text;
-                                _cmdCtr.clear();
-                                unawaited(_execQuickCommand(cmd));
-                              },
-                        icon: _runningCmd
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.send_rounded, size: 18),
-                        label: const Text('执行'),
-                      ),
-                    ],
-                  ),
-                ],
+              child: ContainerTerminalPanel(
+                service: _svc,
+                expandedHeight: widget.isDesktop ? 300 : 250,
               ),
             ),
           ),

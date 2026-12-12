@@ -30,12 +30,35 @@ class WhisperSessionItem extends StatelessWidget {
     required this.onSetTop,
     required this.onSetMute,
     required this.onRemove,
+    this.selected = false,
+    this.onTapOverride,
   });
 
   final Session item;
   final Function(bool isTop, SessionId id) onSetTop;
   final Function(bool isMuted, Int64 talkerUid) onSetMute;
   final ValueChanged<int> onRemove;
+  final bool selected;
+  final VoidCallback? onTapOverride;
+
+  static String resolveAvatarUrl(Session item) {
+    if (!item.sessionInfo.avatar.hasFallbackLayers() ||
+        item.sessionInfo.avatar.fallbackLayers.layers.isEmpty) {
+      return '';
+    }
+    final resource =
+        item.sessionInfo.avatar.fallbackLayers.layers.first.resource;
+    if (resource.hasResImage()) {
+      return resource.resImage.imageSrc.remote.url;
+    }
+    if (resource.hasResAnimation()) {
+      return resource.resAnimation.webpSrc.remote.url;
+    }
+    if (resource.hasResNativeDraw()) {
+      return resource.resNativeDraw.drawSrc.remote.url;
+    }
+    return '';
+  }
 
   Future<void> _updateAck(BuildContext context) async {
     final talkerUid = item.id.privateId.talkerUid;
@@ -61,13 +84,7 @@ class WhisperSessionItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resource =
-        item.sessionInfo.avatar.fallbackLayers.layers.first.resource;
-    final avatar = resource.hasResImage()
-        ? resource.resImage.imageSrc.remote.url
-        : resource.hasResAnimation()
-        ? resource.resAnimation.webpSrc.remote.url
-        : resource.resNativeDraw.drawSrc.remote.url;
+    final avatar = resolveAvatarUrl(item);
     Map? vipInfo = item.sessionInfo.hasVipInfo()
         ? jsonDecode(item.sessionInfo.vipInfo)
         : null;
@@ -76,11 +93,13 @@ class WhisperSessionItem extends StatelessWidget {
 
     return ListTile(
       safeArea: true,
-      tileColor: item.isPinned
-          ? theme.colorScheme.onInverseSurface.withValues(
-              alpha: theme.isDark ? 0.4 : 0.8,
-            )
-          : null,
+      tileColor: selected
+          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.55)
+          : (item.isPinned
+                ? theme.colorScheme.onInverseSurface.withValues(
+                    alpha: theme.isDark ? 0.4 : 0.8,
+                  )
+                : null),
       onLongPress: () => showDialog(
         context: context,
         builder: (_) => SimpleDialog(
@@ -185,6 +204,10 @@ class WhisperSessionItem extends StatelessWidget {
           if (context.mounted) {
             (context as Element).markNeedsBuild();
           }
+        }
+        if (onTapOverride != null) {
+          onTapOverride!();
+          return;
         }
         if (item.id.privateId.hasTalkerUid()) {
           Get.toNamed(

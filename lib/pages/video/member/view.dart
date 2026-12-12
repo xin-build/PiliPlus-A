@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/skeleton/video_card_h.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/ai_account_badge.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart'
     show displacement;
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -23,6 +24,7 @@ import 'package:PiliPlus/pages/member_video/widgets/video_card_h_member_video.da
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/member/controller.dart';
+import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -308,8 +310,39 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
             isSeniorMember: memberInfoModel.isSeniorMember == 1,
             height: 11,
           ),
+          if (AiAccountFlagService.instance.isEnabled &&
+              (memberInfoModel.sysNotice?.isAiAccountNotice == true ||
+                  AiAccountFlagService.matchSelfDeclaredHint(
+                        name: memberInfoModel.name,
+                        sign: memberInfoModel.sign,
+                      ) !=
+                      null)) ...[
+            const SizedBox(width: 6),
+            AiAccountBadge(
+              compact: true,
+              flag: AiAccountFlagInfo(
+                mid: memberInfoModel.mid ?? 0,
+                isOfficialAiFlag:
+                    memberInfoModel.sysNotice?.isAiAccountNotice == true,
+                officialNotice: memberInfoModel.sysNotice,
+                isSelfDeclaredAi:
+                    memberInfoModel.sysNotice?.isAiAccountNotice != true,
+                selfDeclaredReason: AiAccountFlagService.matchSelfDeclaredHint(
+                  name: memberInfoModel.name,
+                  sign: memberInfoModel.sign,
+                ),
+                updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+              ),
+            ),
+          ],
         ],
       ),
+      if (AiAccountFlagService.instance.isEnabled &&
+          memberInfoModel.sysNotice?.isValid == true)
+        SpaceNoticeBanner(
+          notice: memberInfoModel.sysNotice!,
+          margin: const EdgeInsets.only(top: 6),
+        ),
       const SizedBox(height: 4),
       Obx(
         () => Row(

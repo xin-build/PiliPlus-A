@@ -74,7 +74,10 @@ class NoticeDeltaEvent {
 
 /// 主动消息通知轮询与实时增量播报服务（补充原版 APP 实时消息通知触达 + 驱动 Agent）
 class MessageNoticeService extends GetxService {
-  static MessageNoticeService get instance => Get.find<MessageNoticeService>();
+  static MessageNoticeService get instance =>
+      Get.isRegistered<MessageNoticeService>()
+          ? Get.find<MessageNoticeService>()
+          : Get.put(MessageNoticeService(), permanent: true);
 
   final Rx<NoticeSnapshot?> latestSnapshot = Rx<NoticeSnapshot?>(null);
   final RxBool pollingEnabled = true.obs;

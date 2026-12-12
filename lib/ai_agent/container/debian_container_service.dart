@@ -31,11 +31,18 @@ typedef ContainerCommandExecutor =
 class DebianContainerService {
   DebianContainerService._() {
     _loadFromStorage();
+    _ensureDefaultTerminalSession();
   }
 
   static final DebianContainerService instance = DebianContainerService._();
   static const MethodChannel _channel = MethodChannel(
     'com.example.piliplus/linux_container',
+  );
+  static const EventChannel _streamChannel = EventChannel(
+    'com.example.piliplus/linux_container_stream',
+  );
+  static final RegExp _stateMarkerRegex = RegExp(
+    r'__PILI_STATE__:(-?\d+):([A-Za-z0-9+/=]+)',
   );
 
   /// 测试注入回调，用于离线单元测试容器终端、安装与 ACP 调用链
@@ -50,6 +57,22 @@ class DebianContainerService {
   final RxInt rootfsSizeBytes = 0.obs;
   final Rxn<ContainerCapabilities> capabilities = Rxn<ContainerCapabilities>();
   final RxList<ContainerConsoleLine> consoleLogs = <ContainerConsoleLine>[].obs;
+  final RxList<TerminalSessionState> terminalSessions =
+      <TerminalSessionState>[].obs;
+  final RxString activeTerminalSessionId = ''.obs;
+
+  int _terminalSeq = 0;
+  final Map<String, Process> _activeSessionProcesses = {};
+  final Map<String, Completer<ContainerExecResult>> _pendingStreamCompleters =
+      {};
+  final Set<String> _interruptedSessionIds = {};
+  StreamSubscription<dynamic>? _androidStreamSub;
+  final Map<String, String> _streamStdoutCarry = {};
+  final Map<String, String> _streamStderrCarry = {};
+  final Map<String, StringBuffer> _streamStdoutAccum = {};
+  final Map<String, StringBuffer> _streamStderrAccum = {};
+  final Map<String, String> _streamWorkingDirUpdates = {};
+  final Map<String, String> _streamBackendUsed = {};
 
   String get _containerRoot {
     final support = appSupportDirPath.isNotEmpty
@@ -122,19 +145,268 @@ class DebianContainerService {
     String text, {
     bool isCommand = false,
     bool isError = false,
+    bool isSystem = false,
+    String? sessionId,
   }) {
     if (text.trim().isEmpty) return;
-    consoleLogs.add(
-      ContainerConsoleLine(
-        timestampMs: DateTime.now().millisecondsSinceEpoch,
-        text: text.trimRight(),
-        isCommand: isCommand,
-        isError: isError,
+    final entry = ContainerConsoleLine(
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
+      text: text.trimRight(),
+      isCommand: isCommand,
+      isError: isError,
+      isSystem: isSystem,
+    );
+    if (sessionId != null) {
+      final idx = terminalSessions.indexWhere((s) => s.id == sessionId);
+      if (idx >= 0) {
+        final cur = terminalSessions[idx];
+        final nextLines = [...cur.lines, entry];
+        if (nextLines.length > 400) {
+          nextLines.removeRange(0, nextLines.length - 400);
+        }
+        terminalSessions[idx] = cur.copyWith(lines: nextLines);
+        if (activeTerminalSessionId.value == sessionId) {
+          _syncConsoleLogsFromActive();
+        }
+        return;
+      }
+    }
+    _ensureDefaultTerminalSession();
+    final activeIdx = _activeSessionIndex();
+    if (activeIdx >= 0) {
+      final cur = terminalSessions[activeIdx];
+      final nextLines = [...cur.lines, entry];
+      if (nextLines.length > 400) {
+        nextLines.removeRange(0, nextLines.length - 400);
+      }
+      terminalSessions[activeIdx] = cur.copyWith(lines: nextLines);
+    }
+    consoleLogs.add(entry);
+    if (consoleLogs.length > 400) {
+      consoleLogs.removeRange(0, consoleLogs.length - 400);
+    }
+  }
+
+  void _ensureDefaultTerminalSession() {
+    if (terminalSessions.isEmpty) {
+      _terminalSeq = 1;
+      final cwd = config.value.workingDir.isNotEmpty
+          ? config.value.workingDir
+          : '/root/workspace';
+      final initial = TerminalSessionState(
+        id: 'term-1',
+        title: 'Debian #1',
+        workingDir: cwd,
+        createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      terminalSessions.add(initial);
+      activeTerminalSessionId.value = initial.id;
+    } else if (activeTerminalSessionId.value.isEmpty ||
+        !terminalSessions.any((s) => s.id == activeTerminalSessionId.value)) {
+      activeTerminalSessionId.value = terminalSessions.first.id;
+    }
+  }
+
+  int _activeSessionIndex() {
+    _ensureDefaultTerminalSession();
+    final idx = terminalSessions.indexWhere(
+      (s) => s.id == activeTerminalSessionId.value,
+    );
+    return idx >= 0 ? idx : 0;
+  }
+
+  TerminalSessionState get activeTerminalSession {
+    final idx = _activeSessionIndex();
+    return terminalSessions[idx];
+  }
+
+  void _syncConsoleLogsFromActive() {
+    final idx = terminalSessions.indexWhere(
+      (s) => s.id == activeTerminalSessionId.value,
+    );
+    if (idx < 0) return;
+    consoleLogs.assignAll(terminalSessions[idx].lines);
+  }
+
+  void _updateSession(
+    String sessionId,
+    TerminalSessionState Function(TerminalSessionState cur) updater,
+  ) {
+    final idx = terminalSessions.indexWhere((s) => s.id == sessionId);
+    if (idx < 0) return;
+    terminalSessions[idx] = updater(terminalSessions[idx]);
+    if (activeTerminalSessionId.value == sessionId) {
+      _syncConsoleLogsFromActive();
+    }
+  }
+
+  /// 新建并切换到独立终端会话
+  TerminalSessionState createTerminalSession({
+    String? title,
+    String? workingDir,
+  }) {
+    _ensureDefaultTerminalSession();
+    _terminalSeq += 1;
+    final id = 'term-$_terminalSeq-${DateTime.now().microsecondsSinceEpoch}';
+    final effectiveCwd = (workingDir != null && workingDir.trim().isNotEmpty)
+        ? workingDir.trim()
+        : (config.value.workingDir.isNotEmpty
+              ? config.value.workingDir
+              : '/root/workspace');
+    final session = TerminalSessionState(
+      id: id,
+      title: (title != null && title.trim().isNotEmpty)
+          ? title.trim()
+          : 'Debian #$_terminalSeq',
+      workingDir: effectiveCwd,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      lines: [
+        ContainerConsoleLine(
+          timestampMs: DateTime.now().millisecondsSinceEpoch,
+          text: '已建立独立终端会话 (${(title?.trim().isNotEmpty == true) ? title!.trim() : 'Debian #$_terminalSeq'}) · 工作目录: $effectiveCwd',
+          isSystem: true,
+        ),
+      ],
+    );
+    terminalSessions.add(session);
+    activeTerminalSessionId.value = session.id;
+    _syncConsoleLogsFromActive();
+    return session;
+  }
+
+  void switchTerminalSession(String sessionId) {
+    if (!terminalSessions.any((s) => s.id == sessionId)) return;
+    activeTerminalSessionId.value = sessionId;
+    _syncConsoleLogsFromActive();
+  }
+
+  void renameTerminalSession(String sessionId, String newTitle) {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) return;
+    _updateSession(sessionId, (cur) => cur.copyWith(title: trimmed));
+  }
+
+  void clearTerminalSession([String? sessionId]) {
+    final sid = sessionId ?? activeTerminalSession.id;
+    _updateSession(sid, (cur) => cur.copyWith(lines: const []));
+  }
+
+  Future<void> closeTerminalSession(String sessionId) async {
+    await interruptSession(sessionId);
+    terminalSessions.removeWhere((s) => s.id == sessionId);
+    if (terminalSessions.isEmpty) {
+      _terminalSeq = 0;
+      _ensureDefaultTerminalSession();
+    } else if (activeTerminalSessionId.value == sessionId ||
+        !terminalSessions.any((s) => s.id == activeTerminalSessionId.value)) {
+      activeTerminalSessionId.value = terminalSessions.last.id;
+    }
+    _syncConsoleLogsFromActive();
+  }
+
+  Future<void> restartTerminalSession([String? sessionId]) async {
+    final sid = sessionId ?? activeTerminalSession.id;
+    await interruptSession(sid);
+    final defaultCwd = config.value.workingDir.isNotEmpty
+        ? config.value.workingDir
+        : '/root/workspace';
+    _updateSession(
+      sid,
+      (cur) => cur.copyWith(
+        workingDir: defaultCwd,
+        sessionEnv: const {},
+        status: TerminalSessionStatus.idle,
+        activeCommand: '',
+        clearExitCode: true,
+        lines: [
+          ...cur.lines,
+          ContainerConsoleLine(
+            timestampMs: DateTime.now().millisecondsSinceEpoch,
+            text: '[会话已重置] 工作目录: $defaultCwd，临时环境变量已清空',
+            isSystem: true,
+          ),
+        ],
       ),
     );
-    if (consoleLogs.length > 250) {
-      consoleLogs.removeRange(0, consoleLogs.length - 250);
+  }
+
+  Future<bool> sendStdinToSession(String sessionId, String input) async {
+    final proc = _activeSessionProcesses[sessionId];
+    if (proc != null) {
+      try {
+        proc.stdin.add(utf8.encode('$input\n'));
+        await proc.stdin.flush();
+        _appendConsole('> $input', isSystem: true, sessionId: sessionId);
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        final ok = await _channel.invokeMethod<bool>('sendContainerStdin', {
+          'sessionId': sessionId,
+          'input': input,
+        });
+        if (ok == true) {
+          _appendConsole('> $input', isSystem: true, sessionId: sessionId);
+          return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  Future<bool> interruptSession([String? sessionId]) async {
+    final sid = sessionId ?? activeTerminalSession.id;
+    var interrupted = false;
+    _interruptedSessionIds.add(sid);
+    final proc = _activeSessionProcesses.remove(sid);
+    if (proc != null) {
+      interrupted = true;
+      try {
+        if (!Platform.isWindows) {
+          proc.kill(ProcessSignal.sigint);
+        } else {
+          proc.kill();
+        }
+      } catch (_) {
+        try {
+          proc.kill();
+        } catch (_) {}
+      }
+    }
+    if (Platform.isAndroid || Platform.isIOS) {
+      try {
+        final ok = await _channel.invokeMethod<bool>('stopContainerSession', {
+          'sessionId': sid,
+        });
+        if (ok == true) interrupted = true;
+      } catch (_) {}
+    }
+    final completer = _pendingStreamCompleters.remove(sid);
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(
+        const ContainerExecResult(
+          exitCode: 130,
+          stdout: '',
+          stderr: '^C',
+          durationMs: 0,
+        ),
+      );
+    }
+    if (interrupted) {
+      _appendConsole('^C (已中断当前前景进程)', isError: true, sessionId: sid);
+      _updateSession(
+        sid,
+        (cur) => cur.copyWith(
+          status: TerminalSessionStatus.idle,
+          activeCommand: '',
+          lastExitCode: 130,
+        ),
+      );
+    }
+    return interrupted;
   }
 
   Future<void> setEnabled(bool enabled) async {
@@ -190,7 +462,6 @@ class DebianContainerService {
     if (raw == null) return '';
     if (raw is String) return raw;
     if (raw is! List<int> || raw.isEmpty) return '';
-    // 检测 UTF-16LE BOM 或偶数索引高比例 \x00（wsl.exe 错误码如 W\0S\0L\0_）
     var bytes = raw;
     var isUtf16Le =
         bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE;
@@ -202,19 +473,51 @@ class DebianContainerService {
       for (var i = 1; i < bytes.length; i += 2) {
         if (bytes[i] == 0) oddZeros++;
       }
-      if (oddZeros * 2 >= pairs) {
+      if (oddZeros > 0 && (oddZeros * 2 >= pairs || oddZeros >= 2)) {
         isUtf16Le = true;
       }
     }
     if (isUtf16Le) {
-      final units = <int>[];
-      for (var i = 0; i + 1 < bytes.length; i += 2) {
-        final code = bytes[i] | (bytes[i + 1] << 8);
-        if (code != 0) units.add(code);
-      }
-      return String.fromCharCodes(units);
+      return _decodeUtf16LeUnits(bytes);
     }
-    return utf8.decode(bytes, allowMalformed: true);
+    try {
+      return utf8.decode(bytes, allowMalformed: false);
+    } on FormatException {
+      // Windows wsl.exe 的纯中文错误提示有时为无 BOM、几乎无 \x00 的 UTF-16LE
+      if (bytes.length >= 4 && bytes.length.isEven) {
+        final utf16 = _decodeUtf16LeUnits(bytes);
+        if (_looksLikeReadableText(utf16)) {
+          return utf16;
+        }
+      }
+      return utf8.decode(bytes, allowMalformed: true);
+    }
+  }
+
+  static String _decodeUtf16LeUnits(List<int> bytes) {
+    final units = <int>[];
+    for (var i = 0; i + 1 < bytes.length; i += 2) {
+      final code = bytes[i] | (bytes[i + 1] << 8);
+      if (code != 0) units.add(code);
+    }
+    return String.fromCharCodes(units);
+  }
+
+  static bool _looksLikeReadableText(String text) {
+    if (text.isEmpty) return false;
+    var readable = 0;
+    for (final rune in text.runes) {
+      if ((rune >= 0x20 && rune <= 0x7E) ||
+          rune == 0x0A ||
+          rune == 0x0D ||
+          rune == 0x09 ||
+          (rune >= 0x4E00 && rune <= 0x9FFF) ||
+          (rune >= 0x3000 && rune <= 0x303F) ||
+          (rune >= 0xFF00 && rune <= 0xFFEF)) {
+        readable++;
+      }
+    }
+    return readable * 10 >= text.runes.length * 8;
   }
 
   static Future<List<String>> _probeWslDistros() async {
@@ -1250,6 +1553,9 @@ class DebianContainerService {
   }
 
   Future<void> stopContainer() async {
+    for (final s in terminalSessions.toList()) {
+      await interruptSession(s.id);
+    }
     if (Platform.isAndroid || Platform.isIOS) {
       try {
         await _channel.invokeMethod<bool>('stopAll');
@@ -1337,6 +1643,278 @@ class DebianContainerService {
     return env;
   }
 
+  static String _normalizePosixPath(String current, String target) {
+    var rawTarget = target.trim();
+    if (rawTarget.isEmpty || rawTarget == '~') return '/root';
+    if (rawTarget.startsWith('~/')) {
+      rawTarget = '/root/${rawTarget.substring(2)}';
+    }
+    final combined = rawTarget.startsWith('/')
+        ? rawTarget
+        : p.posix.join(current, rawTarget);
+    final normalized = p.posix.normalize(combined);
+    return normalized.startsWith('/') ? normalized : '/$normalized';
+  }
+
+  static void _applyBuiltinSessionStateLocally(
+    String command,
+    String currentCwd,
+    Map<String, String> env,
+    void Function(String nextCwd, Map<String, String> nextEnv) onUpdate,
+  ) {
+    var nextCwd = currentCwd;
+    final nextEnv = Map<String, String>.from(env);
+    final segments = command.split(RegExp(r'\s*(?:&&|;)\s*'));
+    for (final seg in segments) {
+      final s = seg.trim();
+      if (s == 'cd' || s == 'cd ~') {
+        nextCwd = '/root';
+      } else if (s.startsWith('cd ')) {
+        final arg = s
+            .substring(3)
+            .trim()
+            .replaceAll('"', '')
+            .replaceAll("'", '');
+        if (arg.isNotEmpty) {
+          nextCwd = _normalizePosixPath(nextCwd, arg);
+        }
+      } else if (s.startsWith('export ')) {
+        final body = s.substring(7).trim();
+        final eq = body.indexOf('=');
+        if (eq > 0) {
+          final k = body.substring(0, eq).trim();
+          var v = body.substring(eq + 1).trim();
+          if ((v.startsWith('"') && v.endsWith('"')) ||
+              (v.startsWith("'") && v.endsWith("'"))) {
+            if (v.length >= 2) v = v.substring(1, v.length - 1);
+          }
+          if (k.isNotEmpty) nextEnv[k] = v;
+        }
+      } else if (s.startsWith('unset ')) {
+        final k = s.substring(6).trim();
+        if (k.isNotEmpty) nextEnv.remove(k);
+      }
+    }
+    onUpdate(nextCwd, nextEnv);
+  }
+
+  String _wrapShellCommandWithSentinel(
+    String command,
+    String workingDir,
+    Map<String, String> sessionEnv,
+  ) {
+    final script = StringBuffer()
+      ..writeln('mkdir -p /root/workspace 2>/dev/null || true');
+    for (final e in sessionEnv.entries) {
+      final safeKey = e.key.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '');
+      if (safeKey.isEmpty) continue;
+      final safeVal = e.value.replaceAll("'", "'\\''");
+      script.writeln("export $safeKey='$safeVal'");
+    }
+    final safeCwd = workingDir.replaceAll("'", "'\\''");
+    script
+      ..writeln(
+        "cd '$safeCwd' 2>/dev/null || cd /root/workspace 2>/dev/null || cd /",
+      )
+      ..writeln(command)
+      ..writeln('__pili_ec=\$?')
+      ..writeln(
+        r'__pili_pwd=$(pwd 2>/dev/null | base64 2>/dev/null | tr -d "\n\r")',
+      )
+      ..writeln(
+        r'printf "\n__PILI_STATE__:%d:%s\n" "$__pili_ec" "$__pili_pwd"',
+      );
+    final b64 = base64Encode(utf8.encode(script.toString()));
+    return "printf %s '$b64' | base64 -d | /bin/sh";
+  }
+
+  String _stripSentinelAndCaptureState(
+    String rawText,
+    void Function(int exitCode, String pwd) onState,
+  ) {
+    return rawText.replaceAllMapped(_stateMarkerRegex, (m) {
+      final ec = int.tryParse(m.group(1) ?? '') ?? 0;
+      final pwdB64 = m.group(2) ?? '';
+      var decodedPwd = '';
+      if (pwdB64.isNotEmpty) {
+        try {
+          decodedPwd = utf8.decode(base64Decode(pwdB64)).trim();
+        } catch (_) {}
+      }
+      onState(ec, decodedPwd);
+      return '';
+    });
+  }
+
+  void _ensureAndroidStreamSubscription() {
+    if (_androidStreamSub != null) return;
+    _androidStreamSub = _streamChannel.receiveBroadcastStream().listen(
+      (dynamic event) {
+        if (event is! Map) return;
+        final type = event['type']?.toString() ?? '';
+        final sid = event['sessionId']?.toString() ?? '';
+        if (sid.isEmpty) return;
+
+        if (type == 'stdout' || type == 'stderr') {
+          final isErr = type == 'stderr';
+          final chunk = event['data']?.toString() ?? '';
+          if (chunk.isEmpty) return;
+          final carryMap = isErr ? _streamStderrCarry : _streamStdoutCarry;
+          final accumMap = isErr ? _streamStderrAccum : _streamStdoutAccum;
+          final combined = (carryMap[sid] ?? '') + chunk.replaceAll('\r\n', '\n');
+          final parts = combined.split('\n');
+          carryMap[sid] = parts.removeLast();
+          for (final rawLine in parts) {
+            final cleanLine = _stripSentinelAndCaptureState(rawLine, (ec, pwd) {
+              if (pwd.isNotEmpty) _streamWorkingDirUpdates[sid] = pwd;
+            });
+            if (cleanLine.isEmpty && rawLine.contains('__PILI_STATE__:')) {
+              continue;
+            }
+            if (cleanLine.trim().isNotEmpty) {
+              (accumMap[sid] ??= StringBuffer()).writeln(cleanLine);
+              _appendConsole(cleanLine, isError: isErr, sessionId: sid);
+            }
+          }
+          return;
+        }
+
+        if (type == 'exit') {
+          final rawExit = (event['exitCode'] as num?)?.toInt() ?? 0;
+          final backendUsed =
+              event['backendUsed']?.toString() ?? 'mobile_channel';
+          for (final isErr in [false, true]) {
+            final carry = (isErr ? _streamStderrCarry : _streamStdoutCarry)
+                .remove(sid);
+            if (carry != null && carry.isNotEmpty) {
+              final cleanCarry = _stripSentinelAndCaptureState(carry, (ec, pwd) {
+                if (pwd.isNotEmpty) _streamWorkingDirUpdates[sid] = pwd;
+              });
+              if (cleanCarry.trim().isNotEmpty) {
+                final buf = isErr ? _streamStderrAccum : _streamStdoutAccum;
+                (buf[sid] ??= StringBuffer()).writeln(cleanCarry);
+                _appendConsole(cleanCarry, isError: isErr, sessionId: sid);
+              }
+            }
+          }
+          final newPwd = _streamWorkingDirUpdates.remove(sid);
+          if (newPwd != null && newPwd.isNotEmpty) {
+            _updateSession(sid, (cur) => cur.copyWith(workingDir: newPwd));
+          }
+          final stdoutStr = (_streamStdoutAccum.remove(sid)?.toString() ?? '')
+              .trimRight();
+          final stderrStr = (_streamStderrAccum.remove(sid)?.toString() ?? '')
+              .trimRight();
+          _streamBackendUsed.remove(sid);
+          final completer = _pendingStreamCompleters.remove(sid);
+          if (completer != null && !completer.isCompleted) {
+            completer.complete(
+              ContainerExecResult(
+                exitCode: rawExit,
+                stdout: stdoutStr,
+                stderr: stderrStr,
+                durationMs: 0,
+                backendUsed: backendUsed,
+              ),
+            );
+          }
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  /// 在指定会话中执行命令并保持 workingDir / 会话环境 / 流式输出 / 中断控制
+  Future<ContainerExecResult> runTerminalCommand(
+    String command, {
+    String? sessionId,
+    Map<String, String>? extraEnv,
+    Duration timeout = const Duration(minutes: 5),
+    bool recordToConsole = true,
+  }) async {
+    _ensureDefaultTerminalSession();
+    final sid = sessionId ?? activeTerminalSession.id;
+    final trimmed = command.trim();
+    if (trimmed.isEmpty) {
+      return const ContainerExecResult(
+        exitCode: 0,
+        stdout: '',
+        stderr: '',
+        durationMs: 0,
+      );
+    }
+
+    if (trimmed == 'clear') {
+      clearTerminalSession(sid);
+      return const ContainerExecResult(
+        exitCode: 0,
+        stdout: '',
+        stderr: '',
+        durationMs: 0,
+      );
+    }
+
+    final sessionIdx = terminalSessions.indexWhere((s) => s.id == sid);
+    final session = sessionIdx >= 0
+        ? terminalSessions[sessionIdx]
+        : activeTerminalSession;
+    final nextHistory = [...session.commandHistory];
+    if (nextHistory.isEmpty || nextHistory.last != trimmed) {
+      nextHistory.add(trimmed);
+      if (nextHistory.length > 100) {
+        nextHistory.removeRange(0, nextHistory.length - 100);
+      }
+    }
+    _updateSession(
+      sid,
+      (cur) => cur.copyWith(
+        commandHistory: nextHistory,
+        status: TerminalSessionStatus.running,
+        activeCommand: trimmed,
+        clearExitCode: true,
+      ),
+    );
+    if (recordToConsole) {
+      _appendConsole(
+        '[${session.workingDir}]\$ $trimmed',
+        isCommand: true,
+        sessionId: sid,
+      );
+    }
+
+    final result = await exec(
+      trimmed,
+      extraEnv: {...session.sessionEnv, ...?extraEnv},
+      timeout: timeout,
+      workingDir: session.workingDir,
+      recordToConsole: false,
+      sessionId: sid,
+      streamOutputToSession: recordToConsole,
+      trackSessionState: true,
+    );
+
+    if (recordToConsole &&
+        !_interruptedSessionIds.remove(sid) &&
+        testExecutorOverride != null &&
+        result.combinedOutput.isNotEmpty) {
+      _appendConsole(
+        result.combinedOutput,
+        isError: !result.ok,
+        sessionId: sid,
+      );
+    }
+
+    _updateSession(
+      sid,
+      (cur) => cur.copyWith(
+        status: TerminalSessionStatus.idle,
+        activeCommand: '',
+        lastExitCode: result.exitCode,
+      ),
+    );
+    return result;
+  }
+
   /// 在虚拟 Debian 容器内执行一条 Shell 命令并返回退出码与输出
   Future<ContainerExecResult> exec(
     String command, {
@@ -1344,6 +1922,9 @@ class DebianContainerService {
     Duration timeout = const Duration(seconds: 60),
     String? workingDir,
     bool recordToConsole = true,
+    String? sessionId,
+    bool streamOutputToSession = false,
+    bool trackSessionState = false,
   }) async {
     final trimmed = command.trim();
     if (trimmed.isEmpty) {
@@ -1354,14 +1935,15 @@ class DebianContainerService {
         durationMs: 0,
       );
     }
-    if (recordToConsole) {
-      _appendConsole('\$ $trimmed', isCommand: true);
+    final targetSid = sessionId ?? activeTerminalSession.id;
+    if (recordToConsole && !streamOutputToSession) {
+      _appendConsole('\$ $trimmed', isCommand: true, sessionId: targetSid);
     }
 
     final cfg = config.value;
     if (!cfg.enabled) {
       const msg = '虚拟 Linux 容器当前默认关闭，请先开启并启动容器后再执行命令';
-      _appendConsole(msg, isError: true);
+      _appendConsole(msg, isError: true, sessionId: targetSid);
       return const ContainerExecResult(
         exitCode: 1,
         stdout: '',
@@ -1370,8 +1952,13 @@ class DebianContainerService {
       );
     }
 
-    final env = buildContainerEnv(extraEnv);
-    final effectiveCwd = workingDir ?? cfg.workingDir;
+    final curSessionIdx = terminalSessions.indexWhere((s) => s.id == targetSid);
+    final curSession = curSessionIdx >= 0 ? terminalSessions[curSessionIdx] : null;
+    final env = buildContainerEnv({
+      if (curSession != null) ...curSession.sessionEnv,
+      ...?extraEnv,
+    });
+    final effectiveCwd = workingDir ?? curSession?.workingDir ?? cfg.workingDir;
 
     if (testExecutorOverride != null) {
       final res = await testExecutorOverride!(
@@ -1380,8 +1967,25 @@ class DebianContainerService {
         timeout: timeout,
         workingDir: effectiveCwd,
       );
-      if (res.combinedOutput.isNotEmpty && (recordToConsole || !res.ok)) {
-        _appendConsole(res.combinedOutput, isError: !res.ok);
+      if (trackSessionState && curSession != null && res.ok) {
+        _applyBuiltinSessionStateLocally(
+          trimmed,
+          curSession.workingDir,
+          curSession.sessionEnv,
+          (nextCwd, nextEnv) => _updateSession(
+            targetSid,
+            (s) => s.copyWith(workingDir: nextCwd, sessionEnv: nextEnv),
+          ),
+        );
+      }
+      if (!streamOutputToSession &&
+          res.combinedOutput.isNotEmpty &&
+          (recordToConsole || !res.ok)) {
+        _appendConsole(
+          res.combinedOutput,
+          isError: !res.ok,
+          sessionId: targetSid,
+        );
       }
       return res;
     }
@@ -1389,6 +1993,73 @@ class DebianContainerService {
     final sw = Stopwatch()..start();
     try {
       if (Platform.isAndroid || Platform.isIOS) {
+        if (streamOutputToSession || trackSessionState) {
+          _ensureAndroidStreamSubscription();
+          final sentinelCmd = _wrapShellCommandWithSentinel(
+            trimmed,
+            effectiveCwd,
+            curSession?.sessionEnv ?? const {},
+          );
+          final completer = Completer<ContainerExecResult>();
+          _pendingStreamCompleters[targetSid] = completer;
+          _streamStdoutCarry[targetSid] = '';
+          _streamStderrCarry[targetSid] = '';
+          _streamStdoutAccum[targetSid] = StringBuffer();
+          _streamStderrAccum[targetSid] = StringBuffer();
+
+          final launchRaw = await _channel.invokeMapMethod<String, dynamic>(
+            'startContainerStream',
+            {
+              'sessionId': targetSid,
+              'command': sentinelCmd,
+              'rootfsDir': rootfsDir,
+              'binDir': binDir,
+              'tmpDir': tmpDir,
+              'workspaceDir': workspaceBindDir,
+              'workingDir': effectiveCwd,
+              'backend': cfg.androidBackend.id,
+              'env': env,
+              'timeoutMs': timeout.inMilliseconds,
+            },
+          );
+          final started = launchRaw?['started'] == true;
+          final rawRes = await completer.future.timeout(
+            timeout + const Duration(seconds: 2),
+            onTimeout: () {
+              unawaited(interruptSession(targetSid));
+              return ContainerExecResult(
+                exitCode: 124,
+                stdout: _streamStdoutAccum.remove(targetSid)?.toString() ?? '',
+                stderr: '命令执行超时 (${timeout.inSeconds}s)',
+                durationMs: timeout.inMilliseconds,
+                backendUsed:
+                    launchRaw?['backendUsed']?.toString() ?? 'mobile_channel',
+              );
+            },
+          );
+          if (started && curSession != null && rawRes.ok) {
+            _applyBuiltinSessionStateLocally(
+              trimmed,
+              terminalSessions
+                  .firstWhere((s) => s.id == targetSid, orElse: () => curSession)
+                  .workingDir,
+              curSession.sessionEnv,
+              (_, nextEnv) => _updateSession(
+                targetSid,
+                (s) => s.copyWith(sessionEnv: nextEnv),
+              ),
+            );
+          }
+          sw.stop();
+          return ContainerExecResult(
+            exitCode: rawRes.exitCode,
+            stdout: rawRes.stdout,
+            stderr: rawRes.stderr,
+            durationMs: sw.elapsedMilliseconds,
+            backendUsed: rawRes.backendUsed,
+          );
+        }
+
         final raw = await _channel.invokeMapMethod<String, dynamic>(
           'execInContainer',
           {
@@ -1417,7 +2088,11 @@ class DebianContainerService {
         );
         if (result.combinedOutput.isNotEmpty &&
             (recordToConsole || !result.ok)) {
-          _appendConsole(result.combinedOutput, isError: !result.ok);
+          _appendConsole(
+            result.combinedOutput,
+            isError: !result.ok,
+            sessionId: targetSid,
+          );
         }
         return result;
       }
@@ -1428,7 +2103,7 @@ class DebianContainerService {
         if (activeDistro == null) {
           sw.stop();
           const msg = '未检测到已导入的 WSL Debian 发行版，请点击「下载并导入 WSL Debian」完成注册后重试。';
-          _appendConsole(msg, isError: true);
+          _appendConsole(msg, isError: true, sessionId: targetSid);
           return ContainerExecResult(
             exitCode: 127,
             stdout: '',
@@ -1443,44 +2118,50 @@ class DebianContainerService {
           'WSLENV': 'HOME/u:TERM/u:LANG/u:DEBIAN_FRONTEND/u:HTTP_PROXY/u:HTTPS_PROXY/u:ALL_PROXY/u:NO_PROXY/u',
         };
         final safeCwd = effectiveCwd.replaceAll("'", "'\\''");
-        final wrappedCmd =
-            "mkdir -p '$safeCwd' && cd '$safeCwd' && $trimmed";
-        final res = await Process.run(
-          'wsl.exe',
-          ['-d', activeDistro, '--', 'sh', '-lc', wrappedCmd],
-          environment: wslEnv,
-          stdoutEncoding: null,
-          stderrEncoding: null,
-        ).timeout(timeout);
-        sw.stop();
-        var rawStderr = _decodeWslBytes(res.stderr);
-        if (res.exitCode == 0 && rawStderr.isNotEmpty) {
-          rawStderr = const LineSplitter()
-              .convert(rawStderr)
-              .where(
-                (line) =>
-                    !line.trimLeft().startsWith('wsl:') &&
-                    !line.contains('localhost 代理配置') &&
-                    !line.contains('localhost proxy'),
+        final wrappedCmd = trackSessionState
+            ? _wrapShellCommandWithSentinel(
+                trimmed,
+                effectiveCwd,
+                curSession?.sessionEnv ?? const {},
               )
-              .join('\n');
-        }
-        final result = ContainerExecResult(
-          exitCode: res.exitCode,
-          stdout: _decodeWslBytes(res.stdout),
-          stderr: rawStderr,
-          durationMs: sw.elapsedMilliseconds,
+            : "mkdir -p '$safeCwd' && cd '$safeCwd' && $trimmed";
+        final res = await _runStreamingProcess(
+          executable: 'wsl.exe',
+          arguments: ['-d', activeDistro, '--', 'sh', '-lc', wrappedCmd],
+          environment: wslEnv,
+          timeout: timeout,
+          sessionId: targetSid,
           backendUsed: 'windows_wsl',
+          streamToConsole: streamOutputToSession || recordToConsole,
+          trackState: trackSessionState,
+          rawBytesMode: true,
+          filterSuccessWslNoise: true,
         );
-        if (result.combinedOutput.isNotEmpty &&
-            (recordToConsole || !result.ok)) {
-          _appendConsole(result.combinedOutput, isError: !result.ok);
+        if (trackSessionState && curSession != null && res.ok) {
+          _applyBuiltinSessionStateLocally(
+            trimmed,
+            terminalSessions
+                .firstWhere((s) => s.id == targetSid, orElse: () => curSession)
+                .workingDir,
+            curSession.sessionEnv,
+            (_, nextEnv) => _updateSession(
+              targetSid,
+              (s) => s.copyWith(sessionEnv: nextEnv),
+            ),
+          );
         }
-        return result;
+        return res;
       }
 
       if (Platform.isLinux && _hasRootfsFiles()) {
         final hasProot = File('/usr/bin/proot').existsSync();
+        final wrappedCmd = trackSessionState
+            ? _wrapShellCommandWithSentinel(
+                trimmed,
+                effectiveCwd,
+                curSession?.sessionEnv ?? const {},
+              )
+            : trimmed;
         final executable = hasProot ? '/usr/bin/proot' : '/bin/sh';
         final args = hasProot
             ? [
@@ -1492,51 +2173,70 @@ class DebianContainerService {
                 effectiveCwd,
                 '/bin/sh',
                 '-lc',
-                trimmed,
+                wrappedCmd,
               ]
-            : ['-lc', trimmed];
-        final res = await Process.run(
-          executable,
-          args,
+            : ['-lc', wrappedCmd];
+        final res = await _runStreamingProcess(
+          executable: executable,
+          arguments: args,
           environment: env,
-        ).timeout(timeout);
-        sw.stop();
-        final result = ContainerExecResult(
-          exitCode: res.exitCode,
-          stdout: '${res.stdout}',
-          stderr: '${res.stderr}',
-          durationMs: sw.elapsedMilliseconds,
+          timeout: timeout,
+          sessionId: targetSid,
           backendUsed: hasProot ? 'linux_proot' : 'linux_shell',
+          streamToConsole: streamOutputToSession || recordToConsole,
+          trackState: trackSessionState,
         );
-        if (result.combinedOutput.isNotEmpty &&
-            (recordToConsole || !result.ok)) {
-          _appendConsole(result.combinedOutput, isError: !result.ok);
+        if (trackSessionState && curSession != null && res.ok) {
+          _applyBuiltinSessionStateLocally(
+            trimmed,
+            terminalSessions
+                .firstWhere((s) => s.id == targetSid, orElse: () => curSession)
+                .workingDir,
+            curSession.sessionEnv,
+            (_, nextEnv) => _updateSession(
+              targetSid,
+              (s) => s.copyWith(sessionEnv: nextEnv),
+            ),
+          );
         }
-        return result;
+        return res;
       }
 
-      final res = await Process.run(
-        '/bin/sh',
-        ['-lc', trimmed],
+      final wrappedCmd = trackSessionState
+          ? _wrapShellCommandWithSentinel(
+              trimmed,
+              effectiveCwd,
+              curSession?.sessionEnv ?? const {},
+            )
+          : trimmed;
+      final res = await _runStreamingProcess(
+        executable: '/bin/sh',
+        arguments: ['-lc', wrappedCmd],
         environment: env,
-      ).timeout(timeout);
-      sw.stop();
-      final result = ContainerExecResult(
-        exitCode: res.exitCode,
-        stdout: '${res.stdout}',
-        stderr: '${res.stderr}',
-        durationMs: sw.elapsedMilliseconds,
+        timeout: timeout,
+        sessionId: targetSid,
         backendUsed: PlatformUtils.isDesktop ? 'desktop_posix' : 'fallback',
+        streamToConsole: streamOutputToSession || recordToConsole,
+        trackState: trackSessionState,
       );
-      if (result.combinedOutput.isNotEmpty &&
-          (recordToConsole || !result.ok)) {
-        _appendConsole(result.combinedOutput, isError: !result.ok);
+      if (trackSessionState && curSession != null && res.ok) {
+        _applyBuiltinSessionStateLocally(
+          trimmed,
+          terminalSessions
+              .firstWhere((s) => s.id == targetSid, orElse: () => curSession)
+              .workingDir,
+          curSession.sessionEnv,
+          (_, nextEnv) => _updateSession(
+            targetSid,
+            (s) => s.copyWith(sessionEnv: nextEnv),
+          ),
+        );
       }
-      return result;
+      return res;
     } catch (e) {
       sw.stop();
       final msg = '容器命令执行失败: $e';
-      _appendConsole(msg, isError: true);
+      _appendConsole(msg, isError: true, sessionId: targetSid);
       return ContainerExecResult(
         exitCode: 127,
         stdout: '',
@@ -1544,6 +2244,147 @@ class DebianContainerService {
         durationMs: sw.elapsedMilliseconds,
       );
     }
+  }
+
+  Future<ContainerExecResult> _runStreamingProcess({
+    required String executable,
+    required List<String> arguments,
+    required Map<String, String> environment,
+    required Duration timeout,
+    required String sessionId,
+    required String backendUsed,
+    required bool streamToConsole,
+    required bool trackState,
+    bool rawBytesMode = false,
+    bool filterSuccessWslNoise = false,
+  }) async {
+    final sw = Stopwatch()..start();
+    final proc = await Process.start(
+      executable,
+      arguments,
+      environment: environment,
+    );
+    _activeSessionProcesses[sessionId] = proc;
+
+    final outBytes = <int>[];
+    final errBytes = <int>[];
+    final outTextBuf = StringBuffer();
+    final errTextBuf = StringBuffer();
+    var outCarry = '';
+    var errCarry = '';
+    int? sentinelExitCode;
+    String? sentinelPwd;
+
+    void handleChunk(String text, {required bool isErr}) {
+      final prevCarry = isErr ? errCarry : outCarry;
+      final normalized =
+          prevCarry + text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+      final lines = normalized.split('\n');
+      final nextCarry = lines.removeLast();
+      if (isErr) {
+        errCarry = nextCarry;
+      } else {
+        outCarry = nextCarry;
+      }
+      for (final rawLine in lines) {
+        final clean = trackState
+            ? _stripSentinelAndCaptureState(rawLine, (ec, pwd) {
+                sentinelExitCode = ec;
+                if (pwd.isNotEmpty) sentinelPwd = pwd;
+              })
+            : rawLine;
+        if (clean.isEmpty && rawLine.contains('__PILI_STATE__:')) continue;
+        if (filterSuccessWslNoise &&
+            isErr &&
+            (clean.trimLeft().startsWith('wsl:') ||
+                clean.contains('localhost 代理配置') ||
+                clean.contains('localhost proxy'))) {
+          continue;
+        }
+        (isErr ? errTextBuf : outTextBuf).writeln(clean);
+        if (streamToConsole && clean.trim().isNotEmpty) {
+          _appendConsole(clean, isError: isErr, sessionId: sessionId);
+        }
+      }
+    }
+
+    final subOut = proc.stdout.listen((chunk) {
+      if (rawBytesMode) outBytes.addAll(chunk);
+      final text = _decodeWslBytes(chunk);
+      handleChunk(text, isErr: false);
+    });
+    final subErr = proc.stderr.listen((chunk) {
+      if (rawBytesMode) errBytes.addAll(chunk);
+      final text = _decodeWslBytes(chunk);
+      handleChunk(text, isErr: true);
+    });
+
+    var timedOut = false;
+    late final int procExitCode;
+    try {
+      procExitCode = await proc.exitCode.timeout(timeout);
+    } on TimeoutException {
+      timedOut = true;
+      proc.kill();
+      procExitCode = 124;
+    } finally {
+      _activeSessionProcesses.remove(sessionId);
+      await subOut.cancel();
+      await subErr.cancel();
+    }
+
+    for (final isErr in [false, true]) {
+      final rem = isErr ? errCarry : outCarry;
+      if (rem.isNotEmpty) {
+        final clean = trackState
+            ? _stripSentinelAndCaptureState(rem, (ec, pwd) {
+                sentinelExitCode = ec;
+                if (pwd.isNotEmpty) sentinelPwd = pwd;
+              })
+            : rem;
+        if (clean.trim().isNotEmpty &&
+            !(filterSuccessWslNoise &&
+                isErr &&
+                (clean.trimLeft().startsWith('wsl:') ||
+                    clean.contains('localhost 代理配置') ||
+                    clean.contains('localhost proxy')))) {
+          (isErr ? errTextBuf : outTextBuf).writeln(clean);
+          if (streamToConsole) {
+            _appendConsole(clean, isError: isErr, sessionId: sessionId);
+          }
+        }
+      }
+    }
+
+    sw.stop();
+    if (sentinelPwd != null && sentinelPwd!.isNotEmpty) {
+      _updateSession(sessionId, (s) => s.copyWith(workingDir: sentinelPwd!));
+    }
+
+    var finalStdout = outTextBuf.toString().trimRight();
+    var finalStderr = errTextBuf.toString().trimRight();
+    final effectiveExit = timedOut ? 124 : (sentinelExitCode ?? procExitCode);
+    if (rawBytesMode && outBytes.isNotEmpty && finalStdout.isEmpty && !trackState) {
+      finalStdout = _decodeWslBytes(outBytes).trimRight();
+    }
+    if (rawBytesMode && errBytes.isNotEmpty && effectiveExit != 0 && finalStderr.isEmpty) {
+      finalStderr = _decodeWslBytes(errBytes).trimRight();
+    }
+    if (timedOut) {
+      finalStderr = finalStderr.isEmpty
+          ? '命令执行超时 (${timeout.inSeconds}s)'
+          : '$finalStderr\n命令执行超时 (${timeout.inSeconds}s)';
+      if (streamToConsole) {
+        _appendConsole(finalStderr, isError: true, sessionId: sessionId);
+      }
+    }
+    return ContainerExecResult(
+      exitCode: effectiveExit,
+      stdout: finalStdout,
+      stderr: finalStderr,
+      durationMs: sw.elapsedMilliseconds,
+      backendUsed: backendUsed,
+    );
   }
 
   /// 在 Debian 容器内一键安装与配置 Antigravity CLI（用于移动/全平台联动 AGY ACP）

@@ -8,6 +8,7 @@ import 'package:PiliPlus/models_new/space/space/official_verify.dart';
 import 'package:PiliPlus/models_new/space/space/pr_info.dart';
 import 'package:PiliPlus/models_new/space/space/relation.dart';
 import 'package:PiliPlus/models_new/space/space/space_tag.dart';
+import 'package:PiliPlus/models_new/space/space/sys_notice.dart';
 
 class SpaceCard {
   String? mid;
@@ -32,9 +33,18 @@ class SpaceCard {
   SpaceRelation? relation;
   LiveFansWearing? liveFansWearing;
   List<SpaceTag>? spaceTag;
+  SpaceSysNotice? sysNotice;
   SpacePrInfo? prInfo;
   FollowingsFollowedUpper? followingsFollowedUpper;
   String? medalName;
+
+  bool get hasAiSpaceTag =>
+      spaceTag?.any(
+        (t) =>
+            (t.type?.toLowerCase().contains('ai') ?? false) ||
+            ((t.title ?? '').toUpperCase().contains('AI')),
+      ) ??
+      false;
 
   SpaceCard({
     this.mid,
@@ -59,6 +69,7 @@ class SpaceCard {
     this.relation,
     this.liveFansWearing,
     this.spaceTag,
+    this.sysNotice,
     this.prInfo,
     this.followingsFollowedUpper,
   });
@@ -106,9 +117,10 @@ class SpaceCard {
             json['live_fans_wearing'] as Map<String, dynamic>,
           ),
     spaceTag: (json['space_tag'] as List<dynamic>?)
-        ?.where((e) => const ['location', 'real_name'].contains(e['type']))
-        .map((e) => SpaceTag.fromJson(e as Map<String, dynamic>))
+        ?.map((e) => SpaceTag.fromJson(e as Map<String, dynamic>))
+        .where((e) => (e.title?.trim().isNotEmpty ?? false))
         .toList(),
+    sysNotice: SpaceSysNotice.fromDynamicJson(json['sys_notice']),
     prInfo: json['pr_info'] == null
         ? null
         : SpacePrInfo.fromJson(json['pr_info'] as Map<String, dynamic>),

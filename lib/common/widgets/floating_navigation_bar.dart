@@ -759,7 +759,9 @@ class _NavigationBarDefaultsM3 extends NavigationBarThemeData {
       _colors.isDark ? _indicatorDark : _indicatorLight;
 
   @override
-  ShapeBorder? get indicatorShape => const StadiumBorder();
+  ShapeBorder? get indicatorShape => const RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(12)),
+  );
 
   @override
   WidgetStateProperty<TextStyle?>? get labelTextStyle {

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:PiliPlus/common/assets.dart';
+import 'package:PiliPlus/common/widgets/ai_account_badge.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
@@ -15,6 +16,7 @@ import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/save_panel/view.dart';
+import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
@@ -107,19 +109,50 @@ class AuthorPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: .start,
           children: [
-            Text(
-              moduleAuthor.name!,
-              maxLines: 1,
-              overflow: .ellipsis,
-              style: TextStyle(
-                color:
-                    moduleAuthor.vip != null &&
-                        moduleAuthor.vip!.status > 0 &&
-                        moduleAuthor.vip!.type == 2
-                    ? theme.colorScheme.vipColor
-                    : theme.colorScheme.onSurface,
-                fontSize: theme.textTheme.titleSmall!.fontSize,
-              ),
+            Row(
+              mainAxisSize: .min,
+              spacing: 6,
+              children: [
+                Flexible(
+                  child: Text(
+                    moduleAuthor.name!,
+                    maxLines: 1,
+                    overflow: .ellipsis,
+                    style: TextStyle(
+                      color:
+                          moduleAuthor.vip != null &&
+                              moduleAuthor.vip!.status > 0 &&
+                              moduleAuthor.vip!.type == 2
+                          ? theme.colorScheme.vipColor
+                          : theme.colorScheme.onSurface,
+                      fontSize: theme.textTheme.titleSmall!.fontSize,
+                    ),
+                  ),
+                ),
+                if (AiAccountFlagService.instance.isEnabled &&
+                    moduleAuthor.mid != null &&
+                    moduleAuthor.mid! > 0) ...[
+                  Builder(
+                    builder: (_) {
+                      final flagSvc = AiAccountFlagService.instance;
+                      final authorMid = moduleAuthor.mid!;
+                      flagSvc.recordProfileSnippet(
+                        mid: authorMid,
+                        name: moduleAuthor.name,
+                      );
+                      return ValueListenableBuilder<AiAccountFlagInfo?>(
+                        valueListenable: flagSvc.listenableFor(authorMid),
+                        builder: (_, info, _) {
+                          if (info == null || !info.isAnyAiFlag) {
+                            return const SizedBox.shrink();
+                          }
+                          return AiAccountBadge(compact: true, flag: info);
+                        },
+                      );
+                    },
+                  ),
+                ],
+              ],
             ),
             ?pubTs,
           ],

@@ -15,6 +15,7 @@ import 'package:PiliPlus/models_new/space/space/reservation_card_list.dart';
 import 'package:PiliPlus/models_new/space/space/season.dart';
 import 'package:PiliPlus/models_new/space/space/series.dart';
 import 'package:PiliPlus/models_new/space/space/setting.dart';
+import 'package:PiliPlus/models_new/space/space/sys_notice.dart';
 import 'package:PiliPlus/models_new/space/space/tab.dart';
 import 'package:PiliPlus/models_new/space/space/tab2.dart';
 import 'package:PiliPlus/models_new/space/space/ugc_season.dart';
@@ -46,6 +47,7 @@ class SpaceData {
   int? relSpecial;
   bool? hasItem;
   List<ReservationCardItem>? reservationCardList;
+  SpaceSysNotice? sysNotice;
 
   SpaceData({
     this.relation,
@@ -73,6 +75,7 @@ class SpaceData {
     this.tab2,
     this.relSpecial,
     this.reservationCardList,
+    this.sysNotice,
   });
 
   SpaceData.fromJson(Map<String, dynamic> json) {
@@ -141,6 +144,7 @@ class SpaceData {
     reservationCardList = (json['reservation_card_list'] as List<dynamic>?)
         ?.map((e) => ReservationCardItem.fromJson(e))
         .toList();
+    sysNotice = SpaceSysNotice.fromDynamicJson(json['sys_notice']);
     hasItem =
         archive?.item?.isNotEmpty == true ||
         favourite2?.item?.isNotEmpty == true ||
