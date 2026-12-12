@@ -22,5 +22,8 @@ import UIKit
     if let proxyRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "AgentProxyPlugin") {
       AgentProxyPlugin.register(with: proxyRegistrar)
     }
+    if let fileRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "FileExternalPlugin") {
+      FileExternalPlugin.register(with: fileRegistrar)
+    }
   }
 }

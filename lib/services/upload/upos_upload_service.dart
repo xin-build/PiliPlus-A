@@ -3,6 +3,7 @@ import 'dart:convert' show jsonDecode;
 import 'dart:io' show File, Platform, RandomAccessFile;
 import 'dart:math' show min;
 
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
@@ -101,12 +102,15 @@ class UposUploadResult {
 class UposUploadService {
   UposUploadService({Dio? uposDio})
       : _uposDio = uposDio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 30),
-                sendTimeout: const Duration(seconds: 120),
-                receiveTimeout: const Duration(seconds: 120),
+            AgentProxyService.attachDynamicProxyAdapter(
+              Dio(
+                BaseOptions(
+                  connectTimeout: const Duration(seconds: 30),
+                  sendTimeout: const Duration(seconds: 120),
+                  receiveTimeout: const Duration(seconds: 120),
+                ),
               ),
+              respectSystemProxy: true,
             );
 
   final Dio _uposDio;

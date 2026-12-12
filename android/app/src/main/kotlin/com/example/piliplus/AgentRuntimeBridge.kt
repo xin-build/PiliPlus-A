@@ -26,12 +26,31 @@ class AgentRuntimeBridge(private val activity: Activity) {
 
     private val workerExecutor = Executors.newCachedThreadPool()
     private val activeContainerProcesses = CopyOnWriteArrayList<Process>()
+    private val proxyLogLines = CopyOnWriteArrayList<String>()
 
     @Volatile
     private var proxyCoreProcess: Process? = null
 
     @Volatile
+    private var lastRootfsDir: String = ""
+
+    @Volatile
+    private var lastBinDir: String = ""
+
+    @Volatile
+    private var lastContainerBackend: String = "proot"
+
+    @Volatile
     private var pendingVpnResult: MethodChannel.Result? = null
+
+    private fun appendProxyLog(line: String) {
+        val clean = line.trimEnd()
+        if (clean.isEmpty()) return
+        proxyLogLines.add(clean)
+        while (proxyLogLines.size > 200) {
+            proxyLogLines.removeAt(0)
+        }
+    }
 
     fun register(flutterEngine: FlutterEngine) {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
@@ -64,15 +83,20 @@ class AgentRuntimeBridge(private val activity: Activity) {
             "getCapabilities" -> {
                 val rootfsDir = call.argument<String>("rootfsDir") ?: ""
                 val binDir = call.argument<String>("binDir") ?: ""
+                val backend = call.argument<String>("backend") ?: "proot"
                 workerExecutor.execute {
-                    val cap = probeContainerCapabilities(rootfsDir, binDir)
+                    val cap = probeContainerCapabilities(rootfsDir, binDir, backend)
                     activity.runOnUiThread { result.success(cap) }
                 }
             }
-            "prepareProot" -> {
-                val prootPath = call.argument<String>("prootPath") ?: ""
+            "prepareProot", "prepareBinary" -> {
+                val path = call.argument<String>("prootPath") ?: call.argument<String>("path") ?: ""
+                val name = call.argument<String>("name") ?: File(path).name
                 workerExecutor.execute {
-                    val ok = ensureExecutable(prootPath)
+                    val ok = ensureExecutable(path)
+                    if (ok && probeRootSu()) {
+                        stageRootBinary(path, name)
+                    }
                     activity.runOnUiThread { result.success(ok) }
                 }
             }
@@ -83,6 +107,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 val tmpDir = call.argument<String>("tmpDir") ?: ""
                 val workspaceDir = call.argument<String>("workspaceDir") ?: ""
                 val workingDir = call.argument<String>("workingDir") ?: "/root/workspace"
+                val backend = call.argument<String>("backend") ?: "proot"
                 val envArg = call.argument<Map<*, *>>("env")
                 val timeoutMs = (call.argument<Number>("timeoutMs")?.toLong() ?: 60_000L)
                     .coerceIn(1_000L, 600_000L)
@@ -95,6 +120,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                         tmpDir = tmpDir,
                         workspaceDir = workspaceDir,
                         workingDir = workingDir,
+                        backend = backend,
                         extraEnv = envArg,
                         timeoutMs = timeoutMs,
                     )
@@ -117,7 +143,22 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 val path = call.argument<String>("path") ?: ""
                 workerExecutor.execute {
                     val ok = ensureExecutable(path)
+                    if (ok && probeRootSu()) {
+                        stageRootBinary(path, File(path).name)
+                    }
                     activity.runOnUiThread { result.success(ok) }
+                }
+            }
+            "getProxyLogs" -> {
+                result.success(proxyLogLines.toList())
+            }
+            "isProxyCoreAlive" -> {
+                result.success(proxyCoreProcess?.isAlive == true)
+            }
+            "hasRootSu" -> {
+                workerExecutor.execute {
+                    val hasSu = probeRootSu()
+                    activity.runOnUiThread { result.success(hasSu) }
                 }
             }
             "requestVpnPermission" -> {
@@ -175,17 +216,76 @@ class AgentRuntimeBridge(private val activity: Activity) {
         }
     }
 
+    private fun resolveSuBinary(): String? {
+        for (p in listOf("/system/xbin/su", "/system/bin/su", "/sbin/su", "/debug_ramdisk/su", "/su/bin/su")) {
+            val f = File(p)
+            if (f.exists()) return p
+        }
+        return "su"
+    }
+
+    private fun probeRootSu(): Boolean {
+        val suBin = resolveSuBinary() ?: return false
+        return try {
+            val proc = ProcessBuilder(suBin, "-c", "id -u").redirectErrorStream(true).start()
+            val finished = proc.waitFor(2500L, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                return false
+            }
+            val out = proc.inputStream.bufferedReader().readText().trim()
+            proc.exitValue() == 0 && out == "0"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun shSingleQuote(raw: String): String =
+        "'" + raw.replace("'", "'\"'\"'") + "'"
+
+    private fun stageRootBinary(srcPath: String, name: String): String? {
+        val src = File(srcPath)
+        if (!src.exists() || src.length() < 4096L) return null
+        val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val dst = "/data/local/tmp/piliplus_bin/$safeName"
+        val script = "mkdir -p /data/local/tmp/piliplus_bin && cp ${shSingleQuote(src.absolutePath)} ${shSingleQuote(dst)} && chmod 0755 ${shSingleQuote(dst)}"
+        return try {
+            val proc = ProcessBuilder(resolveSuBinary() ?: "su", "-c", script).start()
+            if (proc.waitFor(4000L, TimeUnit.MILLISECONDS) && proc.exitValue() == 0) dst else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun resolveProotBinary(binDir: String): String {
         val nativeLibDir = activity.applicationInfo.nativeLibraryDir
         val candidates = listOf(
-            File(binDir, "proot"),
             File(nativeLibDir, "libproot.so"),
+            File(binDir, "proot"),
+            File("/data/local/tmp/piliplus_bin/proot"),
         )
         for (c in candidates) {
             if (c.exists() && c.length() > 10_240L) {
                 ensureExecutable(c.absolutePath)
                 return c.absolutePath
             }
+        }
+        return ""
+    }
+
+    private fun resolveRuriBinary(binDir: String): String {
+        val staged = File("/data/local/tmp/piliplus_bin/ruri")
+        if (staged.exists() && staged.length() > 10_240L) {
+            return staged.absolutePath
+        }
+        val local = File(binDir, "ruri")
+        if (local.exists() && local.length() > 10_240L) {
+            ensureExecutable(local.absolutePath)
+            return local.absolutePath
+        }
+        for (sys in listOf("/data/local/tmp/ruri", "/system/bin/ruri", "/system/xbin/ruri")) {
+            val f = File(sys)
+            if (f.exists() && f.length() > 10_240L) return f.absolutePath
         }
         return ""
     }
@@ -214,30 +314,63 @@ class AgentRuntimeBridge(private val activity: Activity) {
         return total
     }
 
-    private fun probeContainerCapabilities(rootfsDir: String, binDir: String): Map<String, Any> {
+    private fun probeContainerCapabilities(
+        rootfsDir: String,
+        binDir: String,
+        backend: String = "proot",
+    ): Map<String, Any> {
         val rootfs = File(rootfsDir)
         val installed = rootfs.exists() && (
             File(rootfs, "etc/os-release").exists() ||
                 File(rootfs, "bin").exists() ||
                 File(rootfs, "usr").exists()
         )
+        val rootAvailable = probeRootSu()
         val prootPath = resolveProotBinary(binDir)
         val prootFound = prootPath.isNotEmpty()
+        var ruriPath = resolveRuriBinary(binDir)
+        if (ruriPath.isNotEmpty() && rootAvailable && !ruriPath.startsWith("/data/local/tmp/piliplus_bin/")) {
+            stageRootBinary(ruriPath, "ruri")?.let { ruriPath = it }
+        }
+        val ruriFound = ruriPath.isNotEmpty()
         val diskBytes = measureDirBytes(rootfs)
         val arch = detectDebianArch()
         val sdkInt = Build.VERSION.SDK_INT
-        val note = when {
-            prootFound && installed -> "Android $sdkInt PRoot ($arch) 已就绪 · 支持免 Root 运行 Debian 与 AGY ACP"
-            prootFound -> "检测到 PRoot 二进制，下载 Debian RootFS 后即可启动"
-            installed -> "已安装 Debian RootFS · 正在使用 PRoot 轻量运行模式"
-            else -> "Android 免 Root PRoot 沙盒就绪 ($arch)，按需下载 Debian 后启用"
+
+        val canExec = when (backend) {
+            "chroot" -> rootAvailable && installed
+            "ruri" -> rootAvailable && ruriFound && installed
+            else -> prootFound && installed
+        }
+
+        val note = when (backend) {
+            "chroot" -> when {
+                !rootAvailable -> "Chroot 方案需要 Root 权限（未检测到 su，请切换为 PRoot 或授权 Root）"
+                !installed -> "已检测到 Root 权限，下载 Debian RootFS 后即可使用 Chroot"
+                else -> "Android Root Chroot ($arch) 已就绪 · 原生系统调用直通"
+            }
+            "ruri" -> when {
+                !rootAvailable -> "Ruri 方案需要 Root 权限（未检测到 su，请切换为 PRoot 或授权 Root）"
+                !ruriFound -> "已检测到 Root，请先点击「部署 Ruri 二进制」或下载镜像自动拉取"
+                !installed -> "Ruri ($arch) 与 Root 已就绪，下载 Debian RootFS 后即可启动"
+                else -> "Android Ruri 轻量容器 ($arch) 已就绪 · 支持 Unshare 隔离与高性能挂载"
+            }
+            else -> when {
+                prootFound && installed -> "Android $sdkInt PRoot ($arch) 已就绪 · 支持免 Root 运行 Debian 与 AGY ACP"
+                prootFound -> "检测到 PRoot 二进制，下载 Debian RootFS 后即可启动"
+                installed -> "已安装 Debian RootFS，但尚未检测到 PRoot 可执行文件（点击重新下载自动修复）"
+                else -> "Android 免 Root PRoot 沙盒就绪 ($arch)，按需下载 Debian 后启用"
+            }
         }
         return mapOf(
             "arch" to arch,
-            "backendKind" to "android_proot",
-            "canExecuteShell" to true,
+            "backendKind" to "android_$backend",
+            "canExecuteShell" to canExec,
             "prootAvailable" to prootFound,
+            "rootAvailable" to rootAvailable,
+            "ruriAvailable" to ruriFound,
             "prootPath" to prootPath,
+            "ruriPath" to ruriPath,
             "rootfsPath" to rootfsDir,
             "rootfsInstalled" to installed,
             "diskUsageBytes" to diskBytes,
@@ -252,58 +385,161 @@ class AgentRuntimeBridge(private val activity: Activity) {
         tmpDir: String,
         workspaceDir: String,
         workingDir: String,
+        backend: String,
         extraEnv: Map<*, *>?,
         timeoutMs: Long,
     ): Map<String, Any> {
         if (command.isBlank()) {
-            return mapOf("exitCode" to 0, "stdout" to "", "stderr" to "", "backendUsed" to "android_proot")
+            return mapOf("exitCode" to 0, "stdout" to "", "stderr" to "", "backendUsed" to "android_$backend")
         }
+
+        lastRootfsDir = rootfsDir
+        lastBinDir = binDir
+        lastContainerBackend = backend
 
         val rootfs = File(rootfsDir)
         val tmp = File(tmpDir).apply { if (!exists()) mkdirs() }
         val workspace = File(workspaceDir).apply { if (!exists()) mkdirs() }
-        val prootPath = resolveProotBinary(binDir)
-        val hasShellInRootfs = File(rootfs, "bin/sh").exists() || File(rootfs, "usr/bin/sh").exists()
+        val targetWorking = File(rootfs, workingDir.trimStart('/')).apply { if (!exists()) mkdirs() }
+        val hasShellInRootfs = File(rootfs, "bin/sh").exists() ||
+            File(rootfs, "usr/bin/sh").exists() ||
+            File(rootfs, "bin/bash").exists()
 
+        if (!hasShellInRootfs) {
+            return mapOf(
+                "exitCode" to 127,
+                "stdout" to "",
+                "stderr" to "未找到 Debian RootFS 中的 /bin/sh（镜像尚未下载或解压不完整，请点击「重新下载/修复镜像」）",
+                "backendUsed" to "android_$backend",
+            )
+        }
+
+        val cleanEnvPairs = mutableListOf(
+            "HOME" to "/root",
+            "TERM" to "xterm-256color",
+            "LANG" to "C.UTF-8",
+            "DEBIAN_FRONTEND" to "noninteractive",
+            "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        )
+        extraEnv?.forEach { (k, v) ->
+            val ks = k?.toString()?.trim()
+            val vs = v?.toString()
+            if (!ks.isNullOrEmpty() && vs != null &&
+                ks != "HOME" && ks != "TERM" && ks != "LANG" &&
+                ks != "DEBIAN_FRONTEND" && ks != "PATH" &&
+                ks != "LD_LIBRARY_PATH" && ks != "PROOT_TMP_DIR"
+            ) {
+                cleanEnvPairs.add(ks to vs)
+            }
+        }
+
+        val safeCwd = shSingleQuote(workingDir)
+        val wrappedCmd = "mkdir -p $safeCwd && cd $safeCwd && $command"
         val cmdArgs: List<String>
         val backendUsed: String
-        if (prootPath.isNotEmpty() && hasShellInRootfs) {
-            val guestEnvArgs = mutableListOf(
-                "/usr/bin/env", "-i",
-                "HOME=/root",
-                "TERM=xterm-256color",
-                "LANG=C.UTF-8",
-                "DEBIAN_FRONTEND=noninteractive",
-                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            )
-            extraEnv?.forEach { (k, v) ->
-                val ks = k?.toString()
-                val vs = v?.toString()
-                if (!ks.isNullOrBlank() && vs != null && ks != "LD_LIBRARY_PATH" && ks != "PROOT_TMP_DIR") {
-                    guestEnvArgs.add("$ks=$vs")
+
+        when (backend) {
+            "ruri" -> {
+                if (!probeRootSu()) {
+                    return mapOf(
+                        "exitCode" to 126,
+                        "stdout" to "",
+                        "stderr" to "Ruri 容器需要 Root (su) 权限，当前设备未授权或无 Root，请切换 PRoot 免 Root 模式",
+                        "backendUsed" to "android_ruri",
+                    )
                 }
+                var ruriPath = resolveRuriBinary(binDir)
+                if (ruriPath.isEmpty()) {
+                    return mapOf(
+                        "exitCode" to 127,
+                        "stdout" to "",
+                        "stderr" to "未找到 Ruri 容器二进制文件，请在容器面板点击「下载 Ruri」或重新部署镜像",
+                        "backendUsed" to "android_ruri",
+                    )
+                }
+                if (!ruriPath.startsWith("/data/local/tmp/piliplus_bin/")) {
+                    ruriPath = stageRootBinary(ruriPath, "ruri") ?: ruriPath
+                }
+                val ruriParts = mutableListOf(
+                    shSingleQuote(ruriPath),
+                    "-w",
+                    "-m", shSingleQuote(workspace.absolutePath), "/root/workspace",
+                )
+                for ((k, v) in cleanEnvPairs) {
+                    ruriParts.add("-e")
+                    ruriParts.add(shSingleQuote(k))
+                    ruriParts.add(shSingleQuote(v))
+                }
+                ruriParts.add(shSingleQuote(rootfs.absolutePath))
+                ruriParts.add("/bin/sh")
+                ruriParts.add("-lc")
+                ruriParts.add(shSingleQuote(wrappedCmd))
+                cmdArgs = listOf(resolveSuBinary() ?: "su", "-c", ruriParts.joinToString(" "))
+                backendUsed = "android_ruri"
             }
-            cmdArgs = listOf(
-                prootPath,
-                "-0",
-                "--link2symlink",
-                "-r", rootfs.absolutePath,
-                "-b", "/dev",
-                "-b", "/proc",
-                "-b", "/sys",
-                "-b", "${tmp.absolutePath}:/tmp",
-                "-b", "${workspace.absolutePath}:/root/workspace",
-                "-w", workingDir,
-            ) + guestEnvArgs + listOf("/bin/sh", "-lc", command)
-            backendUsed = "android_proot"
-        } else {
-            val shPath = if (File(rootfs, "bin/sh").exists()) {
-                File(rootfs, "bin/sh").absolutePath
-            } else {
-                "/system/bin/sh"
+
+            "chroot" -> {
+                if (!probeRootSu()) {
+                    return mapOf(
+                        "exitCode" to 126,
+                        "stdout" to "",
+                        "stderr" to "Linux Chroot 需要 Root (su) 权限，当前设备未授权或无 Root，请切换 PRoot 免 Root 模式",
+                        "backendUsed" to "android_chroot",
+                    )
+                }
+                val rf = shSingleQuote(rootfs.absolutePath)
+                val ws = shSingleQuote(workspace.absolutePath)
+                val envAssignments = cleanEnvPairs.joinToString(" ") { (k, v) ->
+                    "${shSingleQuote("$k=$v")}"
+                }
+                val mountScript = listOf(
+                    "R=$rf",
+                    "mkdir -p \"\$R/proc\" \"\$R/sys\" \"\$R/dev\" \"\$R/dev/pts\" \"\$R/root/workspace\"",
+                    "grep -qs \" \$R/proc \" /proc/mounts || mount -t proc proc \"\$R/proc\"",
+                    "grep -qs \" \$R/sys \" /proc/mounts || mount -t sysfs sysfs \"\$R/sys\"",
+                    "grep -qs \" \$R/dev \" /proc/mounts || mount --bind /dev \"\$R/dev\"",
+                    "grep -qs \" \$R/dev/pts \" /proc/mounts || mount --bind /dev/pts \"\$R/dev/pts\" 2>/dev/null || true",
+                    "grep -qs \" \$R/root/workspace \" /proc/mounts || mount --bind $ws \"\$R/root/workspace\"",
+                    "exec chroot \"\$R\" /usr/bin/env -i $envAssignments /bin/sh -lc ${shSingleQuote(wrappedCmd)}",
+                ).joinToString(" && ")
+                cmdArgs = listOf(resolveSuBinary() ?: "su", "-c", mountScript)
+                backendUsed = "android_chroot"
             }
-            cmdArgs = listOf(shPath, "-c", command)
-            backendUsed = "android_shell_fallback"
+
+            else -> {
+                val prootPath = resolveProotBinary(binDir)
+                if (prootPath.isEmpty()) {
+                    return mapOf(
+                        "exitCode" to 127,
+                        "stdout" to "",
+                        "stderr" to "未找到 PRoot 二进制，请点击「重新下载/修复镜像」自动拉取 PRoot 与 libtalloc",
+                        "backendUsed" to "android_proot",
+                    )
+                }
+                val guestEnvArgs = mutableListOf("/usr/bin/env", "-i")
+                for ((k, v) in cleanEnvPairs) {
+                    guestEnvArgs.add("$k=$v")
+                }
+                val args = mutableListOf(
+                    prootPath,
+                    "-0",
+                    "--link2symlink",
+                    "-r", rootfs.absolutePath,
+                    "-b", "/dev",
+                    "-b", "/proc",
+                    "-b", "/sys",
+                    "-b", "${tmp.absolutePath}:/tmp",
+                    "-b", "${workspace.absolutePath}:/root/workspace",
+                )
+                if (File("/etc/resolv.conf").exists()) {
+                    args.addAll(listOf("-b", "/etc/resolv.conf:/etc/resolv.conf"))
+                }
+                args.addAll(listOf("-w", workingDir))
+                args.addAll(guestEnvArgs)
+                args.addAll(listOf("/bin/sh", "-lc", wrappedCmd))
+                cmdArgs = args
+                backendUsed = "android_proot"
+            }
         }
 
         return try {
@@ -314,13 +550,6 @@ class AgentRuntimeBridge(private val activity: Activity) {
             if (File(binDir).exists()) {
                 val curLd = env["LD_LIBRARY_PATH"]
                 env["LD_LIBRARY_PATH"] = if (curLd.isNullOrBlank()) binDir else "$binDir:$curLd"
-            }
-            extraEnv?.forEach { (k, v) ->
-                val ks = k?.toString()
-                val vs = v?.toString()
-                if (!ks.isNullOrBlank() && vs != null) {
-                    env[ks] = vs
-                }
             }
             if (workspace.exists()) {
                 pb.directory(workspace)
@@ -357,7 +586,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
             )
         } catch (e: Exception) {
             val hint = if (e.message?.contains("Permission denied") == true) {
-                "\n提示：Android ${Build.VERSION.SDK_INT} 对应用数据目录启用了 W^X 限制，可通过 Termux PRoot 或自带 libproot.so 执行。"
+                "\n提示：系统阻止应用目录直接执行二进制，请升级安装 targetSdk 28 版本或切换 Root Chroot/Ruri 模式。"
             } else {
                 ""
             }
@@ -395,6 +624,26 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 proc.destroyForcibly()
             } catch (_: Exception) {}
         }
+        val rf = lastRootfsDir
+        if (rf.isNotBlank() && probeRootSu()) {
+            val suBin = resolveSuBinary() ?: "su"
+            try {
+                if (lastContainerBackend == "ruri") {
+                    val ruriPath = resolveRuriBinary(lastBinDir)
+                    if (ruriPath.isNotEmpty()) {
+                        ProcessBuilder(suBin, "-c", "${shSingleQuote(ruriPath)} -U ${shSingleQuote(rf)}")
+                            .start()
+                            .waitFor(3000L, TimeUnit.MILLISECONDS)
+                    }
+                } else if (lastContainerBackend == "chroot") {
+                    val qRf = shSingleQuote(rf)
+                    val umountCmd = "R=$qRf; umount -l \"\$R/root/workspace\" \"\$R/dev/pts\" \"\$R/dev\" \"\$R/sys\" \"\$R/proc\" 2>/dev/null || true"
+                    ProcessBuilder(suBin, "-c", umountCmd)
+                        .start()
+                        .waitFor(3000L, TimeUnit.MILLISECONDS)
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     private fun startProxyCore(
@@ -406,54 +655,103 @@ class AgentRuntimeBridge(private val activity: Activity) {
         bypassDomains: List<String>,
     ): Boolean {
         stopProxyCore()
+        proxyLogLines.clear()
         val binFile = File(binaryPath)
         val confFile = File(configPath)
-        if (!binFile.exists() || !confFile.exists()) return false
+        if (!binFile.exists() || !confFile.exists()) {
+            appendProxyLog("二进制或配置文件不存在: $binaryPath / $configPath")
+            return false
+        }
         ensureExecutable(binFile.absolutePath)
 
         val confDir = confFile.parentFile?.absolutePath ?: activity.filesDir.absolutePath
-        val args = when (core) {
+        val rawArgs = when (core) {
             "mihomo", "flclash" -> listOf(binFile.absolutePath, "-d", confDir, "-f", confFile.absolutePath)
             "singBox", "nekobox" -> listOf(binFile.absolutePath, "run", "-c", confFile.absolutePath)
             "xray" -> listOf(binFile.absolutePath, "run", "-config", confFile.absolutePath)
             else -> listOf(binFile.absolutePath, "-c", confFile.absolutePath)
         }
 
-        return try {
-            val pb = ProcessBuilder(args)
+        val hasSu = probeRootSu()
+        var effectiveCmd = rawArgs
+        if (transparentProxy && hasSu) {
+            val staged = stageRootBinary(binFile.absolutePath, binFile.name) ?: binFile.absolutePath
+            val rootArgs = listOf(staged) + rawArgs.drop(1)
+            val joined = rootArgs.joinToString(" ") { shSingleQuote(it) }
+            effectiveCmd = listOf(resolveSuBinary() ?: "su", "-c", "cd ${shSingleQuote(confDir)} && exec $joined")
+        }
+
+        fun launchProcess(cmd: List<String>): Process {
+            val pb = ProcessBuilder(cmd)
             pb.directory(File(confDir))
             pb.redirectErrorStream(true)
-            val proc = pb.start()
+            val env = pb.environment()
+            for (k in listOf("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")) {
+                env.remove(k)
+            }
+            return pb.start()
+        }
+
+        return try {
+            var proc: Process
+            try {
+                proc = launchProcess(effectiveCmd)
+            } catch (e: Exception) {
+                if (hasSu && e.message?.contains("Permission denied") == true) {
+                    val staged = stageRootBinary(binFile.absolutePath, binFile.name) ?: binFile.absolutePath
+                    val rootArgs = listOf(staged) + rawArgs.drop(1)
+                    val joined = rootArgs.joinToString(" ") { shSingleQuote(it) }
+                    proc = launchProcess(listOf(resolveSuBinary() ?: "su", "-c", "cd ${shSingleQuote(confDir)} && exec $joined"))
+                } else {
+                    appendProxyLog("启动内核失败: ${e.message}")
+                    return false
+                }
+            }
             proxyCoreProcess = proc
 
-            // Drain process stdout in background so pipe never blocks
             workerExecutor.execute {
-                val buf = ByteArray(2048)
                 try {
-                    val ins = proc.inputStream
-                    while (ins.read(buf) != -1) {
-                        // Discard or drain continuously
+                    proc.inputStream.bufferedReader().useLines { lines ->
+                        for (line in lines) {
+                            appendProxyLog(line)
+                        }
                     }
                 } catch (_: Exception) {}
             }
 
-            if (transparentProxy) {
-                val vpnIntent = Intent(activity, PiliProxyVpnService::class.java).apply {
-                    action = PiliProxyVpnService.ACTION_START_VPN
-                    putExtra(PiliProxyVpnService.EXTRA_MIXED_PORT, mixedPort)
-                    putStringArrayListExtra(
-                        PiliProxyVpnService.EXTRA_BYPASS_DOMAINS,
-                        ArrayList(bypassDomains),
-                    )
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    activity.startForegroundService(vpnIntent)
+            // 等待短暂初始化以捕获秒退错误（端口占用 / YAML 语法错误 / W^X）
+            val exitedEarly = proc.waitFor(450L, TimeUnit.MILLISECONDS)
+            if (exitedEarly) {
+                appendProxyLog("内核进程提前退出 (code=${proc.exitValue()})")
+                proxyCoreProcess = null
+                return false
+            }
+
+            if (transparentProxy && !hasSu) {
+                // 非 Root 无原生 TUN 转发工具时禁止启动空 VpnService 黑洞断网
+                val tun2Socks = File(binFile.parentFile ?: File(confDir), "hev-socks5-tunnel")
+                if (tun2Socks.exists() && tun2Socks.canExecute()) {
+                    val vpnIntent = Intent(activity, PiliProxyVpnService::class.java).apply {
+                        action = PiliProxyVpnService.ACTION_START_VPN
+                        putExtra(PiliProxyVpnService.EXTRA_MIXED_PORT, mixedPort)
+                        putExtra(PiliProxyVpnService.EXTRA_TUN2SOCKS_PATH, tun2Socks.absolutePath)
+                        putStringArrayListExtra(
+                            PiliProxyVpnService.EXTRA_BYPASS_DOMAINS,
+                            ArrayList(bypassDomains),
+                        )
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        activity.startForegroundService(vpnIntent)
+                    } else {
+                        activity.startService(vpnIntent)
+                    }
                 } else {
-                    activity.startService(vpnIntent)
+                    appendProxyLog("提示：未检测到 Root 或 hev-socks5-tunnel，已自动保持应用内独立代理模式以免影响系统整机联网")
                 }
             }
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            appendProxyLog("启动异常: ${e.javaClass.simpleName}: ${e.message}")
             proxyCoreProcess = null
             false
         }

@@ -15,6 +15,7 @@ class PiliProxyVpnService : VpnService() {
         const val ACTION_START_VPN = "com.example.piliplus.action.START_AGENT_VPN"
         const val ACTION_STOP_VPN = "com.example.piliplus.action.STOP_AGENT_VPN"
         const val EXTRA_MIXED_PORT = "mixed_port"
+        const val EXTRA_TUN2SOCKS_PATH = "tun2socks_path"
         const val EXTRA_BYPASS_DOMAINS = "bypass_domains"
         private const val CHANNEL_ID = "piliplus_agent_proxy_vpn"
         private const val NOTIFICATION_ID = 40922
@@ -25,6 +26,7 @@ class PiliProxyVpnService : VpnService() {
     }
 
     private var vpnInterface: ParcelFileDescriptor? = null
+    private var tunForwardProcess: Process? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_VPN) {
@@ -33,9 +35,15 @@ class PiliProxyVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        val mixedPort = intent?.getIntExtra(EXTRA_MIXED_PORT, 7890) ?: 7890
+        val mixedPort = intent?.getIntExtra(EXTRA_MIXED_PORT, 27890) ?: 27890
+        val tun2SocksPath = intent?.getStringExtra(EXTRA_TUN2SOCKS_PATH) ?: ""
+        if (tun2SocksPath.isEmpty() || !java.io.File(tun2SocksPath).canExecute()) {
+            // Never open an unread TUN blackhole that drops all device network packets
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startForegroundNotification(mixedPort)
-        establishTunnel(mixedPort)
+        establishTunnel(mixedPort, tun2SocksPath)
         return START_STICKY
     }
 
@@ -69,31 +77,53 @@ class PiliProxyVpnService : VpnService() {
         }
     }
 
-    private fun establishTunnel(mixedPort: Int) {
+    private fun establishTunnel(mixedPort: Int, tun2SocksPath: String) {
         try {
-            vpnInterface?.close()
+            stopVpnTunnel()
             val builder = Builder()
                 .setSession("PiliPlus-AI-Proxy-$mixedPort")
-                .setMtu(1500)
-                .addAddress("10.0.0.2", 30)
+                .setMtu(8500)
+                .addAddress("198.18.0.1", 30)
                 .addRoute("0.0.0.0", 0)
-                .addDnsServer("223.5.5.5")
-                .addDnsServer("8.8.8.8")
+                .addDnsServer("198.18.0.2")
 
             try {
                 // Exclude self so proxy core sockets bypass TUN loop
                 builder.addDisallowedApplication(packageName)
             } catch (_: Exception) {}
 
-            vpnInterface = builder.establish()
-            isVpnActive = vpnInterface != null
+            val pfd = builder.establish() ?: return
+            vpnInterface = pfd
+            val cfgFile = java.io.File(cacheDir, "hev_socks5_tunnel.yml")
+            cfgFile.writeText(
+                """
+                tunnel:
+                  mtu: 8500
+                socks5:
+                  port: ${mixedPort + 1}
+                  address: 127.0.0.1
+                  udp: 'udp'
+                """.trimIndent(),
+            )
+            tunForwardProcess = ProcessBuilder(
+                tun2SocksPath,
+                cfgFile.absolutePath,
+            ).apply {
+                environment()["TUN_FD"] = pfd.fd.toString()
+            }.start()
+            isVpnActive = true
         } catch (_: Exception) {
+            stopVpnTunnel()
             isVpnActive = false
         }
     }
 
     private fun stopVpnTunnel() {
         isVpnActive = false
+        try {
+            tunForwardProcess?.destroyForcibly()
+        } catch (_: Exception) {}
+        tunForwardProcess = null
         try {
             vpnInterface?.close()
         } catch (_: Exception) {}

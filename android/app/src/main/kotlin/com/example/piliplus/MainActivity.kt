@@ -38,6 +38,8 @@ class MainActivity : AudioServiceActivity() {
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var agentRuntimeBridge: AgentRuntimeBridge? = null
+    private var multitaskChannel: MethodChannel? = null
+    private var pendingMultitaskRoute: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -118,57 +120,64 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
-        MethodChannel(
+        multitaskChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             MULTITASK_WINDOW_CHANNEL
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "enterSystemPip" -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        try {
-                            val params = PictureInPictureParams.Builder()
-                                .setAspectRatio(Rational(16, 9))
-                                .build()
-                            result.success(enterPictureInPictureMode(params))
-                        } catch (_: Exception) {
-                            result.success(false)
-                        }
-                    } else {
-                        result.success(false)
+        ).also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "consumePendingMultitaskRoute" -> {
+                        val pending = pendingMultitaskRoute
+                        pendingMultitaskRoute = null
+                        result.success(pending)
                     }
-                }
-                "launchSystemFreeform" -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        try {
-                            val map = call.arguments as? Map<*, *>
-                            val w = ((map?.get("width") as? Number)?.toInt() ?: 400).coerceIn(260, 1200)
-                            val h = ((map?.get("height") as? Number)?.toInt() ?: 620).coerceIn(280, 1400)
-                            val dm = resources.displayMetrics
-                            val wPx = (w * dm.density).toInt()
-                            val hPx = (h * dm.density).toInt()
-                            val left = (dm.widthPixels - wPx - (24 * dm.density).toInt()).coerceAtLeast(16)
-                            val top = (64 * dm.density).toInt()
-                            val opts = ActivityOptions.makeBasic()
-                            opts.launchBounds = Rect(left, top, left + wPx, top + hPx)
-                            val launchIntent = Intent(this, MainActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-                                putExtra("multitask_route", map?.get("route")?.toString() ?: "/")
+                    "enterSystemPip" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try {
+                                val params = PictureInPictureParams.Builder()
+                                    .setAspectRatio(Rational(16, 9))
+                                    .build()
+                                result.success(enterPictureInPictureMode(params))
+                            } catch (_: Exception) {
+                                result.success(false)
                             }
-                            startActivity(launchIntent, opts.toBundle())
-                            result.success(true)
-                        } catch (_: Exception) {
+                        } else {
                             result.success(false)
                         }
-                    } else {
-                        result.success(false)
                     }
+                    "launchSystemFreeform" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            try {
+                                val map = call.arguments as? Map<*, *>
+                                val w = ((map?.get("width") as? Number)?.toInt() ?: 400).coerceIn(260, 1200)
+                                val h = ((map?.get("height") as? Number)?.toInt() ?: 620).coerceIn(280, 1400)
+                                val dm = resources.displayMetrics
+                                val wPx = (w * dm.density).toInt()
+                                val hPx = (h * dm.density).toInt()
+                                val left = (dm.widthPixels - wPx - (24 * dm.density).toInt()).coerceAtLeast(16)
+                                val top = (64 * dm.density).toInt()
+                                val opts = ActivityOptions.makeBasic()
+                                opts.launchBounds = Rect(left, top, left + wPx, top + hPx)
+                                val launchIntent = Intent(this, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                                    putExtra("multitask_route", map?.get("route")?.toString() ?: "/")
+                                }
+                                startActivity(launchIntent, opts.toBundle())
+                                result.success(true)
+                            } catch (_: Exception) {
+                                result.success(false)
+                            }
+                        } else {
+                            result.success(false)
+                        }
+                    }
+                    "isInMultiWindowMode" -> {
+                        result.success(
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
+                        )
+                    }
+                    else -> result.notImplemented()
                 }
-                "isInMultiWindowMode" -> {
-                    result.success(
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
-                    )
-                }
-                else -> result.notImplemented()
             }
         }
     }
@@ -543,9 +552,23 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialRoute = intent?.getStringExtra("multitask_route")
+        if (!initialRoute.isNullOrBlank() && initialRoute != "/") {
+            pendingMultitaskRoute = initialRoute
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =
                 LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val route = intent.getStringExtra("multitask_route")
+        if (!route.isNullOrBlank() && route != "/") {
+            pendingMultitaskRoute = route
+            multitaskChannel?.invokeMethod("onMultitaskRoute", route)
         }
     }
 
@@ -570,6 +593,7 @@ class MainActivity : AudioServiceActivity() {
     override fun onDestroy() {
         agentRuntimeBridge?.dispose()
         agentRuntimeBridge = null
+        multitaskChannel = null
         ioExecutor.shutdown()
         super.onDestroy()
     }

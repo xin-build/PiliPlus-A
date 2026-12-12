@@ -32,6 +32,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/motion_utils.dart';
@@ -1731,6 +1732,176 @@ proxies:
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 1));
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'Round-6: Container backends, WSL UTF-16LE decoder, proxy schema, CIDR & theme icon mappings',
+      () async {
+        // 1. ContainerAndroidBackend & UTF-16LE WSL output decoder
+        final chrootCfg = ContainerConfig(
+          androidBackend: ContainerAndroidBackend.chroot,
+          customRuriUrl: 'https://mirror.example.com/ruri.tar',
+        );
+        final roundTripCfg = ContainerConfig.fromJson(chrootCfg.toJson());
+        expect(roundTripCfg.androidBackend, ContainerAndroidBackend.chroot);
+        expect(roundTripCfg.customRuriUrl, 'https://mirror.example.com/ruri.tar');
+        expect(
+          DebianContainerService.decodeWslBytesForTest([
+            0xFF,
+            0xFE,
+            0x57,
+            0x00,
+            0x53,
+            0x00,
+            0x4C,
+            0x00,
+          ]),
+          'WSL',
+        );
+
+        // 2. GithubMirror raw/custom rewrite + DNS safe defaults
+        expect(
+          GithubMirror.ghproxy.rewriteUrl(
+            'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs',
+          ),
+          'https://gh-proxy.com/https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs',
+        );
+        expect(
+          GithubMirror.custom.rewriteUrl(
+            'https://github.com/RuriOSS/ruri/releases/download/v3.9.5/aarch64.tar',
+            customPrefix: 'https://custom-proxy.example/',
+          ),
+          'https://custom-proxy.example/https://github.com/RuriOSS/ruri/releases/download/v3.9.5/aarch64.tar',
+        );
+        expect(
+          ProxyDnsConfig.defaultNameserverPolicy.keys.any(
+            (k) => k.startsWith('geosite:'),
+          ),
+          isFalse,
+        );
+
+        // 3. CIDR bypass IPv4/IPv6 + subscription nested flow + JSON + SSR + malformed URI
+        expect(
+          AgentProxyService.matchesBypassHostForTest(
+            '192.168.12.34',
+            AgentProxyConfig.defaultBypassDomains,
+          ),
+          isTrue,
+        );
+        expect(
+          AgentProxyService.matchesBypassHostForTest(
+            '10.9.8.7',
+            AgentProxyConfig.defaultBypassDomains,
+          ),
+          isTrue,
+        );
+        expect(
+          AgentProxyService.matchesBypassHostForTest(
+            '1.1.1.1',
+            AgentProxyConfig.defaultBypassDomains,
+          ),
+          isFalse,
+        );
+
+        const nestedFlowYaml = '''
+proxies:
+  - {name: "NestedWS", type: vless, server: ws.example.com, port: 443, tls: true, network: ws, ws-opts: {path: "/ws", headers: {Host: "cdn.example.com"}}, reality-opts: {public-key: "pub123", short-id: "ab"}}
+''';
+        final flowNodes = AgentProxyService.parseSubscriptionContent(
+          nestedFlowYaml,
+        );
+        expect(flowNodes.length, 1);
+        expect(flowNodes.single.name, 'NestedWS');
+        expect((flowNodes.single.params['ws-opts'] as Map)['path'], '/ws');
+
+        final malformedOk = AgentProxyService.parseSubscriptionContent(
+          'vless://11111111-2222-3333-4444-555555555555@v.example.com:443#100%Node',
+        );
+        expect(malformedOk.length, 1);
+
+        // 4. Modern sing-box 1.12+/1.14 config generation (no deprecated block/dns outbounds)
+        final proxy = AgentProxyService.instance;
+        final prev = proxy.config.value;
+        addTearDown(() => proxy.updateConfig((_) => prev));
+        await proxy.updateConfig(
+          (_) => AgentProxyConfig(
+            enabled: true,
+            activeCore: ProxyCoreKind.singBox,
+            nodes: flowNodes,
+            activeNodeId: flowNodes.single.id,
+            rules: const [
+              ProxyRule(
+                id: 'r_cn',
+                type: ProxyRuleType.geosite,
+                pattern: 'cn',
+                target: ProxyRuleTarget.direct,
+              ),
+              ProxyRule(
+                id: 'r_ads',
+                type: ProxyRuleType.domainSuffix,
+                pattern: 'ads.example.com',
+                target: ProxyRuleTarget.reject,
+              ),
+            ],
+          ),
+        );
+        final sbDoc = jsonDecode(
+          proxy.generateCoreConfigContent(ProxyCoreKind.singBox),
+        ) as Map<String, dynamic>;
+        final sbOutTypes = (sbDoc['outbounds'] as List)
+            .whereType<Map>()
+            .map((m) => m['type'])
+            .toList();
+        expect(sbOutTypes, isNot(contains('block')));
+        expect(sbOutTypes, isNot(contains('dns')));
+        final sbRoute = sbDoc['route'] as Map<String, dynamic>;
+        expect(sbRoute['rule_set'], isA<List>());
+        expect(sbRoute['default_domain_resolver'], 'local-dns');
+        expect(
+          (sbRoute['rules'] as List).any(
+            (r) => r is Map && r['action'] == 'sniff',
+          ),
+          isTrue,
+        );
+        expect(
+          (sbRoute['rules'] as List).any(
+            (r) => r is Map && r['action'] == 'reject',
+          ),
+          isTrue,
+        );
+        final vlessOut = (sbDoc['outbounds'] as List)
+            .whereType<Map>()
+            .firstWhere((m) => m['tag'] == 'NestedWS');
+        expect((vlessOut['tls'] as Map)['utls'], isA<Map>());
+
+        // 5. All 14 previously-unmapped tokens + attach_file_rounded map cleanly
+        for (final icon in const [
+          Icons.vpn_lock_rounded,
+          Icons.pause_circle_outline_rounded,
+          Icons.sd_storage_outlined,
+          Icons.health_and_safety_outlined,
+          Icons.playlist_add_check_rounded,
+          Icons.power_settings_new_rounded,
+          Icons.settings_ethernet_rounded,
+          Icons.update_rounded,
+          Icons.dns_rounded,
+          Icons.fit_screen_rounded,
+          Icons.crop_free_rounded,
+          Icons.replay_rounded,
+          Icons.image_rounded,
+          Icons.hide_image_outlined,
+          Icons.attach_file_rounded,
+        ]) {
+          expect(
+            AppThemeIcons.roleForIconData(icon),
+            isNotNull,
+            reason: 'Icon $icon should map to an AppIconRole',
+          );
+        }
+
+        // 6. AnalyticsSharePoster defaults to PosterThemeStyle.followApp
+        expect(PosterThemeStyle.values.first, PosterThemeStyle.followApp);
       },
     );
   });

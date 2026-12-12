@@ -9,6 +9,8 @@ import 'package:PiliPlus/models_new/video/video_tag/data.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/pgc_review/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
@@ -57,12 +59,9 @@ class _IntroDetailState extends State<PgcIntroPanel>
           Row(
             children: [
               Expanded(
-                child: TabBar(
+                child: DesignTabBar(
                   controller: _tabController,
-                  dividerHeight: 0,
                   isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  dividerColor: Colors.transparent,
                   tabs: const [
                     Tab(text: '详情'),
                     Tab(text: '点评'),
@@ -78,7 +77,7 @@ class _IntroDetailState extends State<PgcIntroPanel>
               ),
               IconButton(
                 tooltip: '关闭',
-                icon: const Icon(Icons.close, size: 20),
+                icon: const DesignThemeIcon(role: AppIconRole.close, size: 20),
                 onPressed: Get.back,
               ),
               const SizedBox(width: 2),

@@ -13,8 +13,8 @@ import 'package:PiliPlus/models_new/video/video_tag/data.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
-import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/partition_utils.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -40,12 +40,11 @@ class VideoDetailedStatsSheet extends StatefulWidget {
     required VideoDetailData videoDetail,
   }) {
     final analytics = VideoDetailedAnalytics.fromVideoDetail(videoDetail);
-    return showModalBottomSheet<void>(
+    return showDesignBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      sheetAnimationStyle: AppMotion.sheetAnimStyle,
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.86,
         child: VideoDetailedStatsSheet(
@@ -581,8 +580,7 @@ class _VideoDetailedStatsSheetState extends State<VideoDetailedStatsSheet> {
             runSpacing: 6,
             children: _tags
                 .map(
-                  (t) => ActionChip(
-                    visualDensity: VisualDensity.compact,
+                  (t) => DesignActionChip(
                     label: Text('# ${t.tagName}'),
                     onPressed: () {
                       Get.toNamed(

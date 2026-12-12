@@ -3,6 +3,7 @@ import 'dart:async' show Timer, unawaited;
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/multitask/multitask_overlay.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
@@ -101,6 +102,7 @@ class _MallPageState extends State<MallPage>
   LoadingState<TogetherWatchRoomInfo?> _roomState = const Success(null);
   bool _creatingRoom = false;
   bool _createOpenRoom = true;
+  bool _routeInitialized = false;
   List<FreyaTabItem> _freyaTabs = const [];
   int? _selectedFreyaTabType;
   LoadingState<List<FreyaMovieItem>> _freyaMoviesState = const Success([]);
@@ -108,28 +110,44 @@ class _MallPageState extends State<MallPage>
   @override
   void initState() {
     super.initState();
-    final args = Get.arguments is Map ? Get.arguments as Map : const {};
-    final startTab = int.tryParse(Get.parameters['tab'] ?? '') ??
+    _tabCtr = TabController(
+      length: 5,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 4),
+      animationDuration: AppMotion.tabDuration,
+    );
+    _activeShopId = widget.initialShopId;
+    _activeShopName = widget.initialShopName;
+    _searchTextCtr.text = widget.initialKeyword ?? '手办';
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_routeInitialized) return;
+    _routeInitialized = true;
+    final rawArgs = RouteScope.argumentsOf(context);
+    final args = rawArgs is Map ? rawArgs : const {};
+    final params = RouteScope.parametersOf(context);
+    final startTab = int.tryParse(params['tab'] ?? '') ??
         (args['tab'] is int ? args['tab'] as int : widget.initialTab);
     final initKw =
-        Get.parameters['keyword'] ?? args['keyword']?.toString() ?? widget.initialKeyword;
+        params['keyword'] ?? args['keyword']?.toString() ?? widget.initialKeyword;
     _activeShopId =
-        Get.parameters['shopId'] ?? args['shopId']?.toString() ?? widget.initialShopId;
+        params['shopId'] ?? args['shopId']?.toString() ?? widget.initialShopId;
     _activeShopName =
-        Get.parameters['shopName'] ?? args['shopName']?.toString() ?? widget.initialShopName;
+        params['shopName'] ?? args['shopName']?.toString() ?? widget.initialShopName;
 
     final resolvedTab = (_activeShopId != null && _activeShopId!.isNotEmpty) ||
             (initKw != null && initKw.isNotEmpty)
         ? 1
         : startTab.clamp(0, 4);
-
-    _tabCtr = TabController(
-      length: 5,
-      vsync: this,
-      initialIndex: resolvedTab,
-      animationDuration: AppMotion.tabDuration,
-    );
-    _searchTextCtr.text = initKw ?? '手办';
+    if (_tabCtr.index != resolvedTab) {
+      _tabCtr.index = resolvedTab;
+    }
+    if (initKw != null && initKw.isNotEmpty) {
+      _searchTextCtr.text = initKw;
+    }
 
     if (widget.injectedFeed != null) {
       _feedState = Success(widget.injectedFeed!);
@@ -174,7 +192,7 @@ class _MallPageState extends State<MallPage>
       _freyaMoviesState = Success(widget.injectedFreyaMovies!);
     }
     final initItemsId = int.tryParse(
-      Get.parameters['itemsId'] ?? args['itemsId']?.toString() ?? '',
+      params['itemsId'] ?? args['itemsId']?.toString() ?? '',
     );
     if (initItemsId != null && initItemsId > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -56,6 +56,8 @@ class AgentProxyService {
   Process? _desktopProcess;
   StreamSubscription<String>? _stdoutSub;
   StreamSubscription<String>? _stderrSub;
+  Timer? _overviewTimer;
+  bool _reloadingCore = false;
 
   String get _baseDir {
     final support = appSupportDirPath.isNotEmpty
@@ -99,7 +101,17 @@ class AgentProxyService {
     if (!forLinuxContainer && !forMcp && !cfg.applyToAiAgent) return const {};
     final httpUrl = 'http://127.0.0.1:$effectiveMixedPort';
     final socksUrl = 'socks5://127.0.0.1:$effectiveSocksPort';
-    final noProxy = cfg.bypassDomains.join(',');
+    final noProxyTokens = <String>{'localhost', '127.0.0.1', '::1'};
+    for (final raw in cfg.bypassDomains) {
+      final t = raw.trim();
+      if (t.isEmpty) continue;
+      if (t.startsWith('*.') || t.startsWith('+.')) {
+        noProxyTokens.add('.${t.substring(2)}');
+      } else {
+        noProxyTokens.add(t);
+      }
+    }
+    final noProxy = noProxyTokens.join(',');
     return {
       'HTTP_PROXY': httpUrl,
       'HTTPS_PROXY': httpUrl,
@@ -112,6 +124,44 @@ class AgentProxyService {
     };
   }
 
+  static bool _matchesIpCidr(String host, String cidr) {
+    final slashIdx = cidr.indexOf('/');
+    if (slashIdx <= 0) return false;
+    final prefixLen = int.tryParse(cidr.substring(slashIdx + 1).trim());
+    if (prefixLen == null || prefixLen < 0) return false;
+    final cleanHost = host.startsWith('[') && host.endsWith(']')
+        ? host.substring(1, host.length - 1)
+        : host;
+    final hostAddr = InternetAddress.tryParse(cleanHost);
+    final netAddr = InternetAddress.tryParse(cidr.substring(0, slashIdx).trim());
+    if (hostAddr == null ||
+        netAddr == null ||
+        hostAddr.type != netAddr.type) {
+      return false;
+    }
+    final hBytes = hostAddr.rawAddress;
+    final nBytes = netAddr.rawAddress;
+    final maxBits = hBytes.length * 8;
+    if (prefixLen > maxBits) return false;
+    final fullBytes = prefixLen ~/ 8;
+    for (var i = 0; i < fullBytes; i++) {
+      if (hBytes[i] != nBytes[i]) return false;
+    }
+    final remBits = prefixLen % 8;
+    if (remBits > 0) {
+      final mask = (0xFF << (8 - remBits)) & 0xFF;
+      if ((hBytes[fullBytes] & mask) != (nBytes[fullBytes] & mask)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool matchesBypassHostForTest(
+    String rawHost,
+    List<String> bypassDomains,
+  ) => _matchesBypassHost(rawHost, bypassDomains);
+
   static bool _matchesBypassHost(String rawHost, List<String> bypassDomains) {
     final host = rawHost.toLowerCase().trim();
     if (host.isEmpty ||
@@ -123,6 +173,10 @@ class AgentProxyService {
     for (final rawRule in bypassDomains) {
       final rule = rawRule.toLowerCase().trim();
       if (rule.isEmpty) continue;
+      if (rule.contains('/')) {
+        if (_matchesIpCidr(host, rule)) return true;
+        continue;
+      }
       if (rule.startsWith('*.') || rule.startsWith('+.')) {
         final suffix = rule.substring(2);
         if (host == suffix || host.endsWith('.$suffix')) return true;
@@ -131,6 +185,62 @@ class AgentProxyService {
       }
     }
     return false;
+  }
+
+  /// 计算指定 [uri] 在当前隔离代理下的 `HttpClient.findProxy` 指令
+  String resolveProxyDirective(
+    Uri uri, {
+    bool forLinuxContainer = false,
+    bool forMcp = false,
+    bool respectSystemProxy = false,
+  }) {
+    final cfg = config.value;
+    final scopeEnabled = forLinuxContainer
+        ? cfg.applyToLinuxContainer
+        : (forMcp ? cfg.applyToMcp : cfg.applyToAiAgent);
+    if (cfg.enabled &&
+        isRunning.value &&
+        scopeEnabled &&
+        !_matchesBypassHost(uri.host, cfg.bypassDomains)) {
+      return 'PROXY 127.0.0.1:$effectiveMixedPort';
+    }
+    if (respectSystemProxy &&
+        !cfg.advanced.bypassHostSystemProxy &&
+        Pref.enableSystemProxy &&
+        Pref.systemProxyHost.isNotEmpty &&
+        int.tryParse(Pref.systemProxyPort) != null &&
+        !_matchesBypassHost(uri.host, cfg.bypassDomains)) {
+      return 'PROXY ${Pref.systemProxyHost}:${Pref.systemProxyPort}';
+    }
+    if (cfg.advanced.bypassHostSystemProxy || (cfg.enabled && isRunning.value)) {
+      return 'DIRECT';
+    }
+    return 'DIRECT';
+  }
+
+  /// 为已有 [Dio] 实例挂载动态读取当前代理状态的适配器
+  static Dio attachDynamicProxyAdapter(
+    Dio dio, {
+    bool respectSystemProxy = false,
+    bool forLinuxContainer = false,
+    bool forMcp = false,
+  }) {
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final client = HttpClient();
+        client.findProxy = (uri) => instance.resolveProxyDirective(
+          uri,
+          forLinuxContainer: forLinuxContainer,
+          forMcp: forMcp,
+          respectSystemProxy: respectSystemProxy,
+        );
+        if (respectSystemProxy && Pref.badCertificateCallback) {
+          client.badCertificateCallback = (_, _, _) => true;
+        }
+        return client;
+      },
+    );
+    return dio;
   }
 
   /// 为 AI Agent / MCP / 容器下载构建严格绑定内置代理的 Dio 实例（不随本机代理冲突）
@@ -144,28 +254,12 @@ class AgentProxyService {
     final scopeEnabled = forLinuxContainer
         ? cfg.applyToLinuxContainer
         : (forMcp ? cfg.applyToMcp : cfg.applyToAiAgent);
-    if (cfg.enabled && isRunning.value && scopeEnabled) {
-      final hostPort = '127.0.0.1:$effectiveMixedPort';
-      final bypass = cfg.bypassDomains;
-      dio.httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () {
-          final client = HttpClient();
-          client.findProxy = (uri) {
-            if (_matchesBypassHost(uri.host, bypass)) {
-              return 'DIRECT';
-            }
-            return 'PROXY $hostPort';
-          };
-          return client;
-        },
-      );
-    } else if (cfg.advanced.bypassHostSystemProxy) {
-      dio.httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () {
-          final client = HttpClient();
-          client.findProxy = (_) => 'DIRECT';
-          return client;
-        },
+    if ((cfg.enabled && isRunning.value && scopeEnabled) ||
+        cfg.advanced.bypassHostSystemProxy) {
+      return attachDynamicProxyAdapter(
+        dio,
+        forLinuxContainer: forLinuxContainer,
+        forMcp: forMcp,
       );
     }
     return dio;
@@ -231,19 +325,45 @@ class AgentProxyService {
         : '未启用（默认关闭）';
   }
 
+  Future<void> _reloadRunningCore({bool allowRestart = true}) async {
+    if (!isRunning.value || _reloadingCore) return;
+    final confFile = await _writeRuntimeConfigFile(
+      mixedPort: runtimeMixedPort.value,
+      socksPort: runtimeSocksPort.value,
+      controllerPort: runtimeControllerPort.value,
+      dnsPort: runtimeDnsPort.value,
+    );
+    final cfg = config.value;
+    if (cfg.activeCore.usesMihomoEngine) {
+      try {
+        final resp = await _controllerDio().put<dynamic>(
+          '/configs',
+          queryParameters: {'force': true},
+          data: {'path': confFile.path, 'payload': ''},
+        );
+        if ((resp.statusCode ?? 500) < 300) {
+          _appendLog('已热重载 ${cfg.activeCore.label} 运行配置');
+          unawaited(fetchControllerOverview());
+          return;
+        }
+      } catch (_) {}
+    }
+    if (allowRestart && (_desktopProcess != null || Platform.isAndroid)) {
+      _reloadingCore = true;
+      try {
+        await startProxy();
+      } finally {
+        _reloadingCore = false;
+      }
+    }
+  }
+
   Future<void> updateConfig(
     AgentProxyConfig Function(AgentProxyConfig current) updater,
   ) async {
     final next = updater(config.value);
     await _saveConfig(next);
-    if (isRunning.value) {
-      await _writeRuntimeConfigFile(
-        mixedPort: runtimeMixedPort.value,
-        socksPort: runtimeSocksPort.value,
-        controllerPort: runtimeControllerPort.value,
-        dnsPort: runtimeDnsPort.value,
-      );
-    }
+    await _reloadRunningCore(allowRestart: true);
   }
 
   Future<void> setIsolationMode(ProxyIsolationMode mode) async {
@@ -342,6 +462,9 @@ class AgentProxyService {
           lower.endsWith('.msi') ||
           lower.endsWith('.appimage') ||
           lower.endsWith('.pkg.tar.zst') ||
+          lower.startsWith('sfa-') ||
+          lower.startsWith('sfi-') ||
+          lower.startsWith('sfl-') ||
           lower.contains('-setup.exe') ||
           lower.contains('sha256sums') ||
           lower.contains('metadata')) {
@@ -409,14 +532,29 @@ class AgentProxyService {
 
   Future<({String tag, List<Map<String, dynamic>> assets, String publishedAt})?>
   _fetchGithubReleaseViaHtml(Dio dio, String repo) async {
-    final latestUrl = config.value.githubMirror.rewriteUrl(
-      'https://github.com/$repo/releases/latest',
+    final rawLatestUrl = 'https://github.com/$repo/releases/latest';
+    final mirrorLatestUrl = config.value.githubMirror.rewriteUrl(
+      rawLatestUrl,
       customPrefix: config.value.customGithubMirrorPrefix,
     );
-    final resp = await dio.get<String>(
-      latestUrl,
-      options: Options(responseType: ResponseType.plain),
-    );
+    Response<String>? resp;
+    for (final candidate in {rawLatestUrl, mirrorLatestUrl}) {
+      try {
+        final r = await dio.get<String>(
+          candidate,
+          options: Options(
+            responseType: ResponseType.plain,
+            validateStatus: (_) => true,
+            headers: const {'Accept': 'text/html,application/xhtml+xml'},
+          ),
+        );
+        if ((r.statusCode ?? 500) < 400 && (r.data?.isNotEmpty ?? false)) {
+          resp = r;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (resp == null) return null;
     final html = resp.data ?? '';
     var tag = '';
     final redirectPath = resp.realUri.path;
@@ -425,31 +563,56 @@ class AgentProxyService {
     }
     if (tag.isEmpty) {
       final m = RegExp(
-        '/${RegExp.escape(repo)}/releases/tag/([^"\'\\s<>]+)',
+        '/${RegExp.escape(repo)}/releases/tag/([^"\'\\s<>?]+)',
       ).firstMatch(html);
       if (m != null) tag = m.group(1)!.trim();
     }
     if (tag.isEmpty) return null;
 
-    final expUrl = config.value.githubMirror.rewriteUrl(
-      'https://github.com/$repo/releases/expanded_assets/$tag',
+    final rawExpUrl = 'https://github.com/$repo/releases/expanded_assets/$tag';
+    final mirrorExpUrl = config.value.githubMirror.rewriteUrl(
+      rawExpUrl,
       customPrefix: config.value.customGithubMirrorPrefix,
     );
-    final expResp = await dio.get<String>(
-      expUrl,
-      options: Options(responseType: ResponseType.plain),
-    );
-    final expHtml = expResp.data ?? '';
+    var expHtml = '';
+    for (final candidate in {rawExpUrl, mirrorExpUrl}) {
+      try {
+        final expResp = await dio.get<String>(
+          candidate,
+          options: Options(
+            responseType: ResponseType.plain,
+            validateStatus: (_) => true,
+            headers: const {'Accept': 'text/html,application/xhtml+xml'},
+          ),
+        );
+        if ((expResp.statusCode ?? 500) < 400 &&
+            (expResp.data?.contains('/releases/download/') ?? false)) {
+          expHtml = expResp.data!;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (expHtml.isEmpty && html.contains('/releases/download/')) {
+      expHtml = html;
+    }
+
     final hrefExp = RegExp(
-      'href="(/[^"]*/releases/download/[^"]+)"',
+      r'''href=["']((?:https?://[^"']+)?/[^"']*/releases/download/[^"']+)["']''',
     );
+    final seenNames = <String>{};
     final assets = <Map<String, dynamic>>[];
     for (final m in hrefExp.allMatches(expHtml)) {
-      final path = m.group(1)!;
-      final name = Uri.decodeComponent(path.split('/').last);
+      final rawHref = m.group(1)!.replaceAll('&amp;', '&').trim();
+      final fullUrl = rawHref.startsWith('http')
+          ? rawHref
+          : 'https://github.com$rawHref';
+      final pathOnly = Uri.tryParse(fullUrl)?.path ?? fullUrl;
+      final lastSeg = pathOnly.split('/').last;
+      final name = _safeDecodeComponent(lastSeg);
+      if (name.isEmpty || !seenNames.add(name)) continue;
       assets.add({
         'name': name,
-        'browser_download_url': 'https://github.com$path',
+        'browser_download_url': fullUrl,
         'size': 0,
       });
     }
@@ -513,7 +676,15 @@ class AgentProxyService {
         assets,
         archOverride: effectiveArch,
       );
-      final rawDownload = picked?['browser_download_url']?.toString() ?? '';
+      if (picked == null) {
+        return (
+          info: null,
+          hasUpdate: false,
+          error:
+              '当前平台 (${_currentTargetOsToken()}/$effectiveArch) 在 $repo ($tag) 中未提供可直接运行的二进制包',
+        );
+      }
+      final rawDownload = picked['browser_download_url']?.toString() ?? '';
       final rewrittenDownload = cfg.githubMirror.rewriteUrl(
         rawDownload,
         customPrefix: cfg.customGithubMirrorPrefix,
@@ -521,11 +692,9 @@ class AgentProxyService {
       final info = CoreReleaseInfo(
         core: core,
         tagName: tag,
-        assetName: picked?['name']?.toString() ?? '${core.name}-$tag',
-        downloadUrl: rewrittenDownload.isNotEmpty
-            ? rewrittenDownload
-            : 'https://github.com/$repo/releases/tag/$tag',
-        sizeBytes: (picked?['size'] as num?)?.toInt() ?? 0,
+        assetName: picked['name']?.toString() ?? '${core.name}-$tag',
+        downloadUrl: rewrittenDownload,
+        sizeBytes: (picked['size'] as num?)?.toInt() ?? 0,
         publishedAt: publishedAt,
         body: body,
         resolvedRepo: repo,
@@ -544,6 +713,12 @@ class AgentProxyService {
     ProxyCoreKind core, {
     String? archOverride,
   }) async {
+    if (Platform.isIOS) {
+      const msg = 'iOS 系统沙盒禁止执行外部代理内核二进制，需集成 PacketTunnel Extension 后使用';
+      statusMessage.value = msg;
+      _appendLog(msg);
+      return (ok: false, message: msg);
+    }
     if (isDownloading.value) {
       return (ok: false, message: '已有内核正在下载中');
     }
@@ -554,6 +729,8 @@ class AgentProxyService {
         '正在检测 ${core.label} (${core.effectiveDownloadRepo} · $targetArch)...';
     _appendLog(statusMessage.value);
 
+    File? archiveFile;
+    File? installedBin;
     try {
       final check = await checkCoreUpdate(core, archOverride: targetArch);
       final info = check.info;
@@ -569,6 +746,7 @@ class AgentProxyService {
         dir.createSync(recursive: true);
       }
       final archivePath = p.join(dir.path, info.assetName);
+      archiveFile = File(archivePath);
 
       final dio = _createDio(allowProxy: isRunning.value);
       statusMessage.value = '正在下载 ${info.assetName}...';
@@ -582,25 +760,40 @@ class AgentProxyService {
         },
       );
 
-      final installedBin = await _extractCoreArchive(
+      if (archiveFile.existsSync() && archiveFile.lengthSync() < 64 * 1024) {
+        final head = utf8.decode(
+          await archiveFile.openRead(0, 64).expand((x) => x).toList(),
+          allowMalformed: true,
+        ).trimLeft();
+        if (head.startsWith('<') || head.startsWith('{')) {
+          throw StateError('下载内容非有效内核二进制（镜像限流或返回错误页面）');
+        }
+      }
+
+      installedBin = await _extractCoreArchive(
         core: core,
-        archiveFile: File(archivePath),
+        archiveFile: archiveFile,
         targetDir: dir,
       );
 
       if (Platform.isAndroid) {
-        try {
-          await _channel.invokeMethod<bool>('prepareCoreBinary', {
-            'path': installedBin.path,
-          });
-        } catch (_) {}
+        final prepOk = await _channel.invokeMethod<bool>('prepareCoreBinary', {
+          'path': installedBin.path,
+        });
+        if (prepOk == false) {
+          throw StateError('Android 未能设置可执行权限 (prepareCoreBinary 返回 false)');
+        }
       } else if (!Platform.isWindows) {
-        try {
-          await Process.run('chmod', ['+x', installedBin.path]);
-        } catch (_) {}
+        final chmodRes = await Process.run('chmod', ['+x', installedBin.path]);
+        if (chmodRes.exitCode != 0) {
+          _appendLog('chmod +x 警告: ${chmodRes.stderr}');
+        }
       }
 
       final size = installedBin.existsSync() ? installedBin.lengthSync() : 0;
+      if (size <= 0) {
+        throw StateError('解压后的内核二进制为空');
+      }
       final nextCores = Map<String, InstalledCoreRecord>.from(
         config.value.installedCores,
       );
@@ -627,8 +820,51 @@ class AgentProxyService {
       _appendLog(statusMessage.value);
       return (ok: false, message: statusMessage.value);
     } finally {
+      if (archiveFile != null &&
+          installedBin?.path != archiveFile.path &&
+          archiveFile.existsSync()) {
+        try {
+          await archiveFile.delete();
+        } catch (_) {}
+      }
       isDownloading.value = false;
     }
+  }
+
+  static bool _isCoreBinaryCandidate(
+    String fileName,
+    ProxyCoreKind core,
+  ) {
+    final lower = fileName.toLowerCase();
+    const ignoredExts = [
+      '.md',
+      '.txt',
+      '.service',
+      '.json',
+      '.yaml',
+      '.yml',
+      '.sig',
+      '.sha256',
+      '.asc',
+      '.license',
+      '.1',
+      '.desktop',
+      '.dat',
+    ];
+    if (ignoredExts.any(lower.endsWith)) return false;
+    if (core.usesMihomoEngine) {
+      return lower == 'mihomo' ||
+          lower == 'mihomo.exe' ||
+          lower == 'clash' ||
+          lower == 'clash.exe' ||
+          (lower.startsWith('mihomo') && !lower.contains('license'));
+    }
+    if (core.usesSingBoxEngine) {
+      return lower == 'sing-box' ||
+          lower == 'sing-box.exe' ||
+          lower.startsWith('sing-box');
+    }
+    return lower == 'xray' || lower == 'xray.exe';
   }
 
   Future<File> _extractCoreArchive({
@@ -638,59 +874,59 @@ class AgentProxyService {
   }) async {
     final lower = archiveFile.path.toLowerCase();
     final exeSuffix = Platform.isWindows ? '.exe' : '';
-    final expectedNames = core.usesMihomoEngine
-        ? ['mihomo$exeSuffix', 'clash$exeSuffix']
-        : (core.usesSingBoxEngine
-              ? ['sing-box$exeSuffix']
-              : ['xray$exeSuffix']);
+    final canonicalName = core.usesMihomoEngine
+        ? 'mihomo$exeSuffix'
+        : (core.usesSingBoxEngine ? 'sing-box$exeSuffix' : 'xray$exeSuffix');
+    final outFile = File(p.join(targetDir.path, canonicalName));
 
     if (lower.endsWith('.zip')) {
       final bytes = await archiveFile.readAsBytes();
       final archive = ZipDecoder().decodeBytes(bytes);
-      File? mainBin;
+      ArchiveFile? picked;
       for (final file in archive) {
-        if (!file.isFile) continue;
+        if (!file.isFile || file.isSymbolicLink || file.size == 0) continue;
         final base = p.basename(file.name);
-        final outFile = File(p.join(targetDir.path, base));
-        await outFile.writeAsBytes(file.content as List<int>);
+        if (!_isCoreBinaryCandidate(base, core)) continue;
+        picked = file;
         final baseLower = base.toLowerCase();
-        if (baseLower.contains('mihomo') ||
-            baseLower.contains('sing-box') ||
-            baseLower == 'xray' ||
-            baseLower == 'xray.exe') {
-          mainBin = outFile;
-        }
+        if (baseLower == canonicalName) break;
       }
-      if (mainBin != null) return mainBin;
+      if (picked != null) {
+        await outFile.writeAsBytes(picked.content as List<int>);
+        return outFile;
+      }
+      throw StateError('ZIP 压缩包内未找到 ${core.label} 可执行二进制');
     } else if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
       final gzBytes = await archiveFile.readAsBytes();
       final tarBytes = GZipDecoder().decodeBytes(gzBytes);
       final archive = TarDecoder().decodeBytes(tarBytes);
-      File? mainBin;
+      ArchiveFile? picked;
       for (final file in archive) {
-        if (!file.isFile) continue;
+        if (!file.isFile || file.isSymbolicLink || file.size == 0) continue;
         final base = p.basename(file.name);
-        final baseLower = base.toLowerCase();
-        if (baseLower.contains('mihomo') ||
-            baseLower.contains('sing-box') ||
-            baseLower == 'xray' ||
-            baseLower == 'xray.exe') {
-          final outFile = File(p.join(targetDir.path, expectedNames.first));
-          await outFile.writeAsBytes(file.content as List<int>);
-          mainBin = outFile;
-          break;
-        }
+        if (!_isCoreBinaryCandidate(base, core)) continue;
+        picked = file;
+        if (base.toLowerCase() == canonicalName) break;
       }
-      if (mainBin != null) return mainBin;
+      if (picked != null) {
+        await outFile.writeAsBytes(picked.content as List<int>);
+        return outFile;
+      }
+      throw StateError('TAR.GZ 压缩包内未找到 ${core.label} 可执行二进制');
     } else if (lower.endsWith('.gz')) {
       final gzBytes = await archiveFile.readAsBytes();
       final rawBytes = GZipDecoder().decodeBytes(gzBytes);
-      final outFile = File(p.join(targetDir.path, expectedNames.first));
+      if (rawBytes.isEmpty) {
+        throw StateError('GZ 解压后二进制为空');
+      }
       await outFile.writeAsBytes(rawBytes);
       return outFile;
     }
 
-    return archiveFile;
+    if (archiveFile.path != outFile.path) {
+      await archiveFile.copy(outFile.path);
+    }
+    return outFile;
   }
 
   /// 导入订阅链接或文本节点（支持 Base64、多行 URI 与 Clash YAML block/flow 语法）
@@ -844,14 +1080,7 @@ class AgentProxyService {
         expireTimestamp: fetched.expire,
       );
       await _saveConfig(cfg.copyWith(subscriptions: nextSubs, nodes: nextNodes));
-      if (isRunning.value) {
-        await _writeRuntimeConfigFile(
-          mixedPort: runtimeMixedPort.value,
-          socksPort: runtimeSocksPort.value,
-          controllerPort: runtimeControllerPort.value,
-          dnsPort: runtimeDnsPort.value,
-        );
-      }
+      await _reloadRunningCore(allowRestart: true);
       return (
         ok: true,
         count: merged.length,
@@ -896,7 +1125,19 @@ class AgentProxyService {
     );
   }
 
-  /// 解析 Base64 / 多行分享链接 (vmess/vless/ss/trojan/hy2/tuic/socks/http) 与 Clash YAML block/flow `proxies:`
+  static String _safeDecodeComponent(String raw) {
+    try {
+      return Uri.decodeComponent(raw);
+    } catch (_) {
+      try {
+        return Uri.decodeComponent(raw.replaceAll('%', '%25'));
+      } catch (_) {
+        return raw;
+      }
+    }
+  }
+
+  /// 解析 Base64 / JSON / 多行分享链接 (vmess/vless/ss/ssr/trojan/hy2/tuic/socks/http/wg) 与 Clash YAML block/flow `proxies:`
   static List<ProxyNode> parseSubscriptionContent(
     String raw, {
     String subscriptionId = 'manual',
@@ -904,22 +1145,63 @@ class AgentProxyService {
     var content = raw.trim();
     if (content.isEmpty) return const [];
 
-    if (!content.contains('://') && !content.contains('proxies:')) {
+    if (!content.contains('://') &&
+        !content.contains('proxies:') &&
+        !content.startsWith('{') &&
+        !content.startsWith('[')) {
       final decoded = _tryDecodeBase64Utf8(content);
       if (decoded != null &&
-          (decoded.contains('://') || decoded.contains('proxies:'))) {
-        content = decoded;
+          (decoded.contains('://') ||
+              decoded.contains('proxies:') ||
+              decoded.trimLeft().startsWith('{') ||
+              decoded.trimLeft().startsWith('['))) {
+        content = decoded.trim();
       }
     }
 
     final nodes = <ProxyNode>[];
     var seq = 0;
 
+    // 0) JSON 订阅格式（Clash Meta JSON / sing-box JSON / 节点数组）
+    if (content.startsWith('{') || content.startsWith('[')) {
+      try {
+        final decoded = jsonDecode(content);
+        final list = switch (decoded) {
+          List l => l,
+          Map m when m['proxies'] is List => m['proxies'] as List,
+          Map m when m['outbounds'] is List => m['outbounds'] as List,
+          _ => const [],
+        };
+        for (final item in list) {
+          if (item is! Map) continue;
+          final kv = item.cast<String, dynamic>();
+          final server = '${kv['server'] ?? ''}'.trim();
+          final port =
+              int.tryParse('${kv['port'] ?? kv['server_port'] ?? ''}') ?? 0;
+          final typeTok = '${kv['type'] ?? ''}'.trim();
+          if (server.isNotEmpty && port > 0 && typeTok.isNotEmpty) {
+            final nodeName =
+                '${kv['name'] ?? kv['tag'] ?? ''}'.trim();
+            nodes.add(
+              ProxyNode(
+                id: '${subscriptionId}_json_${seq++}',
+                name: nodeName.isNotEmpty ? nodeName : '$server:$port',
+                protocol: _mapTypeToken(typeTok),
+                server: server,
+                port: port,
+                params: Map<String, dynamic>.from(kv),
+                subscriptionId: subscriptionId,
+              ),
+            );
+          }
+        }
+        if (nodes.isNotEmpty) return nodes;
+      } catch (_) {}
+    }
+
     if (content.contains('proxies:') || content.contains('server:')) {
-      // 1a) Clash YAML 内联流式 `- {name: ..., type: ..., ...}`
-      final yamlFlowExp = RegExp(r'-\s*\{([^}]+)\}');
-      for (final m in yamlFlowExp.allMatches(content)) {
-        final body = m.group(1) ?? '';
+      // 1a) Clash YAML 内联流式 `- {name: ..., type: ..., ws-opts: {...}}`（支持任意嵌套大括号）
+      for (final body in _extractYamlFlowMaps(content)) {
         final kv = _parseFlowMap(body);
         final server = '${kv['server'] ?? ''}'.trim();
         final port = int.tryParse('${kv['port'] ?? ''}') ?? 0;
@@ -959,7 +1241,7 @@ class AgentProxyService {
     // 2) 逐行解析标准化分享链接
     for (final rawLine in const LineSplitter().convert(content)) {
       final line = rawLine.trim();
-      if (line.isEmpty || !line.contains('://')) continue;
+      if (line.isEmpty || line.startsWith('#') || !line.contains('://')) continue;
       final node = _parseSingleUri(
         line,
         id: '${subscriptionId}_uri_${seq++}',
@@ -973,14 +1255,109 @@ class AgentProxyService {
     return nodes;
   }
 
+  static List<String> _extractYamlFlowMaps(String content) {
+    final results = <String>[];
+    for (final line in const LineSplitter().convert(content)) {
+      final trimmed = line.trim();
+      if (!trimmed.startsWith('-')) continue;
+      final braceIdx = trimmed.indexOf('{');
+      if (braceIdx < 0) continue;
+      final between = trimmed.substring(1, braceIdx).trim();
+      if (between.isNotEmpty) continue;
+      var depth = 0;
+      String? quote;
+      var escaped = false;
+      var endIdx = -1;
+      for (var i = braceIdx; i < trimmed.length; i++) {
+        final ch = trimmed[i];
+        if (escaped) {
+          escaped = false;
+          continue;
+        }
+        if (ch == r'\') {
+          escaped = true;
+          continue;
+        }
+        if (quote != null) {
+          if (ch == quote) quote = null;
+          continue;
+        }
+        if (ch == '"' || ch == "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch == '{') {
+          depth++;
+        } else if (ch == '}') {
+          depth--;
+          if (depth == 0) {
+            endIdx = i;
+            break;
+          }
+        }
+      }
+      if (endIdx > braceIdx) {
+        results.add(trimmed.substring(braceIdx + 1, endIdx));
+      }
+    }
+    return results;
+  }
+
+  static String _stripYamlCommentAndQuotes(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return '';
+    if ((s.startsWith('"') && s.endsWith('"') && s.length >= 2) ||
+        (s.startsWith("'") && s.endsWith("'") && s.length >= 2)) {
+      return s.substring(1, s.length - 1);
+    }
+    String? quote;
+    for (var i = 0; i < s.length; i++) {
+      final ch = s[i];
+      if (quote != null) {
+        if (ch == quote) quote = null;
+      } else if (ch == '"' || ch == "'") {
+        quote = ch;
+      } else if (ch == '#' && (i == 0 || s[i - 1] == ' ' || s[i - 1] == '\t')) {
+        return s.substring(0, i).trim().replaceAll(RegExp(r'''^['"]|['"]$'''), '');
+      }
+    }
+    return s.replaceAll(RegExp(r'''^['"]|['"]$'''), '');
+  }
+
+  static dynamic _parseYamlScalarOrFlow(String rawVal) {
+    final cleaned = _stripYamlCommentAndQuotes(rawVal);
+    if (cleaned == 'true') return true;
+    if (cleaned == 'false') return false;
+    if (cleaned.startsWith('{') && cleaned.endsWith('}')) {
+      return _parseFlowMap(cleaned.substring(1, cleaned.length - 1));
+    }
+    if (cleaned.startsWith('[') && cleaned.endsWith(']')) {
+      return cleaned
+          .substring(1, cleaned.length - 1)
+          .split(',')
+          .map((e) => _stripYamlCommentAndQuotes(e))
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    return cleaned;
+  }
+
   static Map<String, dynamic> _parseFlowMap(String body) {
     final kv = <String, dynamic>{};
-    // Avoid splitting inside {...} nested maps if simple split
     var depth = 0;
+    String? quote;
     final parts = <String>[];
     var start = 0;
     for (var i = 0; i < body.length; i++) {
       final ch = body[i];
+      if (quote != null) {
+        if (ch == quote) quote = null;
+        continue;
+      }
+      if (ch == '"' || ch == "'") {
+        quote = ch;
+        continue;
+      }
       if (ch == '{' || ch == '[') depth++;
       if (ch == '}' || ch == ']') depth = (depth - 1).clamp(0, 99);
       if (ch == ',' && depth == 0) {
@@ -993,20 +1370,9 @@ class AgentProxyService {
     for (final entry in parts) {
       final idx = entry.indexOf(':');
       if (idx <= 0) continue;
-      final k = entry.substring(0, idx).trim();
-      final rawVal = entry
-          .substring(idx + 1)
-          .trim()
-          .replaceAll(RegExp(r'''^['"]|['"]$'''), '');
-      if (rawVal == 'true') {
-        kv[k] = true;
-      } else if (rawVal == 'false') {
-        kv[k] = false;
-      } else if (rawVal.startsWith('{') && rawVal.endsWith('}')) {
-        kv[k] = _parseFlowMap(rawVal.substring(1, rawVal.length - 1));
-      } else {
-        kv[k] = rawVal;
-      }
+      final k = _stripYamlCommentAndQuotes(entry.substring(0, idx));
+      final rawVal = entry.substring(idx + 1).trim();
+      kv[k] = _parseYamlScalarOrFlow(rawVal);
     }
     return kv;
   }
@@ -1019,11 +1385,13 @@ class AgentProxyService {
     final lines = const LineSplitter().convert(content);
     var inProxies = false;
     var proxiesIndent = -1;
+    var itemIndent = -1;
     var seq = startSeq;
     final result = <ProxyNode>[];
     Map<String, dynamic>? cur;
-    String? curNestedKey;
-    int? curNestedIndent;
+    final mapStack = <({int indent, String key, Map<String, dynamic> map})>[];
+    String? activeListKey;
+    int activeListIndent = -1;
 
     void flushCur() {
       if (cur == null) return;
@@ -1045,8 +1413,9 @@ class AgentProxyService {
         );
       }
       cur = null;
-      curNestedKey = null;
-      curNestedIndent = null;
+      mapStack.clear();
+      activeListKey = null;
+      activeListIndent = -1;
     }
 
     for (final rawLine in lines) {
@@ -1054,9 +1423,10 @@ class AgentProxyService {
       if (stripped.isEmpty || stripped.startsWith('#')) continue;
       final indent = rawLine.length - rawLine.trimLeft().length;
 
-      if (stripped == 'proxies:') {
+      if (stripped == 'proxies:' || stripped.startsWith('proxies: #')) {
         inProxies = true;
         proxiesIndent = indent;
+        itemIndent = -1;
         continue;
       }
       if (!inProxies) continue;
@@ -1067,49 +1437,60 @@ class AgentProxyService {
         continue;
       }
 
-      if (stripped.startsWith('- ') && !stripped.startsWith('- {')) {
+      if (stripped.startsWith('- ') &&
+          !stripped.startsWith('- {') &&
+          (itemIndent < 0 || indent <= itemIndent)) {
+        itemIndent = indent;
         flushCur();
         cur = <String, dynamic>{};
         final firstPair = stripped.substring(2).trim();
         final colon = firstPair.indexOf(':');
         if (colon > 0) {
-          final k = firstPair.substring(0, colon).trim();
-          final v = firstPair
-              .substring(colon + 1)
-              .trim()
-              .replaceAll(RegExp(r'''^['"]|['"]$'''), '');
+          final k = _stripYamlCommentAndQuotes(firstPair.substring(0, colon));
+          final v = _parseYamlScalarOrFlow(firstPair.substring(colon + 1));
           cur![k] = v;
         }
         continue;
       }
 
       if (cur == null) continue;
+
+      // YAML list element under an active key, e.g.:
+      //   alpn:
+      //     - h2
+      if (stripped.startsWith('- ') &&
+          activeListKey != null &&
+          indent >= activeListIndent) {
+        final targetMap = mapStack.isEmpty ? cur! : mapStack.last.map;
+        final existingList = (targetMap[activeListKey!] as List?)?.cast<dynamic>() ?? <dynamic>[];
+        existingList.add(_parseYamlScalarOrFlow(stripped.substring(2)));
+        targetMap[activeListKey!] = existingList;
+        continue;
+      }
+
+      activeListKey = null;
+      activeListIndent = -1;
+      while (mapStack.isNotEmpty && indent <= mapStack.last.indent) {
+        mapStack.removeLast();
+      }
+
       final colon = stripped.indexOf(':');
       if (colon > 0) {
-        final k = stripped.substring(0, colon).trim();
-        final v = stripped
-            .substring(colon + 1)
-            .trim()
-            .replaceAll(RegExp(r'''^['"]|['"]$'''), '');
-        final nestedKey = curNestedKey;
-        final nestedIndent = curNestedIndent;
-        if (nestedKey != null &&
-            nestedIndent != null &&
-            indent > nestedIndent) {
-          final sub =
-              (cur![nestedKey] as Map<String, dynamic>?) ??
-              <String, dynamic>{};
-          sub[k] = v == 'true' ? true : (v == 'false' ? false : v);
-          cur![nestedKey] = sub;
+        final k = _stripYamlCommentAndQuotes(stripped.substring(0, colon));
+        final valPart = stripped.substring(colon + 1).trim();
+        final targetMap = mapStack.isEmpty ? cur! : mapStack.last.map;
+        if (valPart.isEmpty || valPart.startsWith('#')) {
+          final nested = <String, dynamic>{};
+          targetMap[k] = nested;
+          mapStack.add((indent: indent, key: k, map: nested));
+          activeListKey = k;
+          activeListIndent = indent;
         } else {
-          curNestedKey = null;
-          curNestedIndent = null;
-          if (v.isEmpty) {
-            curNestedKey = k;
-            curNestedIndent = indent;
-            cur![k] = <String, dynamic>{};
+          final parsed = _parseYamlScalarOrFlow(valPart);
+          if (parsed is List || (parsed is String && parsed.isEmpty)) {
+            targetMap[k] = parsed;
           } else {
-            cur![k] = v == 'true' ? true : (v == 'false' ? false : v);
+            targetMap[k] = parsed;
           }
         }
       }
@@ -1124,6 +1505,7 @@ class AgentProxyService {
       'vmess' => ProxyProtocol.vmess,
       'vless' => ProxyProtocol.vless,
       'ss' || 'shadowsocks' => ProxyProtocol.ss,
+      'ssr' || 'shadowsocksr' => ProxyProtocol.ss,
       'trojan' => ProxyProtocol.trojan,
       'hysteria2' || 'hy2' => ProxyProtocol.hysteria2,
       'tuic' => ProxyProtocol.tuic,
@@ -1134,6 +1516,26 @@ class AgentProxyService {
     };
   }
 
+  static ({String server, int port})? _splitHostPort(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('[')) {
+      final close = trimmed.indexOf(']');
+      if (close <= 1) return null;
+      final host = trimmed.substring(1, close);
+      final rest = trimmed.substring(close + 1);
+      final port = rest.startsWith(':') ? (int.tryParse(rest.substring(1)) ?? 0) : 0;
+      if (port <= 0) return null;
+      return (server: host, port: port);
+    }
+    final colon = trimmed.lastIndexOf(':');
+    if (colon <= 0) return null;
+    final host = trimmed.substring(0, colon);
+    final port = int.tryParse(trimmed.substring(colon + 1)) ?? 0;
+    if (host.isEmpty || port <= 0) return null;
+    return (server: host, port: port);
+  }
+
   static ProxyNode? _parseSingleUri(
     String rawUri, {
     required String id,
@@ -1141,7 +1543,7 @@ class AgentProxyService {
   }) {
     final lower = rawUri.toLowerCase();
     if (lower.startsWith('vmess://')) {
-      final payload = _tryDecodeBase64Utf8(rawUri.substring(8));
+      final payload = _tryDecodeBase64Utf8(rawUri.substring(8).split('#').first);
       if (payload != null) {
         try {
           final m = (jsonDecode(payload) as Map).cast<String, dynamic>();
@@ -1164,33 +1566,71 @@ class AgentProxyService {
       }
     }
 
+    if (lower.startsWith('ssr://')) {
+      final payload = _tryDecodeBase64Utf8(rawUri.substring(6));
+      if (payload != null) {
+        final qIdx = payload.indexOf('/?');
+        final mainPart = qIdx >= 0 ? payload.substring(0, qIdx) : payload;
+        final parts = mainPart.split(':');
+        if (parts.length >= 6) {
+          final server = parts.sublist(0, parts.length - 5).join(':');
+          final tail = parts.sublist(parts.length - 5);
+          final port = int.tryParse(tail[0]) ?? 0;
+          final cipher = tail[2];
+          final password = _tryDecodeBase64Utf8(tail[4]) ?? tail[4];
+          var remarks = '';
+          if (qIdx >= 0) {
+            final qp = Uri.splitQueryString(payload.substring(qIdx + 2));
+            if (qp['remarks'] != null) {
+              remarks = _tryDecodeBase64Utf8(qp['remarks']!) ?? qp['remarks']!;
+            }
+          }
+          if (server.isNotEmpty && port > 0) {
+            return ProxyNode(
+              id: id,
+              name: remarks.isNotEmpty ? remarks : '$server:$port',
+              protocol: ProxyProtocol.ss,
+              server: server,
+              port: port,
+              rawUri: rawUri,
+              params: {
+                'cipher': cipher,
+                'password': password,
+                'protocol': tail[1],
+                'obfs': tail[3],
+              },
+              subscriptionId: subscriptionId,
+            );
+          }
+        }
+      }
+    }
+
     if (lower.startsWith('ss://')) {
       final withoutScheme = rawUri.substring(5);
       final hashIdx = withoutScheme.indexOf('#');
       final fragment = hashIdx >= 0
-          ? Uri.decodeComponent(withoutScheme.substring(hashIdx + 1)).trim()
+          ? _safeDecodeComponent(withoutScheme.substring(hashIdx + 1)).trim()
           : '';
       final mainPart = hashIdx >= 0
           ? withoutScheme.substring(0, hashIdx)
           : withoutScheme;
-      // Legacy ss://base64(method:pass@host:port)
+      // Legacy ss://base64(method:pass@host:port) or [ipv6]:port
       if (!mainPart.contains('@')) {
         final decoded = _tryDecodeBase64Utf8(mainPart.split('?').first);
         if (decoded != null && decoded.contains('@')) {
           final atIdx = decoded.lastIndexOf('@');
           final userPart = decoded.substring(0, atIdx);
           final hostPart = decoded.substring(atIdx + 1);
-          final hp = hostPart.split(':');
+          final hp = _splitHostPort(hostPart);
           final colonIdx = userPart.indexOf(':');
-          if (hp.length >= 2 && colonIdx > 0) {
-            final server = hp.sublist(0, hp.length - 1).join(':');
-            final port = int.tryParse(hp.last) ?? 443;
+          if (hp != null && colonIdx > 0) {
             return ProxyNode(
               id: id,
-              name: fragment.isNotEmpty ? fragment : '$server:$port',
+              name: fragment.isNotEmpty ? fragment : '${hp.server}:${hp.port}',
               protocol: ProxyProtocol.ss,
-              server: server,
-              port: port,
+              server: hp.server,
+              port: hp.port,
               rawUri: rawUri,
               params: {
                 'cipher': userPart.substring(0, colonIdx),
@@ -1207,34 +1647,37 @@ class AgentProxyService {
     if (uri == null || uri.host.isEmpty) return null;
     final proto = _mapTypeToken(uri.scheme);
     if (proto == ProxyProtocol.other) return null;
-    final fragment = Uri.decodeComponent(uri.fragment).trim();
+    final fragment = _safeDecodeComponent(uri.fragment).trim();
     final port = uri.hasPort ? uri.port : 443;
 
     final params = Map<String, dynamic>.from(uri.queryParameters);
     if (uri.userInfo.isNotEmpty) {
+      final unescapedUserInfo = _safeDecodeComponent(uri.userInfo);
       if (proto == ProxyProtocol.ss) {
-        final decodedUser = _tryDecodeBase64Utf8(uri.userInfo);
+        final decodedUser =
+            _tryDecodeBase64Utf8(uri.userInfo) ??
+            _tryDecodeBase64Utf8(unescapedUserInfo);
         final effectiveUser =
             (decodedUser != null && decodedUser.contains(':'))
             ? decodedUser
-            : Uri.decodeComponent(uri.userInfo);
+            : unescapedUserInfo;
         final idx = effectiveUser.indexOf(':');
         if (idx > 0) {
           params['cipher'] = effectiveUser.substring(0, idx);
           params['password'] = effectiveUser.substring(idx + 1);
         }
       } else if (proto == ProxyProtocol.vless || proto == ProxyProtocol.vmess) {
-        params['uuid'] = Uri.decodeComponent(uri.userInfo);
+        params['uuid'] = unescapedUserInfo;
       } else if (proto == ProxyProtocol.tuic) {
-        final parts = Uri.decodeComponent(uri.userInfo).split(':');
+        final parts = unescapedUserInfo.split(':');
         params['uuid'] = parts.first;
         if (parts.length > 1) params['password'] = parts.sublist(1).join(':');
       } else if (proto == ProxyProtocol.socks5 || proto == ProxyProtocol.http) {
-        final parts = Uri.decodeComponent(uri.userInfo).split(':');
+        final parts = unescapedUserInfo.split(':');
         params['username'] = parts.first;
         if (parts.length > 1) params['password'] = parts.sublist(1).join(':');
       } else {
-        params['password'] = Uri.decodeComponent(uri.userInfo);
+        params['password'] = unescapedUserInfo;
       }
     }
 
@@ -1279,16 +1722,16 @@ class AgentProxyService {
     if (isRunning.value) {
       final matches = config.value.nodes.where((n) => n.id == nodeId);
       final node = matches.isEmpty ? null : matches.first;
-      if (node != null && config.value.activeCore.usesMihomoEngine) {
-        final switched = await switchControllerGroupProxy('PROXY', node.name);
+      final groupTag = config.value.activeCore.usesSingBoxEngine
+          ? 'proxy'
+          : config.value.activeGroupName;
+      if (node != null &&
+          (config.value.activeCore.usesMihomoEngine ||
+              config.value.activeCore.usesSingBoxEngine)) {
+        final switched = await switchControllerGroupProxy(groupTag, node.name);
         if (switched) return;
       }
-      await _writeRuntimeConfigFile(
-        mixedPort: runtimeMixedPort.value,
-        socksPort: runtimeSocksPort.value,
-        controllerPort: runtimeControllerPort.value,
-        dnsPort: runtimeDnsPort.value,
-      );
+      await _reloadRunningCore(allowRestart: true);
     }
   }
 
@@ -1461,15 +1904,18 @@ class AgentProxyService {
     int? ms;
     if (testLatencyOverride != null) {
       ms = await testLatencyOverride!(node);
-    } else if (isRunning.value && config.value.activeCore.usesMihomoEngine) {
+    } else if (isRunning.value &&
+        (config.value.activeCore.usesMihomoEngine ||
+            config.value.activeCore.usesSingBoxEngine)) {
       ms = await testControllerNodeDelay(node.name);
       ms ??= await _tcpPing(node.server, node.port);
     } else {
       ms = await _tcpPing(node.server, node.port);
     }
     final nextNodes = List<ProxyNode>.from(config.value.nodes);
-    if (idx < nextNodes.length) {
-      nextNodes[idx] = node.copyWith(latencyMs: ms);
+    final refreshIdx = nextNodes.indexWhere((n) => n.id == nodeId);
+    if (refreshIdx >= 0) {
+      nextNodes[refreshIdx] = nextNodes[refreshIdx].copyWith(latencyMs: ms);
       await _saveConfig(config.value.copyWith(nodes: nextNodes));
     }
     return ms;
@@ -1493,8 +1939,10 @@ class AgentProxyService {
 
   Future<void> testAllLatencies() async {
     final ids = config.value.nodes.map((e) => e.id).toList();
-    for (final id in ids) {
-      await testNodeLatency(id);
+    const batchSize = 6;
+    for (var i = 0; i < ids.length; i += batchSize) {
+      final chunk = ids.sublist(i, (i + batchSize).clamp(0, ids.length));
+      await Future.wait(chunk.map(testNodeLatency));
     }
   }
 
@@ -1733,10 +2181,16 @@ class AgentProxyService {
         final target = rp.name.contains('reject') ? 'REJECT' : (rp.name.contains('cn') ? 'DIRECT' : 'PROXY');
         buf.writeln('  - RULE-SET,${rp.name},$target');
       }
+      final effectiveGroup =
+          (pool.isEmpty ||
+                  (cfg.activeGroupName == 'AUTO' && !adv.enableAutoGroup) ||
+                  (cfg.activeGroupName == 'FALLBACK' && !adv.enableFallbackGroup))
+              ? 'PROXY'
+              : cfg.activeGroupName;
       buf.writeln(
         cfg.routingMode == ProxyRoutingMode.direct
             ? '  - MATCH,DIRECT'
-            : '  - MATCH,${cfg.activeGroupName}',
+            : '  - MATCH,$effectiveGroup',
       );
 
       if (adv.configOverrideText.trim().isNotEmpty) {
@@ -1749,51 +2203,71 @@ class AgentProxyService {
 
     if (core.usesSingBoxEngine) {
       final singRules = <Map<String, dynamic>>[
+        if (adv.snifferEnabled) {'action': 'sniff'},
         {'protocol': 'dns', 'action': 'hijack-dns'},
+        {'ip_is_private': true, 'outbound': 'direct'},
       ];
+      final usedRuleSets = <String>{};
+      final bypassSuffixes = <String>[];
       for (final b in cfg.bypassDomains) {
         if (b.contains('/')) {
           singRules.add({'ip_cidr': [b], 'outbound': 'direct'});
         } else {
-          singRules.add({
-            'domain_suffix': [b.replaceFirst('*.', '')],
-            'outbound': 'direct',
-          });
+          final dom = b.replaceFirst(RegExp(r'^(\*\.|\+\.)'), '').trim();
+          if (dom.isNotEmpty) {
+            bypassSuffixes.add(dom);
+            singRules.add({
+              'domain_suffix': [dom],
+              'outbound': 'direct',
+            });
+          }
         }
       }
       for (final r in activeRules) {
+        final isReject = r.target == ProxyRuleTarget.reject;
         final out = switch (r.target) {
           ProxyRuleTarget.proxy => 'proxy',
-          ProxyRuleTarget.auto => 'auto',
+          ProxyRuleTarget.auto => adv.enableAutoGroup ? 'auto' : 'proxy',
           ProxyRuleTarget.fallback => 'proxy',
           ProxyRuleTarget.direct => 'direct',
-          ProxyRuleTarget.reject => 'block',
+          ProxyRuleTarget.reject => 'reject',
+        };
+        Map<String, dynamic> withAction(Map<String, dynamic> base) => {
+          ...base,
+          if (isReject) 'action': 'reject' else 'outbound': out,
         };
         switch (r.type) {
           case ProxyRuleType.domainSuffix:
-            singRules.add({'domain_suffix': [r.pattern], 'outbound': out});
+            singRules.add(withAction({'domain_suffix': [r.pattern]}));
           case ProxyRuleType.domainKeyword:
-            singRules.add({'domain_keyword': [r.pattern], 'outbound': out});
+            singRules.add(withAction({'domain_keyword': [r.pattern]}));
           case ProxyRuleType.domain:
-            singRules.add({'domain': [r.pattern], 'outbound': out});
+            singRules.add(withAction({'domain': [r.pattern]}));
           case ProxyRuleType.domainRegex:
-            singRules.add({'domain_regex': [r.pattern], 'outbound': out});
+            singRules.add(withAction({'domain_regex': [r.pattern]}));
           case ProxyRuleType.geosite:
-            singRules.add({'rule_set': ['geosite-${r.pattern}'], 'outbound': out});
+            final rsTag = 'geosite-${r.pattern}';
+            usedRuleSets.add(rsTag);
+            singRules.add(withAction({'rule_set': [rsTag]}));
           case ProxyRuleType.geoip:
-            singRules.add({'rule_set': ['geoip-${r.pattern.toLowerCase()}'], 'outbound': out});
+            final rsTag = 'geoip-${r.pattern.toLowerCase()}';
+            usedRuleSets.add(rsTag);
+            singRules.add(withAction({'rule_set': [rsTag]}));
           case ProxyRuleType.ipCidr || ProxyRuleType.ipCidr6:
-            singRules.add({'ip_cidr': [r.pattern], 'outbound': out});
+            singRules.add(withAction({'ip_cidr': [r.pattern]}));
           case ProxyRuleType.dstPort:
             final pNum = int.tryParse(r.pattern);
-            if (pNum != null) singRules.add({'port': [pNum], 'outbound': out});
+            if (pNum != null) singRules.add(withAction({'port': [pNum]}));
           case ProxyRuleType.srcPort:
             final pNum = int.tryParse(r.pattern);
-            if (pNum != null) singRules.add({'source_port': [pNum], 'outbound': out});
+            if (pNum != null) {
+              singRules.add(withAction({'source_port': [pNum]}));
+            }
           case ProxyRuleType.processName:
-            singRules.add({'process_name': [r.pattern], 'outbound': out});
+            singRules.add(withAction({'process_name': [r.pattern]}));
           case ProxyRuleType.ruleSet:
-            singRules.add({'rule_set': [r.pattern], 'outbound': out});
+            usedRuleSets.add(r.pattern);
+            singRules.add(withAction({'rule_set': [r.pattern]}));
         }
       }
 
@@ -1823,9 +2297,38 @@ class AgentProxyService {
         ] else
           {'type': 'direct', 'tag': 'proxy'},
         {'type': 'direct', 'tag': 'direct'},
-        {'type': 'block', 'tag': 'block'},
-        {'type': 'dns', 'tag': 'dns-out'},
       ];
+
+      final ruleSetDefs = <Map<String, dynamic>>[];
+      for (final tag in usedRuleSets) {
+        if (tag.startsWith('geosite-')) {
+          final rawSrs =
+              'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/$tag.srs';
+          ruleSetDefs.add({
+            'tag': tag,
+            'type': 'remote',
+            'format': 'binary',
+            'url': cfg.githubMirror.rewriteUrl(
+              rawSrs,
+              customPrefix: cfg.customGithubMirrorPrefix,
+            ),
+            'download_detour': pool.isNotEmpty ? 'proxy' : 'direct',
+          });
+        } else if (tag.startsWith('geoip-')) {
+          final rawSrs =
+              'https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/$tag.srs';
+          ruleSetDefs.add({
+            'tag': tag,
+            'type': 'remote',
+            'format': 'binary',
+            'url': cfg.githubMirror.rewriteUrl(
+              rawSrs,
+              customPrefix: cfg.customGithubMirrorPrefix,
+            ),
+            'download_detour': pool.isNotEmpty ? 'proxy' : 'direct',
+          });
+        }
+      }
 
       final doc = <String, dynamic>{
         'log': {'level': 'info', 'timestamp': true},
@@ -1840,34 +2343,45 @@ class AgentProxyService {
           'dns': {
             'servers': [
               {
-                'tag': 'remote-dns',
-                'address': dns.fallback.firstOrNull ?? 'https://dns.google/dns-query',
-                'detour': 'proxy',
+                'tag': 'bootstrap-dns',
+                'type': 'udp',
+                'server': _extractSingBoxIpOrHost(
+                  dns.defaultNameserver.firstOrNull ?? '223.5.5.5',
+                ),
               },
-              {
-                'tag': 'local-dns',
-                'address': dns.nameserver.firstOrNull ?? 'https://dns.alidns.com/dns-query',
-                'detour': 'direct',
-              },
+              _buildSingBoxDnsServer(
+                'local-dns',
+                dns.nameserver.firstOrNull ?? 'https://dns.alidns.com/dns-query',
+                detour: 'direct',
+                domainResolver: 'bootstrap-dns',
+              ),
+              _buildSingBoxDnsServer(
+                'remote-dns',
+                dns.fallback.firstOrNull ?? 'https://dns.google/dns-query',
+                detour: pool.isNotEmpty ? 'proxy' : 'direct',
+                domainResolver: 'local-dns',
+              ),
               if (dns.enhancedMode == ProxyDnsEnhancedMode.fakeIp)
                 {
                   'tag': 'fakeip',
-                  'address': 'fakeip',
+                  'type': 'fakeip',
+                  'inet4_range': dns.fakeIpRange,
                 },
             ],
             'rules': [
-              {'outbound': 'any', 'server': 'local-dns'},
+              {'clash_mode': 'direct', 'server': 'local-dns'},
+              {'clash_mode': 'global', 'server': 'remote-dns'},
+              if (bypassSuffixes.isNotEmpty)
+                {'domain_suffix': bypassSuffixes, 'server': 'local-dns'},
               if (dns.enhancedMode == ProxyDnsEnhancedMode.fakeIp)
                 {
                   'query_type': ['A', 'AAAA'],
                   'server': 'fakeip',
                 },
             ],
-            if (dns.enhancedMode == ProxyDnsEnhancedMode.fakeIp)
-              'fakeip': {
-                'enabled': true,
-                'inet4_range': dns.fakeIpRange,
-              },
+            'final': cfg.routingMode == ProxyRoutingMode.direct
+                ? 'local-dns'
+                : 'remote-dns',
             'strategy': dns.ipv6 ? 'prefer_ipv6' : 'ipv4_only',
             'independent_cache': true,
           },
@@ -1877,8 +2391,6 @@ class AgentProxyService {
             'tag': 'mixed-in',
             'listen': cfg.allowLan ? '0.0.0.0' : '127.0.0.1',
             'listen_port': effMixed,
-            'sniff': adv.snifferEnabled,
-            'sniff_override_destination': adv.snifferEnabled,
           },
           if (cfg.effectiveIsolationMode == ProxyIsolationMode.systemTun)
             {
@@ -1888,20 +2400,55 @@ class AgentProxyService {
               'stack': cfg.tunStack,
               'auto_route': true,
               'strict_route': true,
-              'sniff': adv.snifferEnabled,
             },
         ],
         'outbounds': outbounds,
         'route': {
           'rules': singRules,
+          if (ruleSetDefs.isNotEmpty) 'rule_set': ruleSetDefs,
           'final': cfg.routingMode == ProxyRoutingMode.direct ? 'direct' : 'proxy',
           'auto_detect_interface': true,
+          if (dns.enable) 'default_domain_resolver': 'local-dns',
         },
       };
       return const JsonEncoder.withIndent('  ').convert(doc);
     }
 
     // Xray-core JSON
+    final xrayRules = <Map<String, dynamic>>[
+      for (final b in cfg.bypassDomains)
+        {
+          'type': 'field',
+          if (b.contains('/'))
+            'ip': [b]
+          else
+            'domain': ['domain:${b.replaceFirst(RegExp(r'^(\*\.|\+\.)'), '')}'],
+          'outboundTag': 'direct',
+        },
+      for (final r in activeRules)
+        {
+          'type': 'field',
+          if (r.type == ProxyRuleType.ipCidr || r.type == ProxyRuleType.ipCidr6)
+            'ip': [r.pattern]
+          else if (r.type == ProxyRuleType.dstPort)
+            'port': r.pattern
+          else if (r.type == ProxyRuleType.geoip)
+            'ip': ['geoip:${r.pattern.toLowerCase()}']
+          else
+            'domain': [
+              switch (r.type) {
+                ProxyRuleType.domainSuffix => 'domain:${r.pattern}',
+                ProxyRuleType.domain => 'full:${r.pattern}',
+                ProxyRuleType.domainRegex => 'regexp:${r.pattern}',
+                ProxyRuleType.geosite => 'geosite:${r.pattern}',
+                _ => r.pattern,
+              },
+            ],
+          'outboundTag': r.target == ProxyRuleTarget.reject
+              ? 'block'
+              : (r.target == ProxyRuleTarget.direct ? 'direct' : 'proxy'),
+        },
+    ];
     final xrayDoc = {
       'log': {'loglevel': 'warning'},
       if (dns.enable)
@@ -1939,28 +2486,60 @@ class AgentProxyService {
       ],
       'routing': {
         'domainStrategy': 'IPIfNonMatch',
-        'rules': [
-          for (final r in activeRules)
-            {
-              'type': 'field',
-              if (r.type == ProxyRuleType.ipCidr || r.type == ProxyRuleType.ipCidr6)
-                'ip': [r.pattern]
-              else
-                'domain': [
-                  r.type == ProxyRuleType.domainSuffix
-                      ? 'domain:${r.pattern}'
-                      : (r.type == ProxyRuleType.domain
-                            ? 'full:${r.pattern}'
-                            : r.pattern),
-                ],
-              'outboundTag': r.target == ProxyRuleTarget.reject
-                  ? 'block'
-                  : (r.target == ProxyRuleTarget.direct ? 'direct' : 'proxy'),
-            },
-        ],
+        'rules': xrayRules,
       },
     };
     return const JsonEncoder.withIndent('  ').convert(xrayDoc);
+  }
+
+  static String _extractSingBoxIpOrHost(String raw) {
+    final s = raw.trim();
+    if (s.contains('://')) {
+      return Uri.tryParse(s)?.host ?? '223.5.5.5';
+    }
+    return s.split(':').first.trim().isEmpty ? '223.5.5.5' : s.split(':').first;
+  }
+
+  static Map<String, dynamic> _buildSingBoxDnsServer(
+    String tag,
+    String rawAddr, {
+    String? detour,
+    String? domainResolver,
+  }) {
+    final s = rawAddr.trim();
+    if (s.startsWith('https://')) {
+      final u = Uri.tryParse(s);
+      final host = (u?.host.isNotEmpty ?? false) ? u!.host : 'dns.google';
+      final isIp = InternetAddress.tryParse(host) != null;
+      return {
+        'tag': tag,
+        'type': 'https',
+        'server': host,
+        if (u != null && u.path.isNotEmpty && u.path != '/dns-query')
+          'path': u.path,
+        if (detour != null) 'detour': detour,
+        if (!isIp && domainResolver != null) 'domain_resolver': domainResolver,
+      };
+    }
+    if (s.startsWith('tls://')) {
+      final u = Uri.tryParse(s);
+      final host = (u?.host.isNotEmpty ?? false) ? u!.host : '1.1.1.1';
+      final isIp = InternetAddress.tryParse(host) != null;
+      return {
+        'tag': tag,
+        'type': 'tls',
+        'server': host,
+        if (detour != null) 'detour': detour,
+        if (!isIp && domainResolver != null) 'domain_resolver': domainResolver,
+      };
+    }
+    final host = _extractSingBoxIpOrHost(s);
+    return {
+      'tag': tag,
+      'type': 'udp',
+      'server': host,
+      if (detour != null) 'detour': detour,
+    };
   }
 
   static String _yamlQuoted(String s) =>
@@ -2052,6 +2631,18 @@ class AgentProxyService {
         if (u != null) fields.add('username: ${_yamlQuoted(u)}');
         if (pw != null) fields.add('password: ${_yamlQuoted(pw)}');
       case ProxyProtocol.wireguard:
+        final priv = strParam(['private-key', 'privateKey']);
+        final pub = strParam(['public-key', 'publicKey']);
+        final psk = strParam(['preshared-key', 'pre-shared-key', 'psk']);
+        final ip = strParam(['ip', 'address']);
+        final ipv6 = strParam(['ipv6']);
+        final mtu = int.tryParse(strParam(['mtu']) ?? '');
+        if (priv != null) fields.add('private-key: ${_yamlQuoted(priv)}');
+        if (pub != null) fields.add('public-key: ${_yamlQuoted(pub)}');
+        if (psk != null) fields.add('preshared-key: ${_yamlQuoted(psk)}');
+        if (ip != null) fields.add('ip: ${_yamlQuoted(ip)}');
+        if (ipv6 != null) fields.add('ipv6: ${_yamlQuoted(ipv6)}');
+        if (mtu != null) fields.add('mtu: $mtu');
       case ProxyProtocol.other:
         break;
     }
@@ -2065,7 +2656,8 @@ class AgentProxyService {
         n.protocol == ProxyProtocol.tuic;
     if (enableTls &&
         n.protocol != ProxyProtocol.socks5 &&
-        n.protocol != ProxyProtocol.http) {
+        n.protocol != ProxyProtocol.http &&
+        n.protocol != ProxyProtocol.wireguard) {
       fields.add('tls: true');
       final sni = strParam(['sni', 'servername', 'host']);
       if (sni != null) {
@@ -2083,15 +2675,15 @@ class AgentProxyService {
       }
       final fp = strParam(['fp', 'client-fingerprint']) ?? adv.globalClientFingerprint;
       if (fp.isNotEmpty) fields.add('client-fingerprint: ${_yamlQuoted(fp)}');
-      final alpn = strParam(['alpn']);
-      if (alpn != null) {
-        final list = alpn
-            .split(',')
-            .map((e) => _yamlQuoted(e.trim()))
-            .where((e) => e != '""')
-            .join(', ');
-        if (list.isNotEmpty) fields.add('alpn: [$list]');
-      }
+      final rawAlpn = pMap['alpn'];
+      final alpnItems = rawAlpn is List
+          ? rawAlpn.map((e) => _yamlQuoted('$e'.trim())).where((e) => e != '""').join(', ')
+          : (strParam(['alpn']) ?? '')
+                .split(',')
+                .map((e) => _yamlQuoted(e.trim()))
+                .where((e) => e != '""')
+                .join(', ');
+      if (alpnItems.isNotEmpty) fields.add('alpn: [$alpnItems]');
     }
 
     if (sec == 'reality' || pMap['reality-opts'] is Map || strParam(['pbk']) != null) {
@@ -2152,53 +2744,116 @@ class AgentProxyService {
       ProxyProtocol.socks5 => 'socks',
       ProxyProtocol.ss => 'shadowsocks',
       ProxyProtocol.hysteria2 => 'hysteria2',
+      ProxyProtocol.wireguard => 'wireguard',
       _ => n.protocol.name,
     };
     final out = <String, dynamic>{
       'type': typeName,
       'tag': n.name,
-      'server': n.server,
-      'server_port': n.port,
+      if (n.protocol != ProxyProtocol.wireguard) 'server': n.server,
+      if (n.protocol != ProxyProtocol.wireguard) 'server_port': n.port,
     };
     final uuid = strParam(['uuid', 'id']);
     final password = strParam(['password', 'auth']);
-    final cipher = strParam(['cipher', 'method']);
+    final cipher = strParam(['cipher', 'method', 'scy']);
     if (uuid != null) out['uuid'] = uuid;
     if (password != null) out['password'] = password;
-    if (cipher != null) out['method'] = cipher;
+    if (cipher != null && n.protocol == ProxyProtocol.ss) {
+      out['method'] = cipher;
+    } else if (n.protocol == ProxyProtocol.vmess) {
+      out['security'] = cipher ?? 'auto';
+      final aid = int.tryParse(strParam(['alterId', 'aid']) ?? '') ?? 0;
+      out['alter_id'] = aid;
+    }
     final flow = strParam(['flow']);
     if (flow != null) out['flow'] = flow;
 
+    if (n.protocol == ProxyProtocol.hysteria2) {
+      final obfsType = strParam(['obfs']);
+      final obfsPw = strParam(['obfs-password']);
+      if (obfsType != null && obfsType != 'none') {
+        out['obfs'] = {
+          'type': obfsType,
+          if (obfsPw != null) 'password': obfsPw,
+        };
+      }
+    } else if (n.protocol == ProxyProtocol.tuic) {
+      out['congestion_control'] =
+          strParam(['congestion_control', 'congestion-controller']) ?? 'bbr';
+      out['udp_relay_mode'] =
+          strParam(['udp_relay_mode', 'udp-relay-mode']) ?? 'native';
+    } else if (n.protocol == ProxyProtocol.wireguard) {
+      final priv = strParam(['private-key', 'privateKey']) ?? '';
+      final pub = strParam(['public-key', 'publicKey']) ?? '';
+      final ip = strParam(['ip', 'address']) ?? '172.16.0.2/32';
+      out['local_address'] = ip.contains('/') ? [ip] : ['$ip/32'];
+      if (priv.isNotEmpty) out['private_key'] = priv;
+      out['peers'] = [
+        {
+          'server': n.server,
+          'server_port': n.port,
+          if (pub.isNotEmpty) 'public_key': pub,
+        },
+      ];
+    }
+
     final sec = strParam(['security', 'tls'])?.toLowerCase() ?? '';
-    if (sec == 'tls' ||
-        sec == 'reality' ||
-        n.protocol == ProxyProtocol.trojan ||
-        n.protocol == ProxyProtocol.hysteria2 ||
-        n.protocol == ProxyProtocol.tuic) {
-      final pbk = strParam(['pbk']);
-      final sid = strParam(['sid']) ?? '';
+    final pbk = strParam(['pbk']) ??
+        (pMap['reality-opts'] is Map
+            ? (pMap['reality-opts'] as Map)['public-key']?.toString()
+            : null);
+    final sid = strParam(['sid']) ??
+        (pMap['reality-opts'] is Map
+            ? (pMap['reality-opts'] as Map)['short-id']?.toString() ?? ''
+            : '');
+    if ((sec == 'tls' ||
+            sec == 'reality' ||
+            pbk != null ||
+            pMap['tls'] == true ||
+            n.protocol == ProxyProtocol.trojan ||
+            n.protocol == ProxyProtocol.hysteria2 ||
+            n.protocol == ProxyProtocol.tuic) &&
+        n.protocol != ProxyProtocol.socks5 &&
+        n.protocol != ProxyProtocol.http &&
+        n.protocol != ProxyProtocol.wireguard) {
+      final fp =
+          strParam(['fp', 'client-fingerprint']) ?? adv.globalClientFingerprint;
       out['tls'] = {
         'enabled': true,
         if (strParam(['sni', 'servername', 'host']) != null)
           'server_name': strParam(['sni', 'servername', 'host']),
         if (adv.globalSkipCertVerify) 'insecure': true,
-        if (sec == 'reality' && pbk != null)
+        if (fp.isNotEmpty)
+          'utls': {'enabled': true, 'fingerprint': fp},
+        if ((sec == 'reality' || pbk != null) && pbk != null)
           'reality': {'enabled': true, 'public_key': pbk, 'short_id': sid},
       };
     }
 
     final net = strParam(['network', 'type', 'net'])?.toLowerCase();
     if (net == 'ws') {
+      final wo = pMap['ws-opts'] is Map
+          ? (pMap['ws-opts'] as Map).cast<String, dynamic>()
+          : const <String, dynamic>{};
+      final headerHost =
+          strParam(['host']) ??
+          (wo['headers'] is Map ? (wo['headers'] as Map)['Host']?.toString() : null);
       out['transport'] = {
         'type': 'ws',
-        'path': strParam(['path']) ?? '/',
-        if (strParam(['host']) != null)
-          'headers': {'Host': strParam(['host'])},
+        'path': strParam(['path']) ?? wo['path']?.toString() ?? '/',
+        if (headerHost != null && headerHost.isNotEmpty)
+          'headers': {'Host': headerHost},
       };
     } else if (net == 'grpc') {
+      final go = pMap['grpc-opts'] is Map
+          ? (pMap['grpc-opts'] as Map).cast<String, dynamic>()
+          : const <String, dynamic>{};
       out['transport'] = {
         'type': 'grpc',
-        'service_name': strParam(['serviceName', 'service-name']) ?? '',
+        'service_name':
+            strParam(['serviceName', 'service-name']) ??
+            go['grpc-service-name']?.toString() ??
+            '',
       };
     }
     return out;
@@ -2211,10 +2866,31 @@ class AgentProxyService {
     final pMap = n.params;
     final uuid = pMap['uuid']?.toString() ?? pMap['id']?.toString() ?? '';
     final pw = pMap['password']?.toString() ?? '';
-    final sec = pMap['security']?.toString().toLowerCase() ?? '';
+    final ro = pMap['reality-opts'] is Map
+        ? (pMap['reality-opts'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final pbk = pMap['pbk']?.toString() ?? ro['public-key']?.toString() ?? '';
+    final sid = pMap['sid']?.toString() ?? ro['short-id']?.toString() ?? '';
+    final rawSec = pMap['security']?.toString().toLowerCase() ??
+        (pMap['tls'] == true ? 'tls' : '');
+    final sec = pbk.isNotEmpty ? 'reality' : rawSec;
     final net = pMap['type']?.toString().toLowerCase() ??
         pMap['network']?.toString().toLowerCase() ??
+        pMap['net']?.toString().toLowerCase() ??
         'tcp';
+    final sni = pMap['sni']?.toString() ??
+        pMap['servername']?.toString() ??
+        pMap['host']?.toString() ??
+        '';
+    final fp = pMap['fp']?.toString() ??
+        pMap['client-fingerprint']?.toString() ??
+        adv.globalClientFingerprint;
+    final wo = pMap['ws-opts'] is Map
+        ? (pMap['ws-opts'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final go = pMap['grpc-opts'] is Map
+        ? (pMap['grpc-opts'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
     return {
       'tag': 'proxy',
       'protocol': n.protocol == ProxyProtocol.socks5
@@ -2230,6 +2906,8 @@ class AgentProxyService {
                 {
                   'id': uuid,
                   if (n.protocol == ProxyProtocol.vless) 'encryption': 'none',
+                  if (n.protocol == ProxyProtocol.vmess)
+                    'security': pMap['cipher']?.toString() ?? 'auto',
                   if (pMap['flow'] != null) 'flow': '${pMap['flow']}',
                 },
               ],
@@ -2241,6 +2919,10 @@ class AgentProxyService {
               'address': n.server,
               'port': n.port,
               if (pw.isNotEmpty) 'password': pw,
+              if (pMap['username'] != null)
+                'users': [
+                  {'user': '${pMap['username']}', 'pass': pw},
+                ],
               if (pMap['cipher'] != null) 'method': '${pMap['cipher']}',
             },
           ],
@@ -2251,7 +2933,29 @@ class AgentProxyService {
         if (sec == 'tls')
           'tlsSettings': {
             'allowInsecure': adv.globalSkipCertVerify,
-            if (pMap['sni'] != null) 'serverName': '${pMap['sni']}',
+            if (sni.isNotEmpty) 'serverName': sni,
+            if (fp.isNotEmpty) 'fingerprint': fp,
+          },
+        if (sec == 'reality')
+          'realitySettings': {
+            if (sni.isNotEmpty) 'serverName': sni,
+            if (fp.isNotEmpty) 'fingerprint': fp,
+            'publicKey': pbk,
+            if (sid.isNotEmpty) 'shortId': sid,
+          },
+        if (net == 'ws')
+          'wsSettings': {
+            'path': pMap['path']?.toString() ?? wo['path']?.toString() ?? '/',
+            if ((pMap['host']?.toString() ?? '').isNotEmpty)
+              'headers': {'Host': pMap['host'].toString()},
+          },
+        if (net == 'grpc')
+          'grpcSettings': {
+            'serviceName':
+                pMap['serviceName']?.toString() ??
+                pMap['service-name']?.toString() ??
+                go['grpc-service-name']?.toString() ??
+                '',
           },
       },
     };
@@ -2348,11 +3052,53 @@ class AgentProxyService {
     );
   }
 
+  void _startOverviewPolling() {
+    _overviewTimer?.cancel();
+    _overviewTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (isRunning.value) {
+        unawaited(fetchControllerOverview());
+      } else {
+        _overviewTimer?.cancel();
+      }
+    });
+  }
+
+  static Future<bool> _waitForLocalPortListening(
+    int port,
+    Process proc, {
+    Duration timeout = const Duration(milliseconds: 2400),
+  }) async {
+    var exited = false;
+    unawaited(proc.exitCode.then((_) => exited = true));
+    final deadline = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(deadline)) {
+      if (exited) return false;
+      try {
+        final s = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          port,
+          timeout: const Duration(milliseconds: 250),
+        );
+        await s.close();
+        return true;
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    return false;
+  }
+
   /// 启动内置隔离环境代理内核
   Future<({bool ok, String message})> startProxy() async {
     final cfg = config.value;
     if (!cfg.enabled) {
       return (ok: false, message: '代理总开关当前处于关闭状态，请先开启后再启动');
+    }
+    if (Platform.isIOS) {
+      const msg = 'iOS 系统沙盒限制独立代理子进程常驻；需集成 PacketTunnel Extension 后使用';
+      isRunning.value = false;
+      statusMessage.value = msg;
+      _appendLog(msg);
+      return (ok: false, message: msg);
     }
     final installed = cfg.activeInstalledCore;
     if (installed == null || installed.binaryPath.isEmpty) {
@@ -2395,39 +3141,41 @@ class AgentProxyService {
             return (ok: false, message: '已请求 Android 透明代理 (VPN) 权限，授权后请重试');
           }
         }
+        await _channel.invokeMethod<bool>('prepareCoreBinary', {
+          'path': installed.binaryPath,
+        });
         final started =
             await _channel.invokeMethod<bool>('startCoreProcess', {
               'core': cfg.activeCore.name,
               'binaryPath': installed.binaryPath,
               'configPath': confFile.path,
               'mixedPort': ports.mixed,
+              'controllerPort': ports.controller,
               'transparentProxy': isSystemTun,
               'bypassDomains': cfg.bypassDomains,
             }) ??
             false;
-        isRunning.value = started;
-        statusMessage.value = started
-            ? '内置隔离代理运行中 (${cfg.activeCore.label} :${ports.mixed})'
-            : 'Android 内核启动失败（请确认已选择匹配的 CPU 架构二进制）';
-        return (ok: started, message: statusMessage.value);
-      }
-
-      if (Platform.isIOS) {
-        final res = await _channel.invokeMapMethod<String, dynamic>(
-          'setSystemProxyConfig',
-          {
-            'core': cfg.activeCore.name,
-            'configPath': confFile.path,
-            'mixedPort': ports.mixed,
-            'socksPort': ports.socks,
-            'transparentProxy': isSystemTun,
-          },
-        );
-        final tunnelReady = res?['tunnelReady'] == true;
+        try {
+          final nativeLogs =
+              await _channel.invokeMethod<List<dynamic>>('getProxyLogs');
+          if (nativeLogs != null) {
+            for (final line in nativeLogs) {
+              _appendLog('$line');
+            }
+          }
+        } catch (_) {}
+        if (!started) {
+          isRunning.value = false;
+          final tail = runtimeLogs.isNotEmpty ? ' · ${runtimeLogs.last}' : '';
+          statusMessage.value =
+              'Android 内核启动失败（请确认 CPU 架构匹配且系统允许执行）$tail';
+          return (ok: false, message: statusMessage.value);
+        }
         isRunning.value = true;
-        statusMessage.value = tunnelReady
-            ? 'iOS PacketTunnel + 内置代理已就绪 (:${ports.mixed})'
-            : 'iOS 内置代理配置已加载 (:${ports.mixed})';
+        statusMessage.value =
+            '内置隔离代理运行中 (${cfg.activeCore.label} :${ports.mixed} · API :${ports.controller})';
+        unawaited(fetchControllerOverview());
+        _startOverviewPolling();
         return (ok: true, message: statusMessage.value);
       }
 
@@ -2472,14 +3220,15 @@ class AgentProxyService {
           .transform(const LineSplitter())
           .listen(_appendLog);
 
-      final earlyExit = await Future.any<int?>([
-        proc.exitCode.then<int?>((c) => c),
-        Future<int?>.delayed(const Duration(milliseconds: 380), () => null),
-      ]);
-      if (earlyExit != null) {
+      final listening = await _waitForLocalPortListening(ports.mixed, proc);
+      if (!listening) {
         _desktopProcess = null;
+        try {
+          proc.kill();
+        } catch (_) {}
         isRunning.value = false;
-        statusMessage.value = '内核启动后立即退出 (exit=$earlyExit)，请检查日志或节点配置';
+        final tail = runtimeLogs.isNotEmpty ? ' · ${runtimeLogs.last}' : '';
+        statusMessage.value = '内核未能在 127.0.0.1:${ports.mixed} 就绪$tail';
         _appendLog(statusMessage.value);
         return (ok: false, message: statusMessage.value);
       }
@@ -2489,6 +3238,7 @@ class AgentProxyService {
           _appendLog('内核进程退出 (exitCode=$code)');
           if (identical(_desktopProcess, proc)) {
             _desktopProcess = null;
+            _overviewTimer?.cancel();
             isRunning.value = false;
             statusMessage.value = '内核已停止 (exit=$code)';
           }
@@ -2499,6 +3249,7 @@ class AgentProxyService {
           '内置隔离代理运行中 (${cfg.activeCore.label} :${ports.mixed} · API :${ports.controller})';
       _appendLog(statusMessage.value);
       unawaited(fetchControllerOverview());
+      _startOverviewPolling();
       return (ok: true, message: statusMessage.value);
     } catch (e) {
       isRunning.value = false;
@@ -2509,6 +3260,8 @@ class AgentProxyService {
   }
 
   Future<void> stopProxy() async {
+    _overviewTimer?.cancel();
+    _overviewTimer = null;
     await _stdoutSub?.cancel();
     await _stderrSub?.cancel();
     _stdoutSub = null;

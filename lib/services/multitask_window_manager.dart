@@ -426,6 +426,29 @@ class MultitaskWindowManager extends GetxService {
   void onInit() {
     super.onInit();
     _loadPersisted();
+    _initAndroidMultitaskRouteBridge();
+  }
+
+  void _initAndroidMultitaskRouteBridge() {
+    if (!Platform.isAndroid) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onMultitaskRoute') {
+        final route = call.arguments?.toString() ?? '';
+        if (route.isNotEmpty && route != '/') {
+          unawaited(Get.toNamed(route));
+        }
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final route = await _channel.invokeMethod<String>(
+          'consumePendingMultitaskRoute',
+        );
+        if (route != null && route.isNotEmpty && route != '/') {
+          unawaited(Get.toNamed(route));
+        }
+      } catch (_) {}
+    });
   }
 
   Future<void> reloadInAppPipPrefs() async {
@@ -2142,6 +2165,14 @@ class MultitaskWindowManager extends GetxService {
         setWindowMode(MultitaskWindowMode.inApp);
         await openTaskAsMiniWindow(entry);
         SmartDialog.showToast('当前设备限制系统级小窗，已切换应用内自由小窗');
+      }
+    } else if (Platform.isIOS) {
+      setWindowMode(MultitaskWindowMode.inApp);
+      if (entry != null) {
+        await openTaskAsMiniWindow(entry);
+        SmartDialog.showToast('iOS 暂不支持系统自由多窗，已切换应用内小窗');
+      } else {
+        SmartDialog.showToast('iOS 暂不支持系统级独立多窗，已自动回退应用内自由小窗模式');
       }
     }
   }

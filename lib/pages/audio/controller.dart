@@ -36,6 +36,7 @@ import 'package:PiliPlus/services/shutdown_timer_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
@@ -847,10 +848,11 @@ class AudioController extends GetxController
                       shareOrigin: isUgc ? 'vinfo_player' : 'audio',
                       onRepostDynamic: isLogin
                           ? () {
-                              showModalBottomSheet(
+                              showDesignBottomSheet(
                                 context: hostContext,
                                 isScrollControlled: true,
                                 useSafeArea: true,
+                                wrapInDesignSheet: false,
                                 builder: (_) => RepostPanel(
                                   rid: oid.toInt(),
                                   dynType: isUgc ? 8 : 256,
@@ -877,10 +879,11 @@ class AudioController extends GetxController
                   :final arc,
                   :final owner,
                 )) {
-                  showModalBottomSheet(
+                  showDesignBottomSheet(
                     context: context,
                     isScrollControlled: true,
                     useSafeArea: true,
+                    wrapInDesignSheet: false,
                     builder: (context) => RepostPanel(
                       rid: oid.toInt(),
                       dynType: isUgc ? 8 : 256,

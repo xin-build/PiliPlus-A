@@ -584,7 +584,7 @@ abstract final class FileManagerService {
     String targetPath, {
     bool revealFolderOnly = false,
   }) async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       try {
         final mime = lookupMimeType(targetPath) ?? '*/*';
         await _externalChannel.invokeMethod<String>(
@@ -640,7 +640,7 @@ abstract final class FileManagerService {
   static Future<({bool ok, String message})> shareToExternalApp(
     String targetPath,
   ) async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       try {
         final mime = lookupMimeType(targetPath) ?? '*/*';
         await _externalChannel.invokeMethod<String>('shareFileExternal', {

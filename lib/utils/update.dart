@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' show HttpClient, Platform;
 
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/api.dart';
@@ -61,19 +62,20 @@ abstract final class Update {
               },
       ),
     );
-    final bool useProxy =
+    final bool useSystemProxy =
         Pref.enableSystemProxy &&
         Pref.systemProxyHost.isNotEmpty &&
         int.tryParse(Pref.systemProxyPort) != null;
     dio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () {
         final client = HttpClient()..idleTimeout = const Duration(seconds: 10);
-        if (useProxy) {
-          client
-            ..findProxy =
-                ((_) => 'PROXY ${Pref.systemProxyHost}:${Pref.systemProxyPort}')
-            ..badCertificateCallback = (_, _, _) => true;
-        } else if (Pref.badCertificateCallback) {
+        client.findProxy = (uri) {
+          if (useSystemProxy) {
+            return 'PROXY ${Pref.systemProxyHost}:${Pref.systemProxyPort}';
+          }
+          return AgentProxyService.instance.resolveProxyDirective(uri);
+        };
+        if (useSystemProxy || Pref.badCertificateCallback) {
           client.badCertificateCallback = (_, _, _) => true;
         }
         return client;

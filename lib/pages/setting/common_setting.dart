@@ -1,6 +1,8 @@
+import 'package:PiliPlus/common/widgets/motion_widgets.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models/common/setting_type.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:material_ui/material_ui.dart';
@@ -147,8 +149,8 @@ class _CommonSettingState extends State<CommonSetting> {
                   padding: const EdgeInsets.symmetric(vertical: 48),
                   child: Column(
                     children: [
-                      Icon(
-                        Icons.search_off_rounded,
+                      DesignThemeIcon(
+                        role: AppIconRole.search,
                         size: 40,
                         color: cs.outline,
                       ),
@@ -200,14 +202,20 @@ class _CommonSettingState extends State<CommonSetting> {
                   onChanged: (value) => setState(() => _filterQuery = value),
                   decoration: InputDecoration(
                     hintText: '筛选本页设置项...',
-                    prefixIcon: const Icon(Icons.filter_list_rounded, size: 18),
-                    suffixIcon: AnimatedSwitcher(
+                    prefixIcon: const DesignThemeIcon(
+                      role: AppIconRole.filter,
+                      size: 18,
+                    ),
+                    suffixIcon: MotionSwitcher(
                       duration: AppMotion.shortDuration,
                       child: _filterQuery.isNotEmpty
                           ? IconButton(
                               key: const ValueKey('clear'),
                               tooltip: '清空',
-                              icon: const Icon(Icons.close_rounded, size: 18),
+                              icon: const DesignThemeIcon(
+                                role: AppIconRole.close,
+                                size: 18,
+                              ),
                               onPressed: () {
                                 _filterController.clear();
                                 setState(() => _filterQuery = '');
@@ -325,7 +333,7 @@ class _CommonSettingState extends State<CommonSetting> {
                       size: 16,
                       color: tokens.isFluent ? cs.onSurfaceVariant : cs.primary,
                     ),
-                    child: section.leading!,
+                    child: DesignThemeIcon.adapt(section.leading!),
                   ),
                   const SizedBox(width: 8),
                 ],

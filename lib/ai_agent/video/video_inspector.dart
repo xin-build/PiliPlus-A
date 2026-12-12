@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
@@ -654,7 +655,7 @@ class VideoInspectorService {
     List<String> urls, {
     required String captionPrefix,
   }) async {
-    final dio = Dio(
+    final dio = AgentProxyService.instance.createProxiedDio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 12),

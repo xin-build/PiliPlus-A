@@ -76,7 +76,7 @@ class WebDav {
     return 'piliplus_settings_${DeviceUtils.platformName}.json';
   }
 
-  Future<void> backup() async {
+  Future<void> backup({bool rethrowOnError = true}) async {
     // Keep the payload bound to the same settings snapshot as the connection.
     final config = _getConfig();
     final data = GStorage.exportAllSettings();
@@ -85,6 +85,7 @@ class WebDav {
       client = await _connect(config);
     } catch (e) {
       SmartDialog.showToast('备份失败，请检查配置: $e');
+      if (rethrowOnError) rethrow;
       return;
     }
     try {
@@ -96,16 +97,18 @@ class WebDav {
       SmartDialog.showToast('备份成功');
     } catch (e) {
       SmartDialog.showToast('备份失败: $e');
+      if (rethrowOnError) rethrow;
     }
   }
 
-  Future<void> restore() async {
+  Future<void> restore({bool rethrowOnError = true}) async {
     final config = _getConfig();
     final webdav.Client client;
     try {
       client = await _connect(config);
     } catch (e) {
       SmartDialog.showToast('恢复失败，请检查配置: $e');
+      if (rethrowOnError) rethrow;
       return;
     }
     try {
@@ -115,6 +118,7 @@ class WebDav {
       SmartDialog.showToast('恢复成功');
     } catch (e) {
       SmartDialog.showToast('恢复失败: $e');
+      if (rethrowOnError) rethrow;
     }
   }
 }

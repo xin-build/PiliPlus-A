@@ -72,7 +72,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
   bool _bridgeRunning = false;
   bool _bridgeAllowLan = false;
   bool _bridgeReadOnly = false;
-  final bool _bridgeRequireToken = false;
+  bool _bridgeRequireToken = false;
   bool _safEnabled = false;
 
   @override
@@ -87,7 +87,10 @@ class _FileManagerPageState extends State<FileManagerPage> {
     );
     _currentDir = Directory(_activeRoot.path);
     _bookmarks = FileManagerService.getSavedBookmarks();
-    _bridgeRunning = FileManagerService.bridgeServer.isRunning;
+    final bridge = FileManagerService.bridgeServer;
+    _bridgeRunning = bridge.isRunning;
+    _bridgeReadOnly = bridge.readOnly;
+    _bridgeRequireToken = bridge.authToken != null;
     _safEnabled = FileManagerService.isSafProviderEnabled;
     _reloadDirectory();
   }
@@ -270,10 +273,10 @@ class _FileManagerPageState extends State<FileManagerPage> {
     await GStorage.setting.put(SettingBoxKey.enableDocProvider, val);
     if (Platform.isAndroid) {
       try {
-        AndroidHelper.updateDocProvider(
-          PlatformDispatcher.instance.engineId!,
-          val,
-        );
+        final engineId = PlatformDispatcher.instance.engineId;
+        if (engineId != null) {
+          AndroidHelper.updateDocProvider(engineId, val);
+        }
       } catch (_) {}
     }
     if (!mounted) return;
@@ -1180,10 +1183,20 @@ class _FileManagerPageState extends State<FileManagerPage> {
                       ? null
                       : (v) => setState(() => _bridgeReadOnly = v),
                 ),
+                DesignSwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Token 访问鉴权', style: TextStyle(fontSize: 12)),
+                  value: _bridgeRequireToken,
+                  onChanged: _bridgeRunning
+                      ? null
+                      : (v) => setState(() => _bridgeRequireToken = v),
+                ),
                 if (_bridgeRunning) ...[
                   const SizedBox(height: 6),
                   SelectableText(
-                    'Web: ${bridge.httpUrl}\nDAV: ${bridge.webDavUrl}',
+                    'Web: ${bridge.httpUrl}\nDAV: ${bridge.webDavUrl}'
+                    '${bridge.authToken != null ? '\nToken: ${bridge.authToken}' : ''}',
                     style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 10.5,

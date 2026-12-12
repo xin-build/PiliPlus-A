@@ -4,7 +4,6 @@ import 'dart:io' show Platform, File;
 import 'dart:math' show min;
 import 'dart:ui';
 
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
@@ -56,6 +55,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/motion_utils.dart';
@@ -1805,10 +1805,11 @@ class VideoDetailController extends GetxController
       final targetCid = isUgc ? ugcIntroCtr.seasonCid ?? cid.value : cid.value;
       final index = episodes.indexWhere((e) => e.cid == targetCid);
 
-      showModalBottomSheet(
+      showDesignBottomSheet(
         context: context,
         useSafeArea: true,
         isScrollControlled: true,
+        showDragHandle: false,
         constraints: BoxConstraints(
           maxWidth: min(640, MediaQuery.shortestSideOf(context)),
         ),
@@ -1858,10 +1859,9 @@ class VideoDetailController extends GetxController
         border: const OutlineInputBorder(),
       ),
     );
-    showDialog(
+    showDesignDialog(
       context: Get.context!,
-      builder: (context) => AlertDialog(
-        constraints: Style.dialogFixedConstraints,
+      builder: (context) => DesignAlertDialog(
         title: const Text('播放地址'),
         content: Column(
           spacing: 20,

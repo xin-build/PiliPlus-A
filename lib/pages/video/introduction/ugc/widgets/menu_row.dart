@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,15 +43,18 @@ class ActionRowLineItem extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (iconData != null)
-                Icon(
-                  iconData,
-                  size: 13,
-                  color: selectStatus
-                      ? colorScheme.onSecondaryContainer
-                      : colorScheme.outline,
-                )
-              else
+              if (iconData != null) ...[
+                DesignThemeIcon.adapt(
+                  Icon(
+                    iconData,
+                    size: 13,
+                    color: selectStatus
+                        ? colorScheme.onSecondaryContainer
+                        : colorScheme.outline,
+                  ),
+                ),
+                const SizedBox(width: 3),
+              ] else
                 ?icon,
               Text(
                 text!,
@@ -101,10 +105,12 @@ class ActionIconItem extends StatelessWidget {
               shape: .circle,
               border: Border.all(color: colorScheme.secondaryContainer),
             ),
-            child: Icon(
-              iconData,
-              size: 20,
-              color: colorScheme.onSurfaceVariant,
+            child: DesignThemeIcon.adapt(
+              Icon(
+                iconData,
+                size: 20,
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),

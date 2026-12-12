@@ -110,3 +110,16 @@
    - `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）与 `proxy_models.dart` / `proxy_tab.dart` / `mcp_client.dart` 全面对齐 FlClash 能力：默认 `ProxyIsolationMode.builtinIsolated` 使用非冲突高端口（`27890` / `27891` / `29090` / `21053`）与 `resolveIsolatedPorts` 端口占用避让、剔除子进程本机代理循环环境变量、MCP 与容器直连隔离链路；
    - 新增 `ProxyTargetArch`（`auto`/`arm64`/`amd64`/`armv7`/`x86`）与精确 Release 资产匹配（过滤 `.apk` / `.dgst` / GUI 安装包、区分 `Xray` `64` 与 `arm64`、`FlClash`/`NekoBox` 解析真 CLI 引擎、GitHub 403 HTML/`expanded_assets` 回退）；
    - 补齐块状 Clash YAML 与 SIP002 `ss://` 完整协议参数解析序列化、`PROXY`/`AUTO`/`FALLBACK` 策略组、Fake-IP/DoH DNS、`Sniffer`、`GeoData`/`Rule-Providers`、规则排序与预置包、以及 Clash REST 实时连接与延迟接口。
+
+---
+
+### Reflection Round 6（第 6 轮深度修复：Android chroot/Ruri、WSL UTF-16LE 与跨端内置代理/UI 一致性闭环）
+1. **虚拟 Linux 容器多后端与平台实测修复**：
+   - Android 新增 **Root `chroot`** 与 **`Ruri` (`RuriOSS/ruri`)** 容器后端选项（保留免 Root PRoot，`targetSdk = 28` 规避 Android 10+ W^X 对应用目录 `execve` 的限制，`AgentRuntimeBridge.kt` 处理 `/data/local/tmp/piliplus_bin` Root 中转、`proc/sys/dev/devpts` 挂载卸载清理与真实主机边界），并在 `DebianContainerService` 修复 `package:archive` 将 tar 符号链接当作 0 字节文件覆盖写入导致 `/bin/sh`、`libtalloc.so.2` 丢失的问题。
+   - Windows 修复 `wsl.exe` 输出 UTF-16LE 乱码（`_decodeWslBytes` + `WSL_UTF8=1`）及首次下载仅解压 `rootfs` 而未自动 `wsl --import` 的问题；重构容器内 `AGY ACP` 交互式 `session/new` / `session/request_permission` stdio 驱动。
+2. **全平台内置代理链路与协议兼容升级**：
+   - 升级 `GithubMirror.rewriteUrl` 支持 `raw.githubusercontent.com`、`kkgithub` 域名置换及自定义加速前缀 UI 输入；修复 `_extractCoreArchive` 忽略非二进制文件与符号链接、清理临时压缩包、并在无可用二进制或 iOS 沙盒受限时给出明确提示。
+   - 对齐 **sing-box 1.12+/1.14** 现代配置架构（移除废弃 `block`/`dns` outbound 与入站 `sniff`，改用 `route.rules` action 与现代 DNS `type`/`domain_resolver`/`rule_set`/`utls`），补充 Mihomo `WireGuard`、`ProxyDnsConfig` 无 `geosite` 启动陷阱默认值、热重载 `PUT /configs`、IPv4/IPv6 CIDR 绕过、端口监听就绪探针及定时连接池刷新，并接入 `DownloadManager`、`UposUploadService`、`Update`、`ShareHttp`、`VideoInspector` 与 `McpClientManager` 状态联动。
+3. **残缺功能与全局图标/动效/战报风格统一**：
+   - 修复 WebDAV 任务异常被吞导致错标完成、投稿编辑 `archiveView` 覆盖刚完成分 P、`MallPage`/`BarSetPage` 在小窗下未读取 `RouteScope`、Android 多窗口 `multitask_route` 未消费、`file_manager` 桥接状态与 Token 开关、非 Android 刷新率设置页永久转圈、`video_settings` 假开关，以及 AI 对话通用文件上传与图片真实 MIME 识别。
+   - 移除 `main/view.dart` 平板端静态 `NavigationDrawer` 分支使全主题统一享双层 `AnimatedPositioned`（`AppMotion.popCurve`）滑行侧栏；在 `app_theme_icons.dart` 补全全部未映射图标角色；将 `AnalyticsSharePoster` 默认主题改为 `PosterThemeStyle.followApp`（跟随应用 `ColorScheme` 与 `AppDesignTokens`），彻底去除不搭的霓虹高光边框。

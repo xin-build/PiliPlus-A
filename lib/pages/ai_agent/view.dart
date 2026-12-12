@@ -369,8 +369,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
       return;
     }
 
-    if (!_ctr.hasRunnableApiKey &&
-        _ctr.channels.every((c) => c.kind != AgentChannelKind.agyAcp)) {
+    if (!_ctr.hasRunnableRoute) {
       final configured = await _showQuickApiKeyDialog();
       if (!configured) return;
     }
@@ -872,6 +871,16 @@ class _AiAgentPageState extends State<AiAgentPage> {
     );
   }
 
+  static String _mimeForImageExt(String ext) => switch (ext.toLowerCase()) {
+    'png' => 'image/png',
+    'webp' => 'image/webp',
+    'gif' => 'image/gif',
+    'bmp' => 'image/bmp',
+    'heic' || 'heif' => 'image/heic',
+    'svg' => 'image/svg+xml',
+    _ => 'image/jpeg',
+  };
+
   Future<void> _pickImageAttachment() async {
     final files = await FilePicker.pickFiles(
       type: FileType.image,
@@ -881,7 +890,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
     final bytes = f.path != null ? await File(f.path!).readAsBytes() : null;
     if (bytes == null) return;
     final ext = (f.extension ?? 'jpg').toLowerCase();
-    final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
+    final mime = _mimeForImageExt(ext);
     setState(() {
       _pendingAttachments.add(
         AgentMessagePart.imageBase64(
@@ -889,6 +898,89 @@ class _AiAgentPageState extends State<AiAgentPage> {
           mimeType: mime,
           caption: f.name,
           filePath: f.path,
+        ),
+      );
+    });
+  }
+
+  Future<void> _pickFileAttachment() async {
+    final files = await FilePicker.pickFiles(type: FileType.any);
+    if (files.isEmpty) return;
+    final f = files.first;
+    final filePath = f.path;
+    if (filePath == null || filePath.isEmpty) return;
+    final ext = (f.extension ?? '').toLowerCase();
+    const imgExts = {'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif'};
+    if (imgExts.contains(ext)) {
+      final bytes = await File(filePath).readAsBytes();
+      setState(() {
+        _pendingAttachments.add(
+          AgentMessagePart.imageBase64(
+            base64Data: base64Encode(bytes),
+            mimeType: _mimeForImageExt(ext),
+            caption: f.name,
+            filePath: filePath,
+          ),
+        );
+      });
+      return;
+    }
+
+    final file = File(filePath);
+    final size = file.existsSync() ? file.lengthSync() : 0;
+    var preview = '';
+    const textExts = {
+      'txt',
+      'md',
+      'json',
+      'yaml',
+      'yml',
+      'csv',
+      'tsv',
+      'log',
+      'xml',
+      'html',
+      'css',
+      'js',
+      'ts',
+      'dart',
+      'py',
+      'sh',
+      'ps1',
+      'kt',
+      'swift',
+      'c',
+      'cpp',
+      'h',
+      'rs',
+      'go',
+      'toml',
+      'ini',
+      'conf',
+      'sql',
+    };
+    if (size <= 512 * 1024 && (textExts.contains(ext) || ext.isEmpty)) {
+      try {
+        final raw = await file.readAsString();
+        preview = raw.length > 16000
+            ? '${raw.substring(0, 16000)}\n...(已截断，完整路径: $filePath)'
+            : raw;
+      } catch (_) {}
+    }
+    final payload = preview.isNotEmpty
+        ? '[附件文件: ${f.name} · 路径: $filePath · 大小: $size B]\n```\n$preview\n```'
+        : '[附件文件: ${f.name} · 路径: $filePath · 大小: $size B（可用文件工具读取）]';
+    setState(() {
+      _pendingAttachments.add(
+        AgentMessagePart(
+          type: AgentPartType.text,
+          text: payload,
+          filePath: filePath,
+          metadata: {
+            'attachmentKind': 'file',
+            'fileName': f.name,
+            'fileSize': size,
+          },
         ),
       );
     });
@@ -3419,14 +3511,18 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     Icon(
                       att.type == AgentPartType.videoRef
                           ? Icons.movie_outlined
-                          : Icons.image_outlined,
+                          : (att.type == AgentPartType.text
+                                ? Icons.attach_file_rounded
+                                : Icons.image_outlined),
                       size: 16,
                     ),
                   ),
                   label: Text(
                     att.type == AgentPartType.videoRef
                         ? '${att.videoBvid ?? '视频'}${att.startSec != null ? ' ${att.startSec!.round()}-${(att.endSec ?? att.startSec!).round()}s' : ''}'
-                        : (att.text.isNotEmpty ? att.text : '图片附件'),
+                        : (att.metadata?['fileName']?.toString().isNotEmpty == true
+                              ? att.metadata!['fileName'].toString()
+                              : (att.text.isNotEmpty ? att.text : '图片附件')),
                   ),
                   onDeleted: () =>
                       setState(() => _pendingAttachments.removeAt(i)),
@@ -3447,6 +3543,15 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     size: 16,
                   ),
                   label: const Text('图片'),
+                ),
+                TextButton.icon(
+                  onPressed: _pickFileAttachment,
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.attachFile,
+                    icon: Icons.attach_file_rounded,
+                    size: 16,
+                  ),
+                  label: const Text('文件'),
                 ),
                 TextButton.icon(
                   onPressed: _pickVideoAttachment,

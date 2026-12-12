@@ -1,3 +1,4 @@
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
@@ -96,15 +97,17 @@ abstract final class ShareHttp {
     if (!SharePurifier.isShortBiliUrl(trimmed)) {
       return SharePurifier.stripTrackingParams(trimmed);
     }
+    Dio? dio;
     try {
-      final res = await Dio(
+      dio = AgentProxyService.instance.createProxiedDio(
         BaseOptions(
           connectTimeout: const Duration(seconds: 4),
           receiveTimeout: const Duration(seconds: 4),
           followRedirects: false,
           validateStatus: (status) => status != null && status < 400,
         ),
-      ).get<void>(
+      );
+      final res = await dio.get<void>(
         trimmed,
         options: Options(headers: const {'User-Agent': _biliAndroidUa}),
       );
@@ -112,7 +115,10 @@ abstract final class ShareHttp {
       if (location != null && location.isNotEmpty) {
         return SharePurifier.stripTrackingParams(location);
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      dio?.close(force: false);
+    }
     return SharePurifier.stripTrackingParams(trimmed);
   }
 

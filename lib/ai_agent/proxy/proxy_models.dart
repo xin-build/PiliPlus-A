@@ -136,13 +136,33 @@ enum GithubMirror {
     final p = this == custom ? customPrefix.trim() : prefix;
     if (p.isEmpty) return trimmed;
     final normalizedPrefix = p.endsWith('/') ? p : '$p/';
-    if (trimmed.startsWith('https://api.github.com/') && this == kkgithub) {
-      return trimmed.replaceFirst(
-        'https://api.github.com/',
-        'https://api.kkgithub.com/',
-      );
+    if (this == kkgithub) {
+      if (trimmed.startsWith('https://api.github.com/')) {
+        return trimmed.replaceFirst(
+          'https://api.github.com/',
+          'https://api.kkgithub.com/',
+        );
+      }
+      if (trimmed.startsWith('https://raw.githubusercontent.com/')) {
+        return trimmed.replaceFirst(
+          'https://raw.githubusercontent.com/',
+          'https://raw.kkgithub.com/',
+        );
+      }
+      if (trimmed.startsWith('https://github.com/')) {
+        return trimmed.replaceFirst(
+          'https://github.com/',
+          'https://kkgithub.com/',
+        );
+      }
+      return trimmed;
     }
-    if (trimmed.startsWith('https://github.com/')) {
+    if (trimmed.startsWith(normalizedPrefix)) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('https://github.com/') ||
+        trimmed.startsWith('https://raw.githubusercontent.com/') ||
+        (this == custom && trimmed.startsWith('https://api.github.com/'))) {
       return '$normalizedPrefix$trimmed';
     }
     return trimmed;
@@ -414,8 +434,10 @@ class ProxyDnsConfig {
     '0.0.0.0/32',
   ];
   static const Map<String, String> defaultNameserverPolicy = {
-    'geosite:cn': 'https://dns.alidns.com/dns-query',
-    'geosite:geolocation-!cn': 'https://dns.google/dns-query',
+    '+.bilibili.com': 'https://dns.alidns.com/dns-query',
+    '+.bilivideo.com': 'https://dns.alidns.com/dns-query',
+    '+.hdslb.com': 'https://dns.alidns.com/dns-query',
+    '+.cn': 'https://dns.alidns.com/dns-query',
   };
 
   final bool enable;

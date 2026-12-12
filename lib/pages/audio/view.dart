@@ -134,9 +134,9 @@ class _AudioPageState extends State<AudioPage> {
             }),
           Builder(
             builder: (context) {
-              return PopupMenuButton<ListOrder>(
+              return DesignPopupMenuButton<ListOrder>(
                 tooltip: '排序',
-                icon: DesignThemeIcon.adapt(const Icon(Icons.sort, size: 22)),
+                icon: const DesignThemeIcon(role: AppIconRole.sort, size: 22),
                 initialValue: _controller.order,
                 onSelected: (value) {
                   _controller.onChangeOrder(value);

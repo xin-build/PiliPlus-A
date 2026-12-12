@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/pages/setting/widgets/setting_ui_kit.dart';
@@ -22,6 +23,8 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
   List<DisplayMode> modes = <DisplayMode>[];
   DisplayMode? active;
   DisplayMode? preferred;
+  bool _loading = true;
+  String? _unsupportedReason;
 
   Box setting = GStorage.setting;
 
@@ -32,19 +35,43 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
   }
 
   Future<void> fetchAll() async {
-    preferred = await FlutterDisplayMode.preferred;
-    active = await FlutterDisplayMode.active;
-    setting.put(SettingBoxKey.displayMode, preferred.toString());
+    try {
+      preferred = await FlutterDisplayMode.preferred;
+      active = await FlutterDisplayMode.active;
+      setting.put(SettingBoxKey.displayMode, preferred.toString());
+    } catch (_) {}
     if (mounted) {
-      setState(() {});
+      setState(() => _loading = false);
     }
   }
 
   Future<void> init() async {
+    if (!Platform.isAndroid) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _unsupportedReason = '当前系统由系统窗口管理器控制刷新率，无需手动切换';
+        });
+      }
+      return;
+    }
     try {
       modes = await FlutterDisplayMode.supported;
     } on PlatformException catch (e) {
       if (kDebugMode) debugPrint(e.toString());
+      _unsupportedReason = e.message ?? '当前设备不支持高刷新率模式查询';
+    } catch (_) {
+      _unsupportedReason = '当前设备不支持高刷新率模式查询';
+    }
+
+    if (modes.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _unsupportedReason ??= '未检测到可切换的刷新率档位';
+        });
+      }
+      return;
     }
 
     final value = setting.get(SettingBoxKey.displayMode);
@@ -54,9 +81,10 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
 
     preferred ??= DisplayMode.auto;
 
-    FlutterDisplayMode.setPreferredMode(preferred!).whenComplete(() {
-      Timer(const Duration(milliseconds: 100), fetchAll);
-    });
+    try {
+      await FlutterDisplayMode.setPreferredMode(preferred!);
+    } catch (_) {}
+    Timer(const Duration(milliseconds: 100), fetchAll);
   }
 
   @override
@@ -82,11 +110,15 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
               icon: Icons.tune_rounded,
             ),
             if (modes.isEmpty)
-              const SettingGroupCard(
+              SettingGroupCard(
                 children: [
                   ListTile(
-                    leading: SettingIconBadge(icon: Icons.info_outline),
-                    title: Text('正在获取屏幕刷新率列表...'),
+                    leading: const SettingIconBadge(icon: Icons.info_outline),
+                    title: Text(
+                      _loading
+                          ? '正在获取屏幕刷新率列表...'
+                          : (_unsupportedReason ?? '当前平台不支持调节屏幕刷新率'),
+                    ),
                   ),
                 ],
               )

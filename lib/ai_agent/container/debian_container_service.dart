@@ -177,7 +177,83 @@ class DebianContainerService {
     return Dio(options);
   }
 
-  /// 探测当前设备（Android PRoot / iOS UserSandbox / Desktop WSL or PRoot）真实能力
+  String get _wslStorageDir => p.join(_containerRoot, 'wsl_vhdx');
+
+  static String decodeWslBytesForTest(dynamic raw) => _decodeWslBytes(raw);
+
+  static String _decodeWslBytes(dynamic raw) {
+    if (raw == null) return '';
+    if (raw is String) return raw;
+    if (raw is! List<int> || raw.isEmpty) return '';
+    // 检测 UTF-16LE BOM 或偶数索引高比例 \x00（wsl.exe 错误码如 W\0S\0L\0_）
+    var bytes = raw;
+    var isUtf16Le =
+        bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE;
+    if (isUtf16Le) {
+      bytes = bytes.sublist(2);
+    } else if (bytes.length >= 4 && bytes.length.isEven) {
+      var oddZeros = 0;
+      final pairs = bytes.length ~/ 2;
+      for (var i = 1; i < bytes.length; i += 2) {
+        if (bytes[i] == 0) oddZeros++;
+      }
+      if (oddZeros * 2 >= pairs) {
+        isUtf16Le = true;
+      }
+    }
+    if (isUtf16Le) {
+      final units = <int>[];
+      for (var i = 0; i + 1 < bytes.length; i += 2) {
+        final code = bytes[i] | (bytes[i + 1] << 8);
+        if (code != 0) units.add(code);
+      }
+      return String.fromCharCodes(units);
+    }
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  static Future<List<String>> _probeWslDistros() async {
+    if (!Platform.isWindows ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return const [];
+    }
+    try {
+      final res = await Process.run(
+        'wsl.exe',
+        const ['-l', '-q'],
+        environment: const {'WSL_UTF8': '1'},
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      ).timeout(const Duration(seconds: 4));
+      if (res.exitCode != 0) return const [];
+      final text = _decodeWslBytes(res.stdout);
+      return const LineSplitter()
+          .convert(text)
+          .map((e) => e.replaceAll('\u0000', '').trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static String? _resolveEffectiveWslDistro(
+    ContainerConfig cfg,
+    List<String> distros,
+  ) {
+    final desired = cfg.wslDistroName.trim();
+    for (final d in distros) {
+      if (d.toLowerCase() == desired.toLowerCase()) return d;
+    }
+    for (final fallback in const ['PiliPlus-Debian', 'Debian']) {
+      for (final d in distros) {
+        if (d.toLowerCase() == fallback.toLowerCase()) return d;
+      }
+    }
+    return null;
+  }
+
+  /// 探测当前设备（Android PRoot/Chroot/Ruri · iOS 沙盒 · Desktop WSL/PRoot）真实能力
   Future<ContainerCapabilities> probeHostCapabilities() async {
     final arch = config.value.effectiveArch;
     final hasRootfs = _hasRootfsFiles();
@@ -190,6 +266,7 @@ class DebianContainerService {
             'rootfsDir': rootfsDir,
             'binDir': binDir,
             'tmpDir': tmpDir,
+            'backend': config.value.androidBackend.id,
           },
         );
         if (raw != null) {
@@ -198,10 +275,15 @@ class DebianContainerService {
             arch: raw['arch']?.toString() ?? arch.debArch,
             backendKind:
                 raw['backendKind']?.toString() ??
-                (Platform.isAndroid ? 'android_proot' : 'ios_user_sandbox'),
+                (Platform.isAndroid
+                    ? 'android_${config.value.androidBackend.id}'
+                    : 'ios_user_sandbox'),
             canExecuteShell: raw['canExecuteShell'] == true,
             prootAvailable: raw['prootAvailable'] == true,
+            rootAvailable: raw['rootAvailable'] == true,
+            ruriAvailable: raw['ruriAvailable'] == true,
             prootPath: raw['prootPath']?.toString() ?? '',
+            ruriPath: raw['ruriPath']?.toString() ?? '',
             rootfsPath: raw['rootfsPath']?.toString() ?? rootfsDir,
             rootfsInstalled: raw['rootfsInstalled'] == true || hasRootfs,
             diskUsageBytes: (raw['diskUsageBytes'] as num?)?.toInt() ?? 0,
@@ -233,28 +315,41 @@ class DebianContainerService {
 
     if (Platform.isWindows) {
       var wslReady = false;
-      if (testExecutorOverride == null &&
-          !Platform.environment.containsKey('FLUTTER_TEST')) {
+      var distros = const <String>[];
+      if (!Platform.environment.containsKey('FLUTTER_TEST')) {
         try {
           final res = await Process.run(
             'wsl.exe',
             const ['--status'],
+            environment: const {'WSL_UTF8': '1'},
+            stdoutEncoding: null,
+            stderrEncoding: null,
           ).timeout(const Duration(seconds: 4));
           wslReady = res.exitCode == 0;
         } catch (_) {}
+        if (wslReady) {
+          distros = await _probeWslDistros();
+        }
       }
+      final activeDistro = _resolveEffectiveWslDistro(config.value, distros);
+      final wslUsable = wslReady && activeDistro != null;
       final cap = ContainerCapabilities(
         platformName: 'Windows',
         arch: arch.debArch,
-        backendKind: wslReady ? 'windows_wsl' : 'windows_sandbox',
-        canExecuteShell: wslReady,
+        backendKind: wslUsable
+            ? 'windows_wsl'
+            : (wslReady ? 'windows_wsl_unimported' : 'windows_sandbox'),
+        canExecuteShell: wslUsable,
         prootAvailable: false,
         rootfsPath: rootfsDir,
-        rootfsInstalled: hasRootfs,
+        rootfsInstalled: hasRootfs || activeDistro != null,
         diskUsageBytes: _measureDirBytes(Directory(rootfsDir)),
-        note: wslReady
-            ? '检测到 WSL2，可直接联动 Debian 与 AGY ACP'
-            : '桌面端可按需安装 Debian 根目录或配合 WSL 运行',
+        wslDistros: distros,
+        note: wslUsable
+            ? 'WSL2 发行版「$activeDistro」已就绪，可直接运行 Debian 与 AGY ACP'
+            : (wslReady
+                  ? '检测到 WSL2 服务，请点击「下载 Debian RootFS」自动导入注册 ${config.value.wslDistroName}'
+                  : '未检测到可用的 WSL2 服务，请先在系统启用 WSL2'),
       );
       capabilities.value = cap;
       rootfsSizeBytes.value = cap.diskUsageBytes;
@@ -366,18 +461,28 @@ class DebianContainerService {
       );
 
       lifecycle.value = ContainerLifecycleState.extracting;
-      statusMessage.value = '正在解压并裁剪精简镜像（低占用优化）...';
-      await _extractRootfsArchive(
-        File(archivePath),
-        stripDocs: cfg.stripDocsOnExtract,
-      );
+      if (Platform.isWindows) {
+        statusMessage.value = '正在解包并自动导入注册 WSL2 发行版...';
+        await _importWindowsWslArchive(File(archivePath), cfg);
+        await _writeContainerDefaults(cfg);
+      } else {
+        statusMessage.value = '正在解压并保留符号链接与可执行权限...';
+        await _extractRootfsArchive(
+          File(archivePath),
+          stripDocs: cfg.stripDocsOnExtract,
+        );
 
-      // Android 按需拉取 Termux APT 兼容 PRoot 与 libtalloc（全镜像自适应）
-      if (Platform.isAndroid) {
-        await _ensureAndroidProotBinary(dio, cfg);
+        // Android 按需拉取当前方案对应的 PRoot 或 Ruri 运行时二进制
+        if (Platform.isAndroid) {
+          if (cfg.androidBackend == ContainerAndroidBackend.ruri) {
+            await ensureAndroidRuriBinary(dio: dio, cfg: cfg);
+          } else if (cfg.androidBackend == ContainerAndroidBackend.proot) {
+            await _ensureAndroidProotBinary(dio, cfg);
+          }
+        }
+
+        await _writeContainerDefaults(cfg);
       }
-
-      await _writeContainerDefaults(cfg);
       if (File(archivePath).existsSync()) {
         try {
           File(archivePath).deleteSync();
@@ -391,6 +496,9 @@ class DebianContainerService {
       await _saveConfig(nowCfg);
       lifecycle.value = ContainerLifecycleState.stopped;
       await probeHostCapabilities();
+      if (Platform.isWindows) {
+        await _syncWslContainerDefaults(nowCfg);
+      }
       statusMessage.value = 'Debian ${cfg.suite.label} 部署完成，可立即启动';
       _appendConsole(statusMessage.value);
       return (ok: true, message: statusMessage.value);
@@ -556,6 +664,172 @@ class DebianContainerService {
     }
   }
 
+  /// 按需从 RuriOSS/ruri GitHub Releases 下载静态 Ruri 二进制（Android Root 容器）
+  Future<({bool ok, String message})> ensureAndroidRuriBinary({
+    Dio? dio,
+    ContainerConfig? cfg,
+  }) async {
+    final activeCfg = cfg ?? config.value;
+    final ruriOut = File(p.join(binDir, 'ruri'));
+    if (ruriOut.existsSync() && ruriOut.lengthSync() > 10000) {
+      if (Platform.isAndroid) {
+        try {
+          await _channel.invokeMethod<bool>('prepareBinary', {
+            'path': ruriOut.path,
+            'name': 'ruri',
+          });
+        } catch (_) {}
+      }
+      return (ok: true, message: 'Ruri 容器二进制已就绪');
+    }
+
+    final client = dio ?? _createDio();
+    final mirrorCfg = AgentProxyService.instance.config.value;
+    try {
+      final dir = Directory(binDir);
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+
+      final custom = activeCfg.customRuriUrl.trim();
+      String archiveOrBinUrl = custom;
+      if (archiveOrBinUrl.isEmpty) {
+        final targetToken = switch (activeCfg.effectiveArch) {
+          ContainerArch.arm64 => 'aarch64',
+          ContainerArch.armhf => 'armv7',
+          ContainerArch.amd64 => 'x86_64',
+        };
+        var assetUrls = <String>[];
+        try {
+          final apiUrl = mirrorCfg.githubMirror.rewriteUrl(
+            'https://api.github.com/repos/RuriOSS/ruri/releases/latest',
+            customPrefix: mirrorCfg.customGithubMirrorPrefix,
+          );
+          final resp = await client.get<dynamic>(
+            apiUrl,
+            options: Options(validateStatus: (_) => true),
+          );
+          if ((resp.statusCode ?? 500) < 400 && resp.data is Map) {
+            final assets = (resp.data['assets'] as List?) ?? const [];
+            assetUrls = assets
+                .whereType<Map>()
+                .map((a) => a['browser_download_url']?.toString() ?? '')
+                .where((u) => u.isNotEmpty)
+                .toList();
+          }
+        } catch (_) {}
+
+        if (assetUrls.isEmpty) {
+          try {
+            final htmlResp = await client.get<String>(
+              'https://github.com/RuriOSS/ruri/releases/latest',
+              options: Options(
+                responseType: ResponseType.plain,
+                validateStatus: (_) => true,
+              ),
+            );
+            final tagMatch = RegExp(
+              r'/RuriOSS/ruri/releases/tag/([^"/?#]+)',
+            ).firstMatch(htmlResp.data ?? '');
+            final tag = tagMatch?.group(1);
+            if (tag != null && tag.isNotEmpty) {
+              final expResp = await client.get<String>(
+                'https://github.com/RuriOSS/ruri/releases/expanded_assets/$tag',
+                options: Options(
+                  responseType: ResponseType.plain,
+                  validateStatus: (_) => true,
+                ),
+              );
+              final matches = RegExp(
+                r'href="([^"]*/RuriOSS/ruri/releases/download/[^"]+)"',
+              ).allMatches(expResp.data ?? '');
+              for (final m in matches) {
+                final rawHref = m.group(1)!;
+                final full = rawHref.startsWith('http')
+                    ? rawHref
+                    : 'https://github.com$rawHref';
+                if (!assetUrls.contains(full)) assetUrls.add(full);
+              }
+            }
+          } catch (_) {}
+        }
+
+        if (assetUrls.isNotEmpty) {
+          final exact = assetUrls.where(
+            (u) {
+              final b = p.basename(u).toLowerCase();
+              return b.startsWith('$targetToken.') ||
+                  b == '$targetToken.tar';
+            },
+          ).toList();
+          final fallback = assetUrls.where(
+            (u) => p.basename(u).toLowerCase().contains(targetToken),
+          ).toList();
+          final pickedRaw = exact.isNotEmpty
+              ? exact.first
+              : (fallback.isNotEmpty ? fallback.first : '');
+          if (pickedRaw.isNotEmpty) {
+            archiveOrBinUrl = mirrorCfg.githubMirror.rewriteUrl(
+              pickedRaw,
+              customPrefix: mirrorCfg.customGithubMirrorPrefix,
+            );
+          }
+        }
+      }
+
+      if (archiveOrBinUrl.isEmpty) {
+        return (ok: false, message: '未找到匹配 ${activeCfg.effectiveArch.gnuArch} 的 Ruri Release 资产');
+      }
+
+      final tmpArchive = File(p.join(tmpDir, 'ruri_download.tar'));
+      if (!Directory(tmpDir).existsSync()) {
+        Directory(tmpDir).createSync(recursive: true);
+      }
+      await client.download(archiveOrBinUrl, tmpArchive.path);
+
+      if (archiveOrBinUrl.toLowerCase().endsWith('.tar')) {
+        final extracted = await Isolate.run(() {
+          final tarBytes = File(tmpArchive.path).readAsBytesSync();
+          final arch = TarDecoder().decodeBytes(tarBytes);
+          for (final entry in arch) {
+            if (!entry.isFile || entry.isSymbolicLink || entry.isHardLink) {
+              continue;
+            }
+            final base = p.basename(entry.name).toLowerCase();
+            final data = entry.content as List<int>;
+            if (data.length > 10000 &&
+                (base == 'ruri' || (!base.endsWith('.md') && !base.endsWith('.txt')))) {
+              return data;
+            }
+          }
+          return null;
+        });
+        if (extracted != null && extracted.isNotEmpty) {
+          await ruriOut.writeAsBytes(extracted);
+        }
+      } else {
+        await tmpArchive.copy(ruriOut.path);
+      }
+      if (tmpArchive.existsSync()) {
+        try {
+          tmpArchive.deleteSync();
+        } catch (_) {}
+      }
+
+      if (ruriOut.existsSync() && ruriOut.lengthSync() > 10000) {
+        if (Platform.isAndroid) {
+          await _channel.invokeMethod<bool>('prepareBinary', {
+            'path': ruriOut.path,
+            'name': 'ruri',
+          });
+        }
+        await probeHostCapabilities();
+        return (ok: true, message: 'Ruri 容器引擎下载并部署成功');
+      }
+      return (ok: false, message: 'Ruri 压缩包中未找到有效可执行文件');
+    } catch (e) {
+      return (ok: false, message: 'Ruri 下载失败: ${_formatContainerError(e)}');
+    }
+  }
+
   static List<int>? _extractSingleBinaryFromDeb(
     String debPath,
     String targetSuffix,
@@ -594,15 +868,119 @@ class DebianContainerService {
         }
         final archive = TarDecoder().decodeBytes(tarBytes);
         for (final entry in archive) {
-          if (!entry.isFile) continue;
+          // archive-4.7.1 对 symlink 的 isFile 也返回 true，必须过滤 symlink/hardlink 与空文件
+          if (!entry.isFile || entry.isSymbolicLink || entry.isHardLink) {
+            continue;
+          }
+          final content = entry.content as List<int>;
+          if (content.isEmpty) continue;
           if (entry.name.endsWith(targetSuffix) ||
               p.basename(entry.name).startsWith(targetSuffix)) {
-            return entry.content as List<int>;
+            return content;
           }
         }
       }
     }
     return null;
+  }
+
+  Future<void> _importWindowsWslArchive(
+    File archiveFile,
+    ContainerConfig cfg,
+  ) async {
+    final lower = archiveFile.path.toLowerCase();
+    final tarOutPath = p.join(tmpDir, 'wsl_import.tar');
+    final needsXz = lower.endsWith('.tar.xz') || lower.endsWith('.txz');
+    final needsGz = lower.endsWith('.tar.gz') || lower.endsWith('.tgz');
+    if (needsXz || needsGz) {
+      final src = archiveFile.path;
+      await Isolate.run(() {
+        final raw = File(src).readAsBytesSync();
+        final tarBytes = needsXz
+            ? XZDecoder().decodeBytes(raw)
+            : GZipDecoder().decodeBytes(raw);
+        File(tarOutPath).writeAsBytesSync(tarBytes);
+      });
+    } else {
+      await archiveFile.copy(tarOutPath);
+    }
+
+    final distros = await _probeWslDistros();
+    var targetDistro = cfg.wslDistroName.trim();
+    if (targetDistro.isEmpty ||
+        (targetDistro == 'Debian' && !distros.contains('Debian'))) {
+      targetDistro = 'PiliPlus-Debian';
+      await _saveConfig(cfg.copyWith(wslDistroName: targetDistro));
+    }
+
+    final vhdxDir = Directory(p.join(_wslStorageDir, targetDistro));
+    if (!vhdxDir.existsSync()) vhdxDir.createSync(recursive: true);
+
+    if (distros.any((d) => d.toLowerCase() == targetDistro.toLowerCase())) {
+      await Process.run(
+        'wsl.exe',
+        ['--unregister', targetDistro],
+        environment: const {'WSL_UTF8': '1'},
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      ).timeout(const Duration(seconds: 30));
+    }
+
+    var importRes = await Process.run(
+      'wsl.exe',
+      ['--import', targetDistro, vhdxDir.path, tarOutPath, '--version', '2'],
+      environment: const {'WSL_UTF8': '1'},
+      stdoutEncoding: null,
+      stderrEncoding: null,
+    ).timeout(const Duration(minutes: 4));
+    if (importRes.exitCode != 0) {
+      importRes = await Process.run(
+        'wsl.exe',
+        ['--import', targetDistro, vhdxDir.path, tarOutPath],
+        environment: const {'WSL_UTF8': '1'},
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      ).timeout(const Duration(minutes: 4));
+    }
+
+    if (File(tarOutPath).existsSync()) {
+      try {
+        File(tarOutPath).deleteSync();
+      } catch (_) {}
+    }
+
+    if (importRes.exitCode != 0) {
+      final errText = _decodeWslBytes(importRes.stderr).trim();
+      final outText = _decodeWslBytes(importRes.stdout).trim();
+      throw StateError(
+        'WSL 导入失败 (${importRes.exitCode}): ${errText.isNotEmpty ? errText : outText}',
+      );
+    }
+  }
+
+  Future<void> _syncWslContainerDefaults(ContainerConfig cfg) async {
+    final sourcesB64 = base64Encode(utf8.encode(cfg.buildAptSourcesList()));
+    const resolv = 'nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\n';
+    final resolvB64 = base64Encode(utf8.encode(resolv));
+    final wslWorkspace = _toWslPath(workspaceBindDir);
+    await exec(
+      'mkdir -p /etc /root/.config/agy && '
+      'echo "$sourcesB64" | base64 -d > /etc/sources.list && '
+      'echo "$sourcesB64" | base64 -d > /etc/apt/sources.list && '
+      'echo "$resolvB64" | base64 -d > /etc/resolv.conf && '
+      'rm -rf /root/workspace && ln -s "$wslWorkspace" /root/workspace',
+      workingDir: '/',
+      timeout: const Duration(seconds: 20),
+    );
+  }
+
+  static String _toWslPath(String winPath) {
+    final norm = winPath.replaceAll('\\', '/');
+    final m = RegExp(r'^([A-Za-z]):/(.*)$').firstMatch(norm);
+    if (m != null) {
+      return '/mnt/${m.group(1)!.toLowerCase()}/${m.group(2)}';
+    }
+    return norm;
   }
 
   Future<void> _extractRootfsArchive(
@@ -611,8 +989,9 @@ class DebianContainerService {
   }) async {
     final srcPath = archiveFile.path;
     final destRoot = rootfsDir;
+    final isPosix = !Platform.isWindows;
     await Isolate.run(
-      () => _extractRootfsArchiveSync(srcPath, destRoot, stripDocs),
+      () => _extractRootfsArchiveSync(srcPath, destRoot, stripDocs, isPosix),
     );
   }
 
@@ -620,6 +999,7 @@ class DebianContainerService {
     String srcPath,
     String destRoot,
     bool stripDocs,
+    bool isPosix,
   ) {
     final lower = srcPath.toLowerCase();
     final targetRoot = Directory(destRoot);
@@ -643,10 +1023,15 @@ class DebianContainerService {
     } else if (lower.endsWith('.tar.xz') || lower.endsWith('.txz')) {
       final tarBytes = XZDecoder().decodeBytes(bytes);
       archive = TarDecoder().decodeBytes(tarBytes);
+    } else if (lower.endsWith('.tar')) {
+      archive = TarDecoder().decodeBytes(bytes);
     }
 
     if (archive == null) return;
     final normRoot = p.normalize(targetRoot.path);
+    final deferredHardLinks = <({String linkPath, String targetRel})>[];
+    final executableFiles = <String>[];
+
     for (final entry in archive) {
       final rel = entry.name.replaceFirst(RegExp(r'^\.?/+'), '');
       if (rel.isEmpty || shouldSkip(rel)) continue;
@@ -654,12 +1039,62 @@ class DebianContainerService {
       if (!p.isWithin(normRoot, destPath) && !p.equals(normRoot, destPath)) {
         continue;
       }
+
+      if (entry.isHardLink) {
+        final target = (entry.symbolicLink ?? '').replaceFirst(RegExp(r'^\.?/+'), '');
+        if (target.isNotEmpty) {
+          deferredHardLinks.add((linkPath: destPath, targetRel: target));
+        }
+        continue;
+      }
+
+      if (entry.isSymbolicLink || (entry.symbolicLink?.isNotEmpty ?? false)) {
+        final linkTarget = entry.symbolicLink!;
+        if (isPosix) {
+          try {
+            final linkEntity = Link(destPath);
+            linkEntity.parent.createSync(recursive: true);
+            if (linkEntity.existsSync()) linkEntity.deleteSync();
+            linkEntity.createSync(linkTarget);
+          } catch (_) {}
+        }
+        continue;
+      }
+
       if (entry.isFile) {
         final out = File(destPath);
         out.parent.createSync(recursive: true);
         out.writeAsBytesSync(entry.content as List<int>);
+        if (isPosix && (entry.mode & 0x49) != 0) {
+          executableFiles.add(destPath);
+        }
       } else {
         Directory(destPath).createSync(recursive: true);
+      }
+    }
+
+    for (final hl in deferredHardLinks) {
+      final targetPath = p.normalize(p.join(normRoot, hl.targetRel));
+      if (!p.isWithin(normRoot, targetPath)) continue;
+      final srcFile = File(targetPath);
+      if (srcFile.existsSync()) {
+        try {
+          final dstFile = File(hl.linkPath);
+          dstFile.parent.createSync(recursive: true);
+          srcFile.copySync(dstFile.path);
+          if (isPosix && executableFiles.contains(srcFile.path)) {
+            executableFiles.add(dstFile.path);
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (isPosix && executableFiles.isNotEmpty) {
+      for (var i = 0; i < executableFiles.length; i += 80) {
+        final end = (i + 80 < executableFiles.length) ? i + 80 : executableFiles.length;
+        try {
+          Process.runSync('chmod', ['+x', ...executableFiles.sublist(i, end)]);
+        } catch (_) {}
       }
     }
   }
@@ -688,13 +1123,23 @@ class DebianContainerService {
     if (!config.value.enabled) {
       await setEnabled(true);
     }
-    if (!_hasRootfsFiles() && !(Platform.isWindows && (capabilities.value?.canExecuteShell ?? false))) {
-      lifecycle.value = ContainerLifecycleState.uninstalled;
-      statusMessage.value = '尚未安装 Debian 根文件系统，请先点击下载';
-      return (ok: false, message: statusMessage.value);
+    if (!_hasRootfsFiles() &&
+        !(Platform.isWindows &&
+            (capabilities.value?.canExecuteShell ?? false))) {
+      await probeHostCapabilities();
+      if (!_hasRootfsFiles() &&
+          !(Platform.isWindows &&
+              (capabilities.value?.canExecuteShell ?? false))) {
+        lifecycle.value = ContainerLifecycleState.uninstalled;
+        statusMessage.value = '尚未安装 Debian 根文件系统，请先点击下载';
+        return (ok: false, message: statusMessage.value);
+      }
     }
     lifecycle.value = ContainerLifecycleState.starting;
     await _writeContainerDefaults(config.value);
+    if (Platform.isWindows) {
+      await _syncWslContainerDefaults(config.value);
+    }
     lifecycle.value = ContainerLifecycleState.running;
     statusMessage.value = 'Debian ${config.value.suite.label} 运行中（工作区已挂载）';
     _appendConsole('Debian 容器已启动 -> ${config.value.workingDir}');
@@ -716,7 +1161,38 @@ class DebianContainerService {
 
   Future<void> deleteContainerRootfs() async {
     await stopContainer();
-    for (final path in [rootfsDir, tmpDir]) {
+    if (Platform.isWindows &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
+      final cfg = config.value;
+      final vhdxDir = Directory(_wslStorageDir);
+      if (vhdxDir.existsSync()) {
+        for (final entity in vhdxDir.listSync()) {
+          if (entity is Directory) {
+            final name = p.basename(entity.path);
+            try {
+              await Process.run(
+                'wsl.exe',
+                ['--unregister', name],
+                environment: const {'WSL_UTF8': '1'},
+                stdoutEncoding: null,
+                stderrEncoding: null,
+              ).timeout(const Duration(seconds: 20));
+            } catch (_) {}
+          }
+        }
+      } else if (cfg.wslDistroName.trim().toLowerCase() == 'piliplus-debian') {
+        try {
+          await Process.run(
+            'wsl.exe',
+            ['--unregister', cfg.wslDistroName.trim()],
+            environment: const {'WSL_UTF8': '1'},
+            stdoutEncoding: null,
+            stderrEncoding: null,
+          ).timeout(const Duration(seconds: 20));
+        } catch (_) {}
+      }
+    }
+    for (final path in [rootfsDir, tmpDir, _wslStorageDir]) {
       final d = Directory(path);
       if (d.existsSync()) {
         try {
@@ -813,6 +1289,7 @@ class DebianContainerService {
             'tmpDir': tmpDir,
             'workspaceDir': workspaceBindDir,
             'workingDir': effectiveCwd,
+            'backend': cfg.androidBackend.id,
             'env': env,
             'timeoutMs': timeout.inMilliseconds,
           },
@@ -836,16 +1313,40 @@ class DebianContainerService {
       }
 
       if (Platform.isWindows) {
+        final distros = await _probeWslDistros();
+        final activeDistro = _resolveEffectiveWslDistro(cfg, distros);
+        if (activeDistro == null) {
+          sw.stop();
+          const msg = '未检测到已导入的 WSL Debian 发行版，请点击「下载 Debian RootFS」自动导入注册后重试。';
+          _appendConsole(msg, isError: true);
+          return ContainerExecResult(
+            exitCode: 127,
+            stdout: '',
+            stderr: msg,
+            durationMs: sw.elapsedMilliseconds,
+            backendUsed: 'windows_wsl',
+          );
+        }
+        final wslEnv = <String, String>{
+          ...env,
+          'WSL_UTF8': '1',
+          'WSLENV': 'HOME/u:TERM/u:LANG/u:DEBIAN_FRONTEND/u:HTTP_PROXY/u:HTTPS_PROXY/u:ALL_PROXY/u:NO_PROXY/u',
+        };
+        final safeCwd = effectiveCwd.replaceAll("'", "'\\''");
+        final wrappedCmd =
+            "mkdir -p '$safeCwd' && cd '$safeCwd' && $trimmed";
         final res = await Process.run(
           'wsl.exe',
-          ['-d', cfg.wslDistroName, '--', 'sh', '-lc', trimmed],
-          environment: env,
+          ['-d', activeDistro, '--', 'sh', '-lc', wrappedCmd],
+          environment: wslEnv,
+          stdoutEncoding: null,
+          stderrEncoding: null,
         ).timeout(timeout);
         sw.stop();
         final result = ContainerExecResult(
           exitCode: res.exitCode,
-          stdout: '${res.stdout}',
-          stderr: '${res.stderr}',
+          stdout: _decodeWslBytes(res.stdout),
+          stderr: _decodeWslBytes(res.stderr),
           durationMs: sw.elapsedMilliseconds,
           backendUsed: 'windows_wsl',
         );
@@ -957,9 +1458,16 @@ class DebianContainerService {
       if (customApiKey != null && customApiKey.trim().isNotEmpty)
         'apiKey': customApiKey.trim(),
     };
-    await File(p.join(agyConfDir.path, 'config.json')).writeAsString(
-      const JsonEncoder.withIndent('  ').convert(agyConf),
-    );
+    final confJson = const JsonEncoder.withIndent('  ').convert(agyConf);
+    await File(p.join(agyConfDir.path, 'config.json')).writeAsString(confJson);
+    if (Platform.isWindows) {
+      final confB64 = base64Encode(utf8.encode(confJson));
+      await exec(
+        'mkdir -p /root/.config/agy && echo "$confB64" | base64 -d > /root/.config/agy/config.json',
+        workingDir: '/root',
+        timeout: const Duration(seconds: 15),
+      );
+    }
 
     final script =
         'apt-get update && apt-get install -y ca-certificates curl nodejs npm && '
@@ -1015,21 +1523,85 @@ class DebianContainerService {
     );
   }
 
-  /// 通过已激活的 Debian 容器执行一条单轮 AGY ACP `--stdio` JSON-RPC 2.0 对话
+  /// 通过已激活的 Debian 容器执行一条交互式 AGY ACP `--stdio` JSON-RPC 2.0 对话
   Future<ContainerExecResult> runAcpStdioPayload({
     required List<String> jsonRpcLines,
     List<String> extraAgyArgs = const [],
     Duration timeout = const Duration(seconds: 120),
   }) async {
-    final payloadB64 = base64Encode(utf8.encode('${jsonRpcLines.join('\n')}\n'));
-    final argsJoined = ['acp', '--stdio', ...extraAgyArgs]
-        .map((a) => "'${a.replaceAll("'", "'\\''")}'")
-        .join(' ');
     final bin = config.value.antigravityBinPath.isNotEmpty
         ? config.value.antigravityBinPath
         : 'agy';
+    final argsList = ['acp', '--stdio', ...extraAgyArgs];
+    final joinedPayload = jsonRpcLines.join('\n');
+    // 在单元测试或不含 $SESSION_ID 占位符的简单流下直接管道透传
+    if (testExecutorOverride != null || !joinedPayload.contains(r'$SESSION_ID')) {
+      final payloadB64 = base64Encode(utf8.encode('$joinedPayload\n'));
+      final argsJoined = argsList
+          .map((a) => "'${a.replaceAll("'", "'\\''")}'")
+          .join(' ');
+      final cmd =
+          'printf %s "$payloadB64" | base64 -d | $bin $argsJoined';
+      return exec(cmd, timeout: timeout);
+    }
+
+    // 真实环境需交互读取 session/new 的 sessionId 再发起 session/prompt 并响应权限请求
+    final reqBundleB64 = base64Encode(utf8.encode(jsonEncode({
+      'bin': bin,
+      'args': argsList,
+      'lines': jsonRpcLines,
+    })));
+    const driverJs = r'''
+const { spawn } = require('child_process');
+const spec = JSON.parse(Buffer.from(process.argv[1], 'base64').toString('utf8'));
+const p = spawn(spec.bin, spec.args, { stdio: ['pipe', 'pipe', 'pipe'] });
+const msgs = spec.lines.map(l => JSON.parse(l));
+let idx = 0, sid = '', buf = '';
+const sendNext = () => {
+  if (idx >= msgs.length) return;
+  const m = msgs[idx++];
+  if (m && m.params && m.params.sessionId === '$SESSION_ID' && sid) {
+    m.params.sessionId = sid;
+  }
+  p.stdin.write(JSON.stringify(m) + '\n');
+};
+p.stdout.on('data', chunk => {
+  buf += chunk.toString('utf8');
+  let nl;
+  while ((nl = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, nl).trim();
+    buf = buf.slice(nl + 1);
+    if (!line) continue;
+    process.stdout.write(line + '\n');
+    try {
+      const d = JSON.parse(line);
+      if (d.method === 'session/request_permission' && d.id !== undefined) {
+        const opts = (d.params && d.params.options) || [];
+        const optId = (opts.find(o => o.kind === 'allow_once' || o.kind === 'allow_always') || opts[0] || {}).optionId || '';
+        const reply = optId
+          ? { jsonrpc: '2.0', id: d.id, result: { outcome: { outcome: 'selected', optionId: optId } } }
+          : { jsonrpc: '2.0', id: d.id, result: { outcome: { outcome: 'cancelled' } } };
+        p.stdin.write(JSON.stringify(reply) + '\n');
+      } else if (d.id === 1 && d.result) {
+        sendNext();
+      } else if (d.id === 2 && d.result) {
+        sid = d.result.sessionId || sid;
+        sendNext();
+      } else if (d.id === 3) {
+        p.stdin.end();
+        setTimeout(() => process.exit(d.error ? 1 : 0), 50);
+      }
+    } catch (_) {}
+  }
+});
+p.stderr.on('data', d => process.stderr.write(d));
+p.on('error', e => { process.stderr.write(String(e) + '\n'); process.exit(127); });
+p.on('close', c => process.exit(c || 0));
+sendNext();
+''';
+    final driverB64 = base64Encode(utf8.encode(driverJs));
     final cmd =
-        'printf %s "$payloadB64" | base64 -d | $bin $argsJoined';
+        'node -e "eval(Buffer.from(\'$driverB64\',\'base64\').toString(\'utf8\'))" "$reqBundleB64"';
     return exec(cmd, timeout: timeout);
   }
 }

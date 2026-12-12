@@ -11,6 +11,7 @@ import 'package:PiliPlus/ai_agent/core/error_and_failover.dart';
 import 'package:PiliPlus/ai_agent/mcp/mcp_client.dart';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
 import 'package:PiliPlus/ai_agent/prompts/agent_prompts.dart';
+import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/ai_agent/skills/skill_registry.dart';
 import 'package:PiliPlus/ai_agent/tools/bili_agent_tools.dart';
 import 'package:PiliPlus/ai_agent/video/video_inspector.dart';
@@ -1292,6 +1293,9 @@ class AiAgentController extends GetxService {
   final StringBuffer _pendingStreamText = StringBuffer();
   final StringBuffer _pendingStreamReasoning = StringBuffer();
   StreamSubscription<NoticeDeltaEvent>? _noticeSub;
+  Worker? _proxyWorker;
+  Worker? _proxyPortWorker;
+  Timer? _mcpResyncTimer;
   bool _heartbeatRunning = false;
   bool _cronTickRunning = false;
   int _activeGenerationToken = 0;
@@ -1318,6 +1322,15 @@ class AiAgentController extends GetxService {
   bool get hasRunnableApiKey => channels.any(
         (c) => c.enabled && c.apiKeys.any((k) => k.trim().isNotEmpty),
       );
+
+  bool get hasRunnableRoute {
+    if (hasRunnableApiKey) return true;
+    final primaryId = routingPolicy.value.primaryRoute?.channelId;
+    if (primaryId == null) return false;
+    return channels.any(
+      (c) => c.enabled && c.id == primaryId && c.kind == AgentChannelKind.agyAcp,
+    );
+  }
 
   AgentChannel? get primaryOpenAiChannel =>
       channels.firstWhereOrNull((c) => c.kind == AgentChannelKind.openaiCompatible);
@@ -1408,6 +1421,32 @@ class AiAgentController extends GetxService {
         mcpManager.syncServers(mcpServers).then((_) => mcpVersion.value++),
       );
     }
+    _bindProxyMcpResync();
+  }
+
+  void _bindProxyMcpResync() {
+    void scheduleResync() {
+      if (!mcpServers.any((s) => s.enabled)) return;
+      _mcpResyncTimer?.cancel();
+      _mcpResyncTimer = Timer(const Duration(milliseconds: 500), () {
+        if (mcpServers.any((s) => s.enabled)) {
+          unawaited(
+            mcpManager.syncServers(mcpServers).then((_) => mcpVersion.value++),
+          );
+        }
+      });
+    }
+
+    _proxyWorker?.dispose();
+    _proxyPortWorker?.dispose();
+    _proxyWorker = ever<bool>(
+      AgentProxyService.instance.isRunning,
+      (_) => scheduleResync(),
+    );
+    _proxyPortWorker = ever<int>(
+      AgentProxyService.instance.runtimeMixedPort,
+      (_) => scheduleResync(),
+    );
   }
 
   void _loadPersistedState() {
@@ -3473,8 +3512,8 @@ class AiAgentController extends GetxService {
     if (idx < 0) return '未找到定时任务: $id';
     final task = scheduledTasks[idx];
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!hasRunnableApiKey) {
-      final err = '未配置可用模型 API Key，定时任务「${task.name}」跳过';
+    if (!hasRunnableRoute) {
+      final err = '未配置可用模型 API Key 或 ACP 主路由，定时任务「${task.name}」跳过';
       scheduledTasks[idx] = task.copyWith(
         lastRunAtMs: now,
         nextRunAtMs: now + task.intervalMinutes * 60 * 1000,
@@ -3663,6 +3702,9 @@ class AiAgentController extends GetxService {
     _heartbeatTimer?.cancel();
     _cronTimer?.cancel();
     _streamFlushTimer?.cancel();
+    _mcpResyncTimer?.cancel();
+    _proxyWorker?.dispose();
+    _proxyPortWorker?.dispose();
     _noticeSub?.cancel();
     unawaited(mcpManager.disposeAll());
     super.onClose();

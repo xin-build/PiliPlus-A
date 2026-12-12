@@ -81,37 +81,36 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
     final nameCtr = TextEditingController(text: '主力节点订阅');
     final rawCtr = TextEditingController();
 
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.download,
         title: const Text('导入订阅 / 节点链接 / Clash YAML'),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: nameCtr,
-                decoration: const InputDecoration(
-                  labelText: '订阅名称',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
+        maxWidth: 480,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: nameCtr,
+              decoration: const InputDecoration(
+                labelText: '订阅名称',
+                isDense: true,
+                border: OutlineInputBorder(),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: rawCtr,
-                maxLines: 6,
-                decoration: const InputDecoration(
-                  labelText: '订阅 URL / Base64 / URI / Clash YAML (block/flow)',
-                  hintText:
-                      '支持 https://... 订阅链接，或直接粘贴 vless:// / vmess:// / hysteria2:// / ss:// / trojan:// / tuic:// 或 Clash YAML',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: rawCtr,
+              maxLines: 6,
+              decoration: const InputDecoration(
+                labelText: '订阅 URL / Base64 / URI / Clash YAML (block/flow)',
+                hintText:
+                    '支持 https://... 订阅链接，或直接粘贴 vless:// / vmess:// / hysteria2:// / ss:// / trojan:// / tuic:// 或 Clash YAML',
+                border: OutlineInputBorder(),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -127,7 +126,11 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
               if (ctx.mounted) Navigator.of(ctx).pop();
               SmartDialog.showToast(res.message);
             },
-            icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
+            icon: const DesignThemeIcon(
+              role: AppIconRole.checkCircle,
+              icon: Icons.playlist_add_check_rounded,
+              size: 18,
+            ),
             label: const Text('解析导入'),
           ),
         ],
@@ -143,14 +146,14 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
     final dnsCtr = TextEditingController(text: '${cfg.dns.listenPort}');
     final secretCtr = TextEditingController(text: cfg.advanced.controllerSecret);
 
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.network,
         title: const Text('内置隔离端口与控制器配置'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
+        maxWidth: 420,
+        content: SingleChildScrollView(
+          child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
@@ -209,7 +212,6 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
               ],
             ),
           ),
-        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -249,15 +251,15 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
     final patternCtr = TextEditingController();
     final commentCtr = TextEditingController();
 
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
+        builder: (ctx, setLocal) => DesignAlertDialog(
+          titleIconRole: AppIconRole.tune,
           title: const Text('新增分流规则'),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Column(
+          maxWidth: 440,
+          content: SingleChildScrollView(
+            child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DropdownButtonFormField<ProxyRuleType>(
@@ -312,7 +314,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                   ),
                   if (selectedType.supportsNoResolve) ...[
                     const SizedBox(height: 6),
-                    SwitchListTile.adaptive(
+                    DesignSwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       title: const Text('no-resolve（跳过 DNS 解析）'),
@@ -331,7 +333,6 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                 ],
               ),
             ),
-          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
@@ -395,12 +396,13 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
         .where((e) => e.isNotEmpty)
         .toList();
 
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.network,
         title: const Text('DNS / DoH / Fake-IP 高级编辑'),
+        maxWidth: 540,
         content: SizedBox(
-          width: 540,
           height: 460,
           child: SingleChildScrollView(
             child: Column(
@@ -531,31 +533,30 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
     final overrideCtr = TextEditingController(
       text: _svc.config.value.advanced.configOverrideText,
     );
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.edit,
         title: const Text('自定义 YAML/JSON 配置覆写片段'),
-        content: SizedBox(
-          width: 560,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '追加到生成配置末尾的高级自定义段（如 extra hosts / experimental / script）：',
+        maxWidth: 560,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '追加到生成配置末尾的高级自定义段（如 extra hosts / experimental / script）：',
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: overrideCtr,
+              maxLines: 10,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              decoration: const InputDecoration(
+                hintText: 'hosts:\n  my.internal: 10.0.0.5',
+                border: OutlineInputBorder(),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: overrideCtr,
-                maxLines: 10,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                decoration: const InputDecoration(
-                  hintText: 'hosts:\n  my.internal: 10.0.0.5',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -583,12 +584,13 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
 
   Future<void> _showGeneratedConfigPreview() async {
     final content = _svc.generateCoreConfigContent();
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.terminal,
         title: Text('实时生成的内核配置 (${_svc.config.value.activeCore.label})'),
+        maxWidth: 620,
         content: SizedBox(
-          width: 620,
           height: 440,
           child: SingleChildScrollView(
             child: SelectableText(
@@ -619,20 +621,10 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
     Key? key,
     required Widget child,
   }) {
-    final cs = Theme.of(context).colorScheme;
-    final tokens = AppDesign.of(context);
-    return Card(
+    return DesignSurfaceCard(
       key: key,
-      elevation: 0,
-      color: tokens.cardColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.42)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: child,
-      ),
+      padding: const EdgeInsets.all(16),
+      child: child,
     );
   }
 
@@ -698,7 +690,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                         ],
                       ),
                     ),
-                    Switch.adaptive(
+                    DesignSwitch(
                       value: cfg.enabled,
                       onChanged: (v) => unawaited(_svc.setEnabled(v)),
                     ),
@@ -709,27 +701,27 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('隔离与端口'),
                       onPressed: () => _jumpTo(_secIsolation),
                     ),
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('架构与内核'),
                       onPressed: () => _jumpTo(_secCores),
                     ),
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('节点与订阅'),
                       onPressed: () => _jumpTo(_secNodes),
                     ),
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('规则与路由'),
                       onPressed: () => _jumpTo(_secRules),
                     ),
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('DNS与高级'),
                       onPressed: () => _jumpTo(_secDns),
                     ),
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('连接与日志'),
                       onPressed: () => _jumpTo(_secLive),
                     ),
@@ -741,12 +733,14 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                   runSpacing: 8,
                   children: [
                     Chip(
-                      avatar: Icon(
-                        running
-                            ? Icons.check_circle_rounded
-                            : Icons.power_settings_new_rounded,
-                        size: 16,
-                        color: running ? Colors.green : cs.onSurfaceVariant,
+                      avatar: DesignThemeIcon.adapt(
+                        Icon(
+                          running
+                              ? Icons.check_circle_rounded
+                              : Icons.power_settings_new_rounded,
+                          size: 16,
+                          color: running ? Colors.green : cs.onSurfaceVariant,
+                        ),
                       ),
                       label: Text(
                         running ? '运行中 :$effMixed (API:$effCtrl)' : '未启动 :${cfg.mixedPort}',
@@ -819,7 +813,10 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                                 final r = await _svc.startProxy();
                                 SmartDialog.showToast(r.message);
                               },
-                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.play,
+                          size: 18,
+                        ),
                         label: const Text('启动内置代理'),
                       )
                     else
@@ -828,27 +825,43 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                           await _svc.stopProxy();
                           SmartDialog.showToast('代理已停止');
                         },
-                        icon: const Icon(Icons.stop_rounded, size: 18),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.stop,
+                          size: 18,
+                        ),
                         label: const Text('停止内置代理'),
                       ),
                     OutlinedButton.icon(
                       onPressed: _showImportSubscriptionDialog,
-                      icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.publish,
+                        size: 18,
+                      ),
                       label: const Text('导入订阅 / 节点'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _showPortsDialog,
-                      icon: const Icon(Icons.settings_ethernet_rounded, size: 18),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.network,
+                        icon: Icons.settings_ethernet_rounded,
+                        size: 18,
+                      ),
                       label: const Text('端口与密钥'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _showGeneratedConfigPreview,
-                      icon: const Icon(Icons.code_rounded, size: 18),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.terminal,
+                        size: 18,
+                      ),
                       label: const Text('预览完整配置'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _showConfigOverrideDialog,
-                      icon: const Icon(Icons.edit_note_rounded, size: 18),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.edit,
+                        size: 18,
+                      ),
                       label: const Text('配置覆写'),
                     ),
                   ],
@@ -929,7 +942,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                SwitchListTile.adaptive(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('自动检测并避让本机冲突端口 + 屏蔽宿主机代理回环'),
@@ -947,7 +960,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     ),
                   ),
                 ),
-                SwitchListTile.adaptive(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('AI Agent 大模型与 AGY ACP 自动走内置隔离代理'),
@@ -959,7 +972,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     _svc.updateConfig((c) => c.copyWith(applyToAiAgent: v)),
                   ),
                 ),
-                SwitchListTile.adaptive(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('MCP 工具与虚拟 Debian 容器自动共享内置代理'),
@@ -1069,6 +1082,30 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                         },
                       ),
                     ),
+                    if (cfg.githubMirror == GithubMirror.custom)
+                      SizedBox(
+                        width: widget.isDesktop ? 320 : double.infinity,
+                        child: TextFormField(
+                          initialValue: cfg.customGithubMirrorPrefix,
+                          decoration: const InputDecoration(
+                            labelText: '自定义 GitHub 反代前缀',
+                            hintText: '如 https://mirror.ghproxy.com/',
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (v) => unawaited(
+                            _svc.updateConfig(
+                              (c) => c.copyWith(
+                                customGithubMirrorPrefix: v.trim(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -1190,7 +1227,11 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                                             strokeWidth: 2,
                                           ),
                                         )
-                                      : const Icon(Icons.update_rounded, size: 16),
+                                      : const DesignThemeIcon(
+                                          role: AppIconRole.systemUpdate,
+                                          icon: Icons.update_rounded,
+                                          size: 16,
+                                        ),
                                   label: const Text('检测更新'),
                                 ),
                                 FilledButton.icon(
@@ -1200,7 +1241,10 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                                           final r = await _svc.downloadCore(core);
                                           SmartDialog.showToast(r.message);
                                         },
-                                  icon: const Icon(Icons.download_rounded, size: 16),
+                                  icon: const DesignThemeIcon(
+                                    role: AppIconRole.download,
+                                    size: 16,
+                                  ),
                                   label: Text(rec == null ? '从 GitHub 下载' : '更新内核'),
                                 ),
                               ],
@@ -1250,7 +1294,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                                   }
                                 }
                               },
-                        icon: const Icon(Icons.sync_rounded, size: 16),
+                        icon: const DesignThemeIcon(role: AppIconRole.sync, size: 16),
                         label: const Text('全部更新'),
                       ),
                     TextButton.icon(
@@ -1272,7 +1316,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                               height: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.speed_rounded, size: 16),
+                          : const DesignThemeIcon(role: AppIconRole.speed, size: 16),
                       label: const Text('全节点测速'),
                     ),
                   ],
@@ -1319,13 +1363,19 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                               final r = await _svc.refreshSubscription(sub.id);
                               SmartDialog.showToast(r.message);
                             },
-                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            icon: const DesignThemeIcon(
+                              role: AppIconRole.refresh,
+                              size: 18,
+                            ),
                           ),
                           IconButton(
                             tooltip: '删除订阅',
                             onPressed: () =>
                                 unawaited(_svc.deleteSubscription(sub.id)),
-                            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                            icon: const DesignThemeIcon(
+                              role: AppIconRole.delete,
+                              size: 18,
+                            ),
                           ),
                         ],
                       ),
@@ -1353,7 +1403,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                       ),
                   ],
                 ),
-                SwitchListTile.adaptive(
+                DesignSwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('仅启用「节点白名单」中的节点'),
                   subtitle: const Text(
@@ -1427,7 +1477,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     ),
                     child: const Row(
                       children: [
-                        Icon(Icons.info_outline_rounded, size: 18),
+                        DesignThemeIcon(role: AppIconRole.about, size: 18),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text('暂无节点 · 点击上方「导入订阅 / 节点」添加代理配置'),
@@ -1477,10 +1527,9 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                             tooltip: n.whitelisted ? '移出节点白名单' : '加入节点白名单',
                             onPressed: () =>
                                 unawaited(_svc.toggleNodeWhitelist(n.id)),
-                            icon: Icon(
-                              n.whitelisted
-                                  ? Icons.star_rounded
-                                  : Icons.star_border_rounded,
+                            icon: DesignThemeIcon(
+                              role: AppIconRole.favorite,
+                              selected: n.whitelisted,
                               color: n.whitelisted
                                   ? Colors.amber
                                   : cs.onSurfaceVariant,
@@ -1490,12 +1539,18 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                           IconButton(
                             tooltip: '测试延迟',
                             onPressed: () => unawaited(_svc.testNodeLatency(n.id)),
-                            icon: const Icon(Icons.network_check_rounded, size: 18),
+                            icon: const DesignThemeIcon(
+                              role: AppIconRole.network,
+                              size: 18,
+                            ),
                           ),
                           IconButton(
                             tooltip: '删除节点',
                             onPressed: () => unawaited(_svc.deleteNode(n.id)),
-                            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                            icon: const DesignThemeIcon(
+                              role: AppIconRole.delete,
+                              size: 18,
+                            ),
                           ),
                         ],
                       ),
@@ -1525,7 +1580,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     ),
                     FilledButton.tonalIcon(
                       onPressed: _showAddRuleDialog,
-                      icon: const Icon(Icons.add_rounded, size: 18),
+                      icon: const DesignThemeIcon(role: AppIconRole.add, size: 18),
                       label: const Text('新增规则'),
                     ),
                   ],
@@ -1535,21 +1590,21 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('+ AI & GitHub 规则包'),
                       onPressed: () => unawaited(_svc.applyRulePreset('ai_pack')),
                     ),
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('+ 大陆 GeoSite/GeoIP 直连'),
                       onPressed: () =>
                           unawaited(_svc.applyRulePreset('cn_geo_direct')),
                     ),
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('+ 广告追踪拦截'),
                       onPressed: () =>
                           unawaited(_svc.applyRulePreset('ads_block')),
                     ),
-                    ActionChip(
+                    DesignActionChip(
                       label: const Text('恢复默认规则'),
                       onPressed: () => unawaited(_svc.applyRulePreset('reset')),
                     ),
@@ -1563,7 +1618,8 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                       return ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: Switch.adaptive(
+                        leading: DesignSwitch(
+                          compact: true,
                           value: rule.enabled,
                           onChanged: (v) => unawaited(
                             _svc.addOrToggleRule(rule.copyWith(enabled: v)),
@@ -1587,20 +1643,29 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                               onPressed: i == 0
                                   ? null
                                   : () => unawaited(_svc.moveRule(rule.id, -1)),
-                              icon: const Icon(Icons.arrow_upward_rounded, size: 16),
+                              icon: const DesignThemeIcon(
+                                role: AppIconRole.arrowUp,
+                                size: 16,
+                              ),
                             ),
                             IconButton(
                               tooltip: '下移优先级',
                               onPressed: i == cfg.rules.length - 1
                                   ? null
                                   : () => unawaited(_svc.moveRule(rule.id, 1)),
-                              icon: const Icon(Icons.arrow_downward_rounded, size: 16),
+                              icon: const DesignThemeIcon(
+                                role: AppIconRole.arrowDown,
+                                size: 16,
+                              ),
                             ),
                             IconButton(
                               tooltip: '删除规则',
                               onPressed: () =>
                                   unawaited(_svc.removeRule(rule.id)),
-                              icon: const Icon(Icons.close_rounded, size: 17),
+                              icon: const DesignThemeIcon(
+                                role: AppIconRole.close,
+                                size: 17,
+                              ),
                             ),
                           ],
                         ),
@@ -1616,7 +1681,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     ),
                   ),
                   for (final rp in cfg.ruleProviders)
-                    SwitchListTile.adaptive(
+                    DesignSwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       title: Text('${rp.name} (${rp.behavior} · ${rp.format})'),
@@ -1694,7 +1759,11 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     ),
                     FilledButton.tonalIcon(
                       onPressed: _showDnsAdvancedDialog,
-                      icon: const Icon(Icons.dns_rounded, size: 17),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.network,
+                        icon: Icons.dns_rounded,
+                        size: 17,
+                      ),
                       label: const Text('编辑 DoH 与策略'),
                     ),
                   ],
@@ -1780,7 +1849,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                SwitchListTile.adaptive(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('启用内核 DNS 解析引擎 (DoH + HTTP/3 + Respect-Rules)'),
@@ -1794,7 +1863,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     ),
                   ),
                 ),
-                SwitchListTile.adaptive(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('流量域名嗅探 (Sniffer HTTP / TLS / QUIC)'),
@@ -1808,7 +1877,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     ),
                   ),
                 ),
-                SwitchListTile.adaptive(
+                DesignSwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Unified-Delay + TCP 并发 + GeoData 自动更新'),
@@ -1862,7 +1931,10 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                                   }
                                 }
                               },
-                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.refresh,
+                          size: 16,
+                        ),
                         label: const Text('刷新连接'),
                       ),
                       TextButton.icon(
@@ -1872,7 +1944,10 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                             ok ? 'Fake-IP 缓存已刷新' : '当前内核不支持或未开启 Fake-IP API',
                           );
                         },
-                        icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.clean,
+                          size: 16,
+                        ),
                         label: const Text('清 DNS 缓存'),
                       ),
                       if (conns.isNotEmpty)
@@ -1902,7 +1977,10 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                         tooltip: '断开连接',
                         onPressed: () =>
                             unawaited(_svc.closeControllerConnection(conn.id)),
-                        icon: const Icon(Icons.close_rounded, size: 16),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.close,
+                          size: 16,
+                        ),
                       ),
                     ),
                 ],

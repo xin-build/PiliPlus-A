@@ -129,9 +129,9 @@ class PostPanel extends CommonSlidePage {
                   ],
                 );
                 if (PlatformUtils.isDesktop || MediaQuery.isTabletOf(context)) {
-                  res = await showDialog<String>(
+                  res = await showDesignDialog<String>(
                     context: context,
-                    builder: (context) => AlertDialog(
+                    builder: (context) => DesignAlertDialog(
                       content: textField,
                       title: Text(
                         '${isFirst ? '开始' : '结束'}: ',
@@ -154,7 +154,7 @@ class PostPanel extends CommonSlidePage {
                     ),
                   );
                 } else {
-                  res = await showModalBottomSheet<String>(
+                  res = await showDesignBottomSheet<String>(
                     context: context,
                     useSafeArea: true,
                     isScrollControlled: true,

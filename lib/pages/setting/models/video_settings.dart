@@ -93,13 +93,12 @@ List<SettingsModel> get videoSettings => [
     title: 'B站定向流量支持',
     subtitle: '若套餐含B站定向流量，则会自动使用。可查阅运营商的流量记录确认。',
     leading: const Icon(Icons.perm_data_setting_outlined),
-    getTrailing: (theme) => IgnorePointer(
-      child: DesignSwitch(
-        value: true,
-        compact: true,
-        onChanged: (_) {},
-      ),
+    getTrailing: (theme) => Chip(
+      label: const Text('自动识别'),
+      visualDensity: VisualDensity.compact,
+      side: BorderSide(color: theme.colorScheme.outlineVariant),
     ),
+    onTap: (_, _) => SmartDialog.showToast('免流流量由运营商线路与 B 站 CDN 自动识别'),
   ),
   NormalModel(
     title: 'CDN 设置',

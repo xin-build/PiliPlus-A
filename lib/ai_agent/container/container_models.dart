@@ -85,14 +85,33 @@ enum ContainerLifecycleState {
   final String desc;
 }
 
+/// Android 端容器执行方案
+enum ContainerAndroidBackend {
+  proot('proot', 'PRoot (免 Root)', '无需 Root 权限，在用户空间拦截系统调用运行 Debian'),
+  chroot('chroot', 'Chroot (Root)', '需要 Root (Magisk/KernelSU/APatch)，原生 Chroot 挂载直通、零额外开销'),
+  ruri('ruri', 'Ruri 容器 (Root)', '需要 Root，基于 Moe-hacker/Ruri 静态容器（支持 Unshare 与安全挂载，高效率推荐）');
+
+  const ContainerAndroidBackend(this.id, this.label, this.desc);
+  final String id;
+  final String label;
+  final String desc;
+
+  static ContainerAndroidBackend fromName(String? raw) => values.firstWhere(
+    (e) => e.name == raw || e.id == raw,
+    orElse: () => ContainerAndroidBackend.proot,
+  );
+}
+
 class ContainerConfig {
   const ContainerConfig({
     this.enabled = false,
     this.suite = DebianSuite.bookworm,
     this.arch,
     this.mirror = DebianMirror.tuna,
+    this.androidBackend = ContainerAndroidBackend.proot,
     this.customRootfsUrl = '',
     this.customProotUrl = '',
+    this.customRuriUrl = '',
     this.npmRegistry = 'https://registry.npmmirror.com',
     this.antigravityPackage = '@google/antigravity',
     this.antigravityInstalled = false,
@@ -103,15 +122,17 @@ class ContainerConfig {
     this.autoInjectProxy = true,
     this.stripDocsOnExtract = true,
     this.installedAtMs = 0,
-    this.wslDistroName = 'Debian',
+    this.wslDistroName = 'PiliPlus-Debian',
   });
 
   final bool enabled;
   final DebianSuite suite;
   final ContainerArch? arch;
   final DebianMirror mirror;
+  final ContainerAndroidBackend androidBackend;
   final String customRootfsUrl;
   final String customProotUrl;
+  final String customRuriUrl;
   final String npmRegistry;
   final String antigravityPackage;
   final bool antigravityInstalled;
@@ -184,8 +205,10 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
     DebianSuite? suite,
     ContainerArch? arch,
     DebianMirror? mirror,
+    ContainerAndroidBackend? androidBackend,
     String? customRootfsUrl,
     String? customProotUrl,
+    String? customRuriUrl,
     String? npmRegistry,
     String? antigravityPackage,
     bool? antigravityInstalled,
@@ -203,8 +226,10 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
       suite: suite ?? this.suite,
       arch: arch ?? this.arch,
       mirror: mirror ?? this.mirror,
+      androidBackend: androidBackend ?? this.androidBackend,
       customRootfsUrl: customRootfsUrl ?? this.customRootfsUrl,
       customProotUrl: customProotUrl ?? this.customProotUrl,
+      customRuriUrl: customRuriUrl ?? this.customRuriUrl,
       npmRegistry: npmRegistry ?? this.npmRegistry,
       antigravityPackage: antigravityPackage ?? this.antigravityPackage,
       antigravityInstalled: antigravityInstalled ?? this.antigravityInstalled,
@@ -224,8 +249,10 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
     'suite': suite.codename,
     'arch': effectiveArch.debArch,
     'mirror': mirror.name,
+    'androidBackend': androidBackend.name,
     'customRootfsUrl': customRootfsUrl,
     'customProotUrl': customProotUrl,
+    'customRuriUrl': customRuriUrl,
     'npmRegistry': npmRegistry,
     'antigravityPackage': antigravityPackage,
     'antigravityInstalled': antigravityInstalled,
@@ -249,8 +276,12 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
           ? ContainerArch.fromName(json['arch']?.toString())
           : null,
       mirror: DebianMirror.fromName(json['mirror']?.toString()),
+      androidBackend: ContainerAndroidBackend.fromName(
+        json['androidBackend']?.toString(),
+      ),
       customRootfsUrl: json['customRootfsUrl']?.toString() ?? '',
       customProotUrl: json['customProotUrl']?.toString() ?? '',
+      customRuriUrl: json['customRuriUrl']?.toString() ?? '',
       npmRegistry:
           json['npmRegistry']?.toString() ?? 'https://registry.npmmirror.com',
       antigravityPackage:
@@ -264,7 +295,7 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
       autoInjectProxy: json['autoInjectProxy'] as bool? ?? true,
       stripDocsOnExtract: json['stripDocsOnExtract'] as bool? ?? true,
       installedAtMs: (json['installedAtMs'] as num?)?.toInt() ?? 0,
-      wslDistroName: json['wslDistroName']?.toString() ?? 'Debian',
+      wslDistroName: json['wslDistroName']?.toString() ?? 'PiliPlus-Debian',
     );
   }
 }
@@ -276,22 +307,30 @@ class ContainerCapabilities {
     required this.backendKind,
     required this.canExecuteShell,
     required this.prootAvailable,
+    this.rootAvailable = false,
+    this.ruriAvailable = false,
     this.prootPath = '',
+    this.ruriPath = '',
     this.rootfsPath = '',
     this.rootfsInstalled = false,
     this.diskUsageBytes = 0,
+    this.wslDistros = const [],
     this.note = '',
   });
 
   final String platformName;
   final String arch;
-  final String backendKind; // 'android_proot' | 'ios_user_sandbox' | 'windows_wsl' | 'linux_proot' | 'macos_sandbox'
+  final String backendKind;
   final bool canExecuteShell;
   final bool prootAvailable;
+  final bool rootAvailable;
+  final bool ruriAvailable;
   final String prootPath;
+  final String ruriPath;
   final String rootfsPath;
   final bool rootfsInstalled;
   final int diskUsageBytes;
+  final List<String> wslDistros;
   final String note;
 }
 

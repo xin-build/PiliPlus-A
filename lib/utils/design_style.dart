@@ -342,7 +342,12 @@ class _DesignInteractiveState extends State<DesignInteractive> {
         maxMs: 140,
       ),
       decoration: boxDeco,
-      child: widget.child,
+      // Provide a transparent Material above the painted DecoratedBox so nested
+      // ListTiles / InkWells render ripples visibly without debugCheckHasMaterial errors.
+      child: Material(
+        type: MaterialType.transparency,
+        child: widget.child,
+      ),
     );
 
     if (!tokens.isMaterial && widget.enablePressScale && AppMotion.microInteraction) {
@@ -2930,12 +2935,11 @@ class DesignSurfaceCard extends StatelessWidget {
         child: body,
       );
     } else {
-      card = DecoratedBox(
-        decoration: ShapeDecoration(color: bg, shape: shape),
-        child: ClipRRect(
-          borderRadius: BorderRadius.all(Radius.circular(r)),
-          child: body,
-        ),
+      card = Material(
+        color: bg,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: body,
       );
     }
 

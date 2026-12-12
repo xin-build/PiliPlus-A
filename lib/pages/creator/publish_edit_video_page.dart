@@ -367,9 +367,27 @@ class _PublishEditVideoPageState extends State<PublishEditVideoPage> {
           _tags
             ..clear()
             ..addAll(response.tags);
+          final localAdditions = _videos
+              .where(
+                (v) =>
+                    v.filename.isNotEmpty &&
+                    response.videos.every((rv) => rv.filename != v.filename),
+              )
+              .toList();
           _videos
             ..clear()
             ..addAll(response.videos);
+          for (final add in localAdditions) {
+            _videos.add(
+              ArchiveVideoPart(
+                cid: add.cid,
+                filename: add.filename,
+                title: add.title,
+                desc: add.desc,
+                index: _videos.length + 1,
+              ),
+            );
+          }
           if (response.dTime > 0) {
             _scheduledTime =
                 DateTime.fromMillisecondsSinceEpoch(response.dTime * 1000);

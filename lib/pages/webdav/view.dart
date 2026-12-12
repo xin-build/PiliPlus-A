@@ -214,15 +214,19 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                                     borderRadius: Style.mdRadius,
                                   ),
                                 ),
-                                onPressed: () => BackgroundTaskService.to
-                                    .showSuspendableProgressDialog<void>(
-                                  title: '备份设置至 WebDAV',
-                                  kind: BackgroundTaskKind.webdavSync,
-                                  initialDetail: '正在打包并上传本地配置...',
-                                  returnRoute: '/webdav',
-                                  cancellable: false,
-                                  task: (_) => WebDav().backup(),
-                                ),
+                                onPressed: () async {
+                                  try {
+                                    await BackgroundTaskService.to
+                                        .showSuspendableProgressDialog<void>(
+                                      title: '备份设置至 WebDAV',
+                                      kind: BackgroundTaskKind.webdavSync,
+                                      initialDetail: '正在打包并上传本地配置...',
+                                      returnRoute: '/webdav',
+                                      cancellable: false,
+                                      task: (_) => WebDav().backup(),
+                                    );
+                                  } catch (_) {}
+                                },
                                 icon: const DesignThemeIcon(
                                   role: AppIconRole.upload,
                                   size: 18,
@@ -238,15 +242,19 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                                     borderRadius: Style.mdRadius,
                                   ),
                                 ),
-                                onPressed: () => BackgroundTaskService.to
-                                    .showSuspendableProgressDialog<void>(
-                                  title: '从 WebDAV 恢复设置',
-                                  kind: BackgroundTaskKind.webdavSync,
-                                  initialDetail: '正在拉取云端备份配置...',
-                                  returnRoute: '/webdav',
-                                  cancellable: false,
-                                  task: (_) => WebDav().restore(),
-                                ),
+                                onPressed: () async {
+                                  try {
+                                    await BackgroundTaskService.to
+                                        .showSuspendableProgressDialog<void>(
+                                      title: '从 WebDAV 恢复设置',
+                                      kind: BackgroundTaskKind.webdavSync,
+                                      initialDetail: '正在拉取云端备份配置...',
+                                      returnRoute: '/webdav',
+                                      cancellable: false,
+                                      task: (_) => WebDav().restore(),
+                                    );
+                                  } catch (_) {}
+                                },
                                 icon: const DesignThemeIcon(
                                   role: AppIconRole.download,
                                   size: 18,

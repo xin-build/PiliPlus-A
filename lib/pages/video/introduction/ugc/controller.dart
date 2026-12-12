@@ -30,6 +30,7 @@ import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
@@ -399,10 +400,11 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
             : null,
         onRepostDynamic: isLogin
             ? () {
-                showModalBottomSheet(
+                showDesignBottomSheet(
                   context: context,
                   isScrollControlled: true,
                   useSafeArea: true,
+                  wrapInDesignSheet: false,
                   builder: (_) => RepostPanel(
                     rid: videoDetail.aid,
                     dynType: 8,

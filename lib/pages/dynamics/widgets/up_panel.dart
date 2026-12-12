@@ -7,6 +7,7 @@ import 'package:PiliPlus/pages/dynamics/controller.dart';
 import 'package:PiliPlus/pages/live_follow/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/motion_utils.dart';
@@ -466,11 +467,11 @@ Future<void> showAllFollowedUpSheet(
   DynamicsController controller,
 ) {
   controller.ensureLoadMoreUp(forceAllFollowings: true);
-  return showModalBottomSheet<void>(
+  return showDesignBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    sheetAnimationStyle: AppMotion.sheetAnimStyle,
+    wrapInDesignSheet: false,
     builder: (_) => _AllFollowedUpSheet(controller: controller),
   );
 }

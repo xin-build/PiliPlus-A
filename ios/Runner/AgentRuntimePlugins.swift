@@ -93,15 +93,15 @@ final class LinuxContainerPlugin: NSObject, FlutterPlugin {
     return [
       "arch": "arm64",
       "backendKind": "ios_user_sandbox",
-      "canExecuteShell": true,
+      "canExecuteShell": false,
       "prootAvailable": false,
       "prootPath": "",
       "rootfsPath": rootfsDir,
       "rootfsInstalled": installed,
       "diskUsageBytes": diskBytes,
       "note": installed
-        ? "iOS 沙盒容器 RootFS 与工作区已就绪（无越狱受限于系统禁止 fork/execve，支持文件沙盒命令、配对网关及 ACP 远端协同）"
-        : "iOS 沙盒轻量化容器环境已就绪，按需下载 Debian RootFS 或连接 ACP/WSL 协同工作区",
+        ? "iOS 沙盒受限于 Apple W^X 禁止执行外部 ELF/Node，支持目录浏览与基础只读指令（推荐桌面 WSL 或 Android PRoot/Ruri）"
+        : "iOS 沙盒容器目录就绪（受限于 Apple 系统策略不支持直接运行原生 Debian 二进制，可用于文件检查与远程网关协同）",
     ]
   }
 
@@ -187,9 +187,10 @@ final class LinuxContainerPlugin: NSObject, FlutterPlugin {
       }
       return ["exitCode": 1, "stdout": "", "stderr": "", "backendUsed": "ios_user_sandbox"]
 
-    case "antigravity":
-      let agyBin = resolveSandboxPath("/usr/local/bin/antigravity", rootfsDir: rootfsDir, workspaceDir: workspaceDir)
-      let exists = fm.fileExists(atPath: agyBin)
+    case "antigravity", "agy":
+      let agyBin = resolveSandboxPath("/usr/local/bin/agy", rootfsDir: rootfsDir, workspaceDir: workspaceDir)
+      let altBin = resolveSandboxPath("/usr/local/bin/antigravity", rootfsDir: rootfsDir, workspaceDir: workspaceDir)
+      let exists = fm.fileExists(atPath: agyBin) || fm.fileExists(atPath: altBin)
       if exists {
         return [
           "exitCode": 0,
@@ -256,10 +257,11 @@ final class AgentProxyPlugin: NSObject, FlutterPlugin {
         let hasConfiguredTunnel = (error == nil) && !(managers?.isEmpty ?? true)
         DispatchQueue.main.async {
           result([
+            "supported": false,
             "tunnelReady": hasConfiguredTunnel && transparentProxy,
             "note": hasConfiguredTunnel
-              ? "已检测到 iOS NetworkExtension Tunnel 配置"
-              : "iOS 代理规则已写入沙盒（全局 TUN 需 Apple Developer NetworkExtension 签发，当前 AI Agent 请求将使用配置策略）",
+              ? "检测到 iOS NetworkExtension 配置，但内置未签名扩展不支持本地代理内核二进制"
+              : "iOS 系统沙盒不允许下载执行外部代理内核二进制（mihomo/sing-box/xray），内置代理仅在 Android/Windows/Linux/macOS 可用",
           ])
         }
       }
@@ -271,5 +273,71 @@ final class AgentProxyPlugin: NSObject, FlutterPlugin {
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+}
+
+/// iOS native file preview / external share bridge
+final class FileExternalPlugin: NSObject, FlutterPlugin, UIDocumentInteractionControllerDelegate {
+  private static let channelName = "com.example.piliplus/file_external"
+  private var interactionController: UIDocumentInteractionController?
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: channelName,
+      binaryMessenger: registrar.messenger()
+    )
+    let instance = FileExternalPlugin()
+    registrar.addMethodCallDelegate(instance, channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard call.method == "openFileExternal" || call.method == "shareFileExternal" else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    let args = call.arguments as? [String: Any] ?? [:]
+    let path = args["path"] as? String ?? ""
+    guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
+      result(FlutterError(code: "NOT_FOUND", message: "文件不存在", details: path))
+      return
+    }
+    DispatchQueue.main.async {
+      guard let rootVc = self.topViewController() else {
+        result(FlutterError(code: "NO_VC", message: "无可用窗口控制器", details: nil))
+        return
+      }
+      let url = URL(fileURLWithPath: path)
+      if call.method == "openFileExternal" {
+        let doc = UIDocumentInteractionController(url: url)
+        doc.delegate = self
+        self.interactionController = doc
+        if !doc.presentPreview(animated: true) {
+          doc.presentOptionsMenu(from: rootVc.view.bounds, in: rootVc.view, animated: true)
+        }
+        result("ok")
+      } else {
+        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let pop = activity.popoverPresentationController {
+          pop.sourceView = rootVc.view
+          pop.sourceRect = CGRect(x: rootVc.view.bounds.midX, y: rootVc.view.bounds.midY, width: 1, height: 1)
+        }
+        rootVc.present(activity, animated: true)
+        result("ok")
+      }
+    }
+  }
+
+  func documentInteractionControllerViewControllerForPreview(_ controller: UIDocumentInteractionController) -> UIViewController {
+    return topViewController() ?? UIViewController()
+  }
+
+  private func topViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let keyWindow = scenes.flatMap { $0.windows }.first { $0.isKeyWindow } ?? scenes.first?.windows.first
+    var vc = keyWindow?.rootViewController
+    while let presented = vc?.presentedViewController {
+      vc = presented
+    }
+    return vc
   }
 }

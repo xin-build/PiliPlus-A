@@ -915,7 +915,10 @@ void _showCacheDialog(BuildContext context, VoidCallback setState) {
 }
 
 void _onDocProviderChanged(bool value) {
-  AndroidHelper.updateDocProvider(PlatformDispatcher.instance.engineId!, value);
+  final engineId = PlatformDispatcher.instance.engineId;
+  if (engineId != null) {
+    AndroidHelper.updateDocProvider(engineId, value);
+  }
 }
 
 String? _normalizeHkProxyUrl(String value) {

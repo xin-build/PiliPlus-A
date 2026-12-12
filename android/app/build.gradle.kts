@@ -30,7 +30,9 @@ android {
     defaultConfig {
         applicationId = "com.example.piliplus.a"
         minSdk = flutter.minSdkVersion
-        targetSdk = 37
+        // targetSdk 28 keeps app_data_file execve() allowed on Android 10-16 without Root
+        // so PRoot and user-downloaded proxy CLI binaries can execute cleanly.
+        targetSdk = 28
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

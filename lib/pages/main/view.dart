@@ -542,69 +542,21 @@ class _MainAppState extends PopScopeState<MainApp>
   Widget _sideBar() {
     final tokens = AppDesign.of(context);
     if (_mainController.navigationBars.length > 1) {
-      if (tokens.isMaterial &&
-          MediaQuery.isTabletOf(context) &&
-          _mainController.optTabletNav) {
-        return Padding(
-          padding: EdgeInsets.only(top: _padding.top + 8),
-          child: MediaQuery.removePadding(
-            context: context,
-            removeRight: true,
-            child: Obx(
-              () => DrawerTheme(
-                data: DrawerThemeData(
-                  width:
-                      (_mainController.hideSideBarLabel ? 80 : 130) +
-                      _padding.left,
-                ),
-                child: NavigationDrawer(
-                  /// apply `lib/scripts/navigation_drawer.patch`
-                  flex: 5,
-                  backgroundColor: Colors.transparent,
-                  onDestinationSelected: _mainController.setIndex,
-                  selectedIndex: _mainController.selectedIndex.value,
-                  header: Expanded(flex: 4, child: userAndSearchVertical()),
-                  tilePadding: const .symmetric(vertical: 5, horizontal: 12),
-                  indicatorShape: _mainController.hideSideBarLabel
-                      ? const RoundedRectangleBorder(
-                          borderRadius: .all(.circular(12)),
-                        )
-                      : const RoundedRectangleBorder(
-                          borderRadius: .all(.circular(16)),
-                        ),
-                  children: _mainController.navigationBars
-                      .map(
-                        (e) => NavigationDrawerDestination(
-                          label: _mainController.hideSideBarLabel
-                              ? Semantics(
-                                  label: e.label,
-                                  child: const SizedBox.shrink(),
-                                )
-                              : Text(e.label),
-                          icon: _buildIcon(type: e),
-                          selectedIcon: _buildIcon(
-                            type: e,
-                            selected: true,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-
       // 全设计体系（Fluent / Miuix / Material）统一双层 AnimatedPositioned 滑行侧栏
       final compact = _mainController.hideSideBarLabel;
-      final bool useRowTile = tokens.isFluent;
-      final double itemH = useRowTile ? 40.0 : (compact ? 52.0 : 62.0);
+      final bool isTabletExpanded =
+          !compact &&
+          MediaQuery.isTabletOf(context) &&
+          _mainController.optTabletNav;
+      final bool useRowTile = tokens.isFluent || isTabletExpanded;
+      final double itemH = useRowTile
+          ? (tokens.isFluent ? 40.0 : 44.0)
+          : (compact ? 52.0 : 62.0);
       final double itemGap = useRowTile ? 4.0 : 8.0;
       final double stride = itemH + itemGap;
       final dur = AppMotion.navIndicatorDuration;
       final double paneW = useRowTile
-          ? (compact ? 58.0 : 156.0)
+          ? (compact ? 58.0 : (tokens.isFluent ? 156.0 : 136.0))
           : (compact ? 74.0 : 92.0);
 
       final ShapeBorder itemShape = switch (tokens.style) {

@@ -18,10 +18,11 @@ import 'package:pretty_qr_code/pretty_qr_code.dart';
 
 /// 分享海报预设视觉风格
 enum PosterThemeStyle {
-  auroraDark('曜黑极光', Color(0xFF0D141C), Color(0xFF2DD4BF)),
-  biliSakura('樱粉元气', Color(0xFFFFF5F8), Color(0xFFFB7299)),
-  obsidianGold('流金黑金', Color(0xFF14110D), Color(0xFFFBBF24)),
-  cleanPaper('清透晨白', Color(0xFFF8FAFC), Color(0xFF2563EB));
+  followApp('跟随主题', Color(0xFF1F242D), Color(0xFFFB7299)),
+  biliSakura('樱粉元气', Color(0xFFFFF7FA), Color(0xFFFB7299)),
+  cleanPaper('清透晨白', Color(0xFFF8FAFC), Color(0xFF2563EB)),
+  auroraDark('极夜岩灰', Color(0xFF14181F), Color(0xFF38BDF8)),
+  obsidianGold('流金黑金', Color(0xFF16130F), Color(0xFFF59E0B));
 
   const PosterThemeStyle(this.label, this.previewBg, this.previewAccent);
 
@@ -77,99 +78,142 @@ class _PosterPalette {
   final Color deltaDown;
   final Color dockBg;
 
+  static _PosterPalette resolve(PosterThemeStyle style, BuildContext context) {
+    if (style == PosterThemeStyle.followApp) {
+      final theme = Theme.of(context);
+      final cs = theme.colorScheme;
+      final tokens = AppDesign.of(context);
+      final isDark = theme.brightness == Brightness.dark;
+      final baseTop = cs.surfaceContainerLow;
+      final baseBottom = cs.surface;
+      final tileBg = Color.alphaBlend(
+        cs.surfaceContainerHighest.withValues(alpha: isDark ? 0.42 : 0.36),
+        baseTop,
+      );
+      final spotlightTint = Color.alphaBlend(
+        cs.primary.withValues(alpha: isDark ? 0.14 : 0.08),
+        tileBg,
+      );
+      return _PosterPalette(
+        isDark: isDark,
+        bgTop: baseTop,
+        bgMid: tokens.canvasColor,
+        bgBottom: baseBottom,
+        glowPrimary: cs.primary,
+        glowSecondary: cs.secondary,
+        outerBorder: tokens.hairlineColor,
+        cardBg: tileBg,
+        cardBorder: cs.outlineVariant.withValues(alpha: isDark ? 0.34 : 0.45),
+        spotlightTop: spotlightTint,
+        spotlightBottom: tileBg,
+        spotlightBorder: cs.primary.withValues(alpha: isDark ? 0.34 : 0.24),
+        textPrimary: cs.onSurface,
+        textSecondary: cs.onSurfaceVariant,
+        accent: cs.primary,
+        accentSecondary: Color.lerp(cs.primary, cs.secondary, 0.45)!,
+        accentTertiary: cs.tertiary,
+        trackBg: cs.surfaceContainerHighest.withValues(alpha: isDark ? 0.72 : 0.85),
+        deltaUp: isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
+        deltaDown: cs.error,
+        dockBg: cs.surfaceContainer,
+      );
+    }
+    return of(style);
+  }
+
   static _PosterPalette of(PosterThemeStyle style) {
     return switch (style) {
-      PosterThemeStyle.auroraDark => const _PosterPalette(
+      PosterThemeStyle.followApp || PosterThemeStyle.auroraDark => const _PosterPalette(
           isDark: true,
-          bgTop: Color(0xFF0A1016),
-          bgMid: Color(0xFF0F1822),
-          bgBottom: Color(0xFF0B121A),
-          glowPrimary: Color(0xFF2DD4BF),
-          glowSecondary: Color(0xFF38BDF8),
-          outerBorder: Color(0x382DD4BF),
-          cardBg: Color(0xCC141F2B),
-          cardBorder: Color(0x4D2A3B4E),
-          spotlightTop: Color(0xFF10282E),
-          spotlightBottom: Color(0xFF121E2A),
-          spotlightBorder: Color(0x522DD4BF),
-          textPrimary: Color(0xFFF8FAFC),
+          bgTop: Color(0xFF14181F),
+          bgMid: Color(0xFF181D25),
+          bgBottom: Color(0xFF13171E),
+          glowPrimary: Color(0xFF38BDF8),
+          glowSecondary: Color(0xFF818CF8),
+          outerBorder: Color(0x2E94A3B8),
+          cardBg: Color(0xFF1E242E),
+          cardBorder: Color(0x38475569),
+          spotlightTop: Color(0xFF1E2A38),
+          spotlightBottom: Color(0xFF1B222C),
+          spotlightBorder: Color(0x4538BDF8),
+          textPrimary: Color(0xFFF1F5F9),
           textSecondary: Color(0xFF94A3B8),
-          accent: Color(0xFF2DD4BF),
-          accentSecondary: Color(0xFF38BDF8),
-          accentTertiary: Color(0xFF7DD3FC),
-          trackBg: Color(0xFF1D2B3A),
-          deltaUp: Color(0xFF34D399),
+          accent: Color(0xFF38BDF8),
+          accentSecondary: Color(0xFF60A5FA),
+          accentTertiary: Color(0xFF818CF8),
+          trackBg: Color(0xFF28313E),
+          deltaUp: Color(0xFF4ADE80),
           deltaDown: Color(0xFFFB7185),
-          dockBg: Color(0x99111B24),
+          dockBg: Color(0xFF161B23),
         ),
       PosterThemeStyle.biliSakura => const _PosterPalette(
           isDark: false,
-          bgTop: Color(0xFFFFF6F9),
+          bgTop: Color(0xFFFFF7FA),
           bgMid: Color(0xFFFFFFFF),
-          bgBottom: Color(0xFFF6F9FF),
+          bgBottom: Color(0xFFF9FAFD),
           glowPrimary: Color(0xFFFB7299),
-          glowSecondary: Color(0xFF38BDF8),
-          outerBorder: Color(0x4DFB7299),
-          cardBg: Color(0xF5FFFFFF),
-          cardBorder: Color(0xFFEBD6DF),
-          spotlightTop: Color(0xFFFFEEF4),
-          spotlightBottom: Color(0xFFFFF8FB),
-          spotlightBorder: Color(0x66FB7299),
-          textPrimary: Color(0xFF1E1924),
-          textSecondary: Color(0xFF6B6575),
+          glowSecondary: Color(0xFFF472B6),
+          outerBorder: Color(0x38FB7299),
+          cardBg: Color(0xFFFFFFFF),
+          cardBorder: Color(0xFFEEDBE3),
+          spotlightTop: Color(0xFFFFF0F5),
+          spotlightBottom: Color(0xFFFFFAFC),
+          spotlightBorder: Color(0x4DFB7299),
+          textPrimary: Color(0xFF1F1A24),
+          textSecondary: Color(0xFF6D6575),
           accent: Color(0xFFFB7299),
-          accentSecondary: Color(0xFFFB923C),
-          accentTertiary: Color(0xFF38BDF8),
-          trackBg: Color(0xFFF4E4EC),
+          accentSecondary: Color(0xFFF472B6),
+          accentTertiary: Color(0xFFEC4899),
+          trackBg: Color(0xFFF5E6EE),
           deltaUp: Color(0xFFE11D48),
           deltaDown: Color(0xFFDC2626),
-          dockBg: Color(0xCCFFFFFF),
+          dockBg: Color(0xFFFDF7FA),
         ),
       PosterThemeStyle.obsidianGold => const _PosterPalette(
           isDark: true,
-          bgTop: Color(0xFF100E0A),
-          bgMid: Color(0xFF18140E),
-          bgBottom: Color(0xFF110F0B),
-          glowPrimary: Color(0xFFFBBF24),
-          glowSecondary: Color(0xFFF59E0B),
-          outerBorder: Color(0x42FBBF24),
-          cardBg: Color(0xCC1E1912),
-          cardBorder: Color(0x52453825),
-          spotlightTop: Color(0xFF292011),
-          spotlightBottom: Color(0xFF1B160F),
-          spotlightBorder: Color(0x5CFBBF24),
+          bgTop: Color(0xFF15120E),
+          bgMid: Color(0xFF1A1611),
+          bgBottom: Color(0xFF14110D),
+          glowPrimary: Color(0xFFF59E0B),
+          glowSecondary: Color(0xFFD97706),
+          outerBorder: Color(0x33F59E0B),
+          cardBg: Color(0xFF211C15),
+          cardBorder: Color(0x45453825),
+          spotlightTop: Color(0xFF292114),
+          spotlightBottom: Color(0xFF1F1912),
+          spotlightBorder: Color(0x4DF59E0B),
           textPrimary: Color(0xFFFEFCE8),
           textSecondary: Color(0xFFB5A996),
-          accent: Color(0xFFFBBF24),
-          accentSecondary: Color(0xFFF59E0B),
-          accentTertiary: Color(0xFFFDE68A),
-          trackBg: Color(0xFF2E2519),
+          accent: Color(0xFFF59E0B),
+          accentSecondary: Color(0xFFFBBF24),
+          accentTertiary: Color(0xFFD97706),
+          trackBg: Color(0xFF2E261A),
           deltaUp: Color(0xFFFBBF24),
           deltaDown: Color(0xFFF87171),
-          dockBg: Color(0x9916120D),
+          dockBg: Color(0xFF18140F),
         ),
       PosterThemeStyle.cleanPaper => const _PosterPalette(
           isDark: false,
           bgTop: Color(0xFFF8FAFC),
           bgMid: Color(0xFFFFFFFF),
-          bgBottom: Color(0xFFF1F5F9),
+          bgBottom: Color(0xFFF3F6FA),
           glowPrimary: Color(0xFF2563EB),
-          glowSecondary: Color(0xFF0EA5E9),
-          outerBorder: Color(0x382563EB),
-          cardBg: Color(0xFCFFFFFF),
+          glowSecondary: Color(0xFF3B82F6),
+          outerBorder: Color(0x302563EB),
+          cardBg: Color(0xFFFFFFFF),
           cardBorder: Color(0xFFE2E8F0),
           spotlightTop: Color(0xFFEFF6FF),
           spotlightBottom: Color(0xFFF8FAFC),
-          spotlightBorder: Color(0x522563EB),
+          spotlightBorder: Color(0x452563EB),
           textPrimary: Color(0xFF0F172A),
           textSecondary: Color(0xFF64748B),
           accent: Color(0xFF2563EB),
-          accentSecondary: Color(0xFF0EA5E9),
-          accentTertiary: Color(0xFF4F46E5),
+          accentSecondary: Color(0xFF3B82F6),
+          accentTertiary: Color(0xFF0EA5E9),
           trackBg: Color(0xFFE2E8F0),
           deltaUp: Color(0xFF059669),
           deltaDown: Color(0xFFDC2626),
-          dockBg: Color(0xCCF8FAFC),
+          dockBg: Color(0xFFF8FAFC),
         ),
     };
   }
@@ -263,7 +307,7 @@ class AnalyticsSharePosterCard extends StatelessWidget {
   const AnalyticsSharePosterCard({
     super.key,
     required this.data,
-    this.style = PosterThemeStyle.auroraDark,
+    this.style = PosterThemeStyle.followApp,
     this.showCover = true,
   });
 
@@ -274,7 +318,7 @@ class AnalyticsSharePosterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppDesign.of(context);
-    final palette = _PosterPalette.of(style);
+    final palette = _PosterPalette.resolve(style, context);
     final generatedAt = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
     final maxBarRatio = data.bars.fold<double>(
       0.01,
@@ -290,22 +334,22 @@ class AnalyticsSharePosterCard extends StatelessWidget {
     final gridMetrics = useHeroSpotlight
         ? data.metrics.skip(1).toList(growable: false)
         : data.metrics;
-    final outerRadius = tokens.isFluent ? 14.0 : 22.0;
+    final outerRadius = tokens.isFluent ? 10.0 : (tokens.isMiuix ? 20.0 : 16.0);
 
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(outerRadius),
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: [palette.bgTop, palette.bgMid, palette.bgBottom],
         ),
-        border: Border.all(color: palette.outerBorder, width: 1.2),
+        border: Border.all(color: palette.outerBorder, width: 1.0),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: palette.isDark ? 0.34 : 0.08),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+            color: Colors.black.withValues(alpha: palette.isDark ? 0.22 : 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -314,41 +358,20 @@ class AnalyticsSharePosterCard extends StatelessWidget {
         child: Stack(
           children: [
             Positioned(
-              top: -54,
-              right: -36,
+              top: -70,
+              right: -45,
               child: IgnorePointer(
                 child: Container(
-                  width: 170,
-                  height: 170,
+                  width: 180,
+                  height: 180,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: RadialGradient(
                       colors: [
                         palette.glowPrimary.withValues(
-                          alpha: palette.isDark ? 0.22 : 0.16,
+                          alpha: palette.isDark ? 0.07 : 0.06,
                         ),
                         palette.glowPrimary.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: -60,
-              left: -40,
-              child: IgnorePointer(
-                child: Container(
-                  width: 160,
-                  height: 160,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        palette.glowSecondary.withValues(
-                          alpha: palette.isDark ? 0.16 : 0.12,
-                        ),
-                        palette.glowSecondary.withValues(alpha: 0),
                       ],
                     ),
                   ),
@@ -646,19 +669,23 @@ class _PosterTopBar extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [palette.accent, palette.accentSecondary],
+              color: palette.accent.withValues(
+                alpha: palette.isDark ? 0.16 : 0.11,
               ),
               borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: palette.accent.withValues(alpha: 0.28),
+                width: 0.8,
+              ),
             ),
             child: Text(
               badge,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: palette.isDark ? const Color(0xFF081018) : Colors.white,
+                color: palette.accent,
                 fontSize: 11.5,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 letterSpacing: 0.2,
               ),
             ),
@@ -773,10 +800,12 @@ class _PosterAuthorChip extends StatelessWidget {
                   placeholder: (_, _) => Container(
                     color: palette.accent.withValues(alpha: 0.25),
                   ),
-                  errorBuilder: (_, _, _) => Icon(
-                    Icons.person_rounded,
-                    size: 13,
-                    color: palette.accent,
+                  errorBuilder: (_, _, _) => DesignThemeIcon.adapt(
+                    Icon(
+                      Icons.person_rounded,
+                      size: 13,
+                      color: palette.accent,
+                    ),
                   ),
                 ),
               ),
@@ -839,28 +868,21 @@ class _PosterHeroMetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final radius = math.min(AppDesign.of(context).cardRadius, 12.0);
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [palette.spotlightTop, palette.spotlightBottom],
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: palette.spotlightBorder),
+        color: palette.spotlightTop,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: palette.spotlightBorder, width: 0.9),
       ),
       child: Row(
         children: [
           Container(
-            width: 4,
-            height: 40,
+            width: 3,
+            height: 36,
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [palette.accent, palette.accentSecondary],
-              ),
+              color: palette.accent,
               borderRadius: BorderRadius.circular(99),
             ),
           ),
@@ -939,21 +961,16 @@ class _PosterMetricTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final radius = math.min(AppDesign.of(context).cardRadius, 12.0);
     return Container(
       width: width,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        gradient: highlight
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [palette.spotlightTop, palette.spotlightBottom],
-              )
-            : null,
-        color: highlight ? null : palette.cardBg,
-        borderRadius: BorderRadius.circular(13),
+        color: highlight ? palette.spotlightTop : palette.cardBg,
+        borderRadius: BorderRadius.circular(radius),
         border: Border.all(
           color: highlight ? palette.spotlightBorder : palette.cardBorder,
+          width: 0.85,
         ),
       ),
       child: Column(
@@ -1129,10 +1146,7 @@ class _AnalyticsSharePosterDialogState
     super.didChangeDependencies();
     if (!_didInitStyle) {
       _didInitStyle = true;
-      final isDark = Theme.of(context).brightness == Brightness.dark;
-      _style = isDark
-          ? PosterThemeStyle.auroraDark
-          : PosterThemeStyle.biliSakura;
+      _style = PosterThemeStyle.followApp;
     }
   }
 
@@ -1192,12 +1206,14 @@ class _AnalyticsSharePosterDialogState
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesign.of(context);
     final hasCover = widget.data.coverUrl != null &&
         widget.data.coverUrl!.trim().isNotEmpty;
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      backgroundColor: cs.surfaceContainerHigh,
+      backgroundColor: tokens.cardColor,
+      shape: tokens.cardShape(),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 468),
@@ -1332,14 +1348,16 @@ class _AnalyticsSharePosterDialogState
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              _showCover
-                                  ? Icons.image_rounded
-                                  : Icons.hide_image_outlined,
-                              size: 13,
-                              color: _showCover
-                                  ? cs.onSecondaryContainer
-                                  : cs.onSurfaceVariant,
+                            DesignThemeIcon.adapt(
+                              Icon(
+                                _showCover
+                                    ? Icons.image_rounded
+                                    : Icons.hide_image_outlined,
+                                size: 13,
+                                color: _showCover
+                                    ? cs.onSecondaryContainer
+                                    : cs.onSurfaceVariant,
+                              ),
                             ),
                             const SizedBox(width: 5),
                             Text(

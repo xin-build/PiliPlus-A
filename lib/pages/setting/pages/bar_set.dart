@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/reorder_mixin.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -21,15 +22,22 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
   late final String key;
   late final String title;
   late final List<Pair<EnumWithLabel, bool>> list;
+  bool _initialized = false;
 
   @override
-  void initState() {
-    super.initState();
-    final Map<String, dynamic> args = Get.arguments;
-    key = args['key'];
-    title = args['title'];
-    final bars = args['defaultBars'] as List<EnumWithLabel>;
-    final stored = GStorage.setting.get(key);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    final rawArgs = RouteScope.argumentsOf(context);
+    final args = rawArgs is Map<String, dynamic>
+        ? rawArgs
+        : (rawArgs is Map ? rawArgs.cast<String, dynamic>() : const <String, dynamic>{});
+    key = args['key']?.toString() ?? '';
+    title = args['title']?.toString() ?? '导航栏';
+    final bars = (args['defaultBars'] as List?)?.whereType<EnumWithLabel>().toList() ??
+        const <EnumWithLabel>[];
+    final stored = key.isNotEmpty ? GStorage.setting.get(key) : null;
     final savedIndices = stored is List ? stored.whereType<int>().toSet() : <int>{};
     final byIndex = {for (final bar in bars) bar.index: bar};
     final selected = [for (final index in savedIndices) ?byIndex[index]];

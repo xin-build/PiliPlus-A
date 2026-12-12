@@ -101,7 +101,7 @@
 
 ### 2. 多主题视觉风格、图标体系与弹性动效
 - **全主题独立图标与风格适配**：通过 `AppThemeIcons`（`lib/utils/app_theme_icons.dart`）与 `design_style.dart` 为 Fluent / Cupertino / Material 等多套主题提供差异化图标与控件表现，消除统一主题下的“生硬 MD 混搭感”。
-- **Fluent 胶囊指示器与轻回弹动效**：在底部/侧边导航、选项卡、弹窗与视图切换中普及带有轻微过冲回弹的 `AppMotion` 物理曲线（`lib/common/widgets/motion_widgets.dart` / `motion_utils.dart`），兼顾顺滑跟手与不重叠切换。
+- **Fluent 胶囊指示器与轻回弹动效**：在底部/侧边导航（含宽屏侧边栏统一双层滑动胶囊）、选项卡、弹窗与视图切换中普及带有轻微过冲回弹的 `AppMotion` 物理曲线（`lib/common/widgets/motion_widgets.dart` / `motion_utils.dart`），兼顾顺滑跟手与不重叠切换。
 
 ### 3. 沉浸式竖屏短视频（Story Mode）
 - **交互与性能重构**：修复上下滑动衔接与自动播放竞态，加入相邻视频预加载缓冲，并在 PC 端提供鼠标滚轮切集、宽屏评论抽屉与快捷键体验。
@@ -111,8 +111,8 @@
 - **多协议渠道引擎**：原生支持 **OpenAI Compatible**、**Anthropic Messages**、**Google Gemini** 与本地 **AGY ACP CLI** 通道，不内置任何第三方中转站地址，支持用户自主配置与故障回退。
 - **交互与工具工程化**：支持消息引用回复、回答分支对比切换（`< 1/N >`）、历史会话分支 Fork、编辑撤销、沙箱工作区与内置 `assets/agent_skills/` 技能包。
 - **Token 与缓存可观测性**：实时记录并统计单次与累计输入/输出 Token、`cachedTokens` 缓存命中率、请求耗时与参考费用估算，并以 `fl_chart` 图表可视化展示；同时支持多任务自主接管与未登录只读隔离保护。
-- **虚拟 Linux 容器（Debian + AGY ACP）**：面向缺失原生终端的移动端（Android / iOS）与跨平台调试需求，通过 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）提供按需下载与启停的轻量虚拟 Debian 环境，**默认关闭且零后台占用**；支持 TUNA / BFSU / ISCAS LXC 目录（含 `%3A` URL 编码时间戳解析）自动回退与 Termux `.deb` 提取 `proot`/`libtalloc`，并通过独立 `Isolate` 解压与 `AgentRuntimeBridge.kt` 完整代理环境变量透传联动容器内 `AGY ACP`。
-- **内置隔离环境多内核开源代理（默认关闭）**：通过 `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）与 `AgentProxyTab` 提供完全运行于应用内置隔离环境的代理引擎（默认非冲突高端口 `27890` / `27891` / `29090` / `21053` 并支持动态端口探测避让与系统代理隔离，绝不冲突本机 Clash / FlClash；支持 `ProxyTargetArch` CPU 架构选择、GitHub API 403 HTML/`expanded_assets` 回退解析、`FlClash`/`NekoBox` 自动解析真 CLI 引擎、安装包**不预打包任何代理内核**），支持多协议订阅解析（Clash YAML、`ss://`、`vmess`、`vless` Reality、`trojan`、`hy2`、`tuic`）、`PROXY`/`AUTO`/`FALLBACK` 策略组、Fake-IP/DoH DNS、`Sniffer` 嗅探、`GeoData`/`Rule-Providers` 规则集、规则优先级调度及 Clash REST 实时连接/延迟控制，并统一接入 `McpClientManager` 与容器出站链路。
+- **虚拟 Linux 容器（Debian + AGY ACP）**：面向缺失原生终端的移动端（Android / iOS）与跨平台调试需求，通过 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）提供按需下载与启停的轻量虚拟 Debian 环境，**默认关闭且零后台占用**；Android 支持 **PRoot / Root chroot / Ruri** 三后端自由切换与按需拉取 `RuriOSS/ruri`、`tar` 解压真实保留符号链接及 Termux `libtalloc`，Windows 修复 WSL `wsl --import` 自动部署与 UTF-16LE 输出解码，并统一联动交互式 `AGY ACP` 与隔离代理环境变量透传。
+- **内置隔离环境多内核开源代理（默认关闭）**：通过 `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）与 `AgentProxyTab` 提供完全运行于应用内置隔离环境的代理引擎（默认非冲突高端口 `27890` / `27891` / `29090` / `21053` 并支持动态端口探测避让、IPv4/IPv6 CIDR 直连绕过、配置热重载与系统代理隔离，绝不冲突本机 Clash / FlClash；支持 `ProxyTargetArch` CPU 架构选择、GitHub API 403 HTML/`expanded_assets` 与自定义加速前缀、`sing-box 1.12+/1.14` 现代 rule_set/actions/DNS schema、Mihomo 与 Xray 完整序列化、YAML/JSON/SSR/SIP002 订阅解析与实时连接轮询，安装包**不预打包任何代理内核**），并统一接入 `McpClientManager`、容器出站、下载、上传、更新检查与分享短链解析。
 
 ### 5. 多任务暂存、后台任务挂起、自由小窗与应用内画中画
 - **后台等待任务一键挂起**：通过 `BackgroundTaskService`（`lib/services/background_task_service.dart`）支持将下载、缓存、上传等耗时任务一键挂起转入后台持续运行，并在全局查看实时进度、切换返回或管理状态。
@@ -122,7 +122,7 @@
 ### 6. 原生会员购、工坊集市、一起看与官方分享战报
 - **全原生会员购体验**：覆盖精选发现、关键词搜商品/商家小店、商品详情与 SKU 选规、心愿单、购物车、订单物流与购前引导，不再单一依赖网页套壳。
 - **工坊小店、听视频播客与一起看**：支持工坊数字商品附件下载管理与本地打开、听视频/播客广场、以及自建/加入「一起看」同步放映房间。
-- **四主题数据战报海报与官方分享**：重设计 `AnalyticsSharePoster`（`lib/common/widgets/share/analytics_share_poster.dart`），支持 **4 套视觉风格（`PosterThemeStyle`）**、可选封面与作者栏、核心指标聚焦面板及清晰对比条，导出高清 PNG 战报海报或文本简报；同时精简原版已有且冗余的“净化分享”开关，并保留官方 `b23.tv` 短链解析、QQ Ark 小程序卡片（`com.tencent.miniapp_01`）、QQ 空间与微信分享接入。
+- **主题适配数据战报海报与官方分享**：重设计 `AnalyticsSharePoster`（`lib/common/widgets/share/analytics_share_poster.dart`），新增默认「**跟随主题**（`PosterThemeStyle.followApp`）」实时读取当前应用 `ColorScheme` 与 `AppDesignTokens` 呈现和谐一致的数据战报卡片，同时保留可选主题预设与封面切换，导出高清 PNG 战报海报或文本简报；精简冗余“净化分享”开关，保留 `b23.tv` 短链解析、QQ Ark 小程序卡与微信分享接入。
 
 ### 7. 文件管家（质感文件风格）与外部直连读写
 - **工作区全功能文件管理**：整合应用下载目录、AI 工作区与临时导出目录，支持在线文本编辑/预览、ZIP 打包（`archive`）、校验值计算与删除恢复。

@@ -23,7 +23,9 @@ import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/services/service_locator.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
@@ -178,10 +180,11 @@ class PgcIntroController extends CommonIntroController {
             : null,
         onRepostDynamic: isLogin
             ? () {
-                showModalBottomSheet(
+                showDesignBottomSheet(
                   context: context,
                   isScrollControlled: true,
                   useSafeArea: true,
+                  wrapInDesignSheet: false,
                   builder: (_) => RepostPanel(
                     rid: epId,
                     dynType: switch (pgcItem.type) {
@@ -206,7 +209,10 @@ class PgcIntroController extends CommonIntroController {
         extraTile: ListTile(
           dense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-          leading: const Icon(Icons.groups_rounded),
+          leading: const DesignThemeIcon(
+            role: AppIconRole.together,
+            icon: Icons.groups_rounded,
+          ),
           title: const Text('发起好友「一起看」放映室'),
           subtitle: const Text('创建同步观影房并分享房间链接'),
           trailing: const Icon(Icons.chevron_right_rounded),

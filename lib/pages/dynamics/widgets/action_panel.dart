@@ -1,6 +1,8 @@
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/common/widgets/motion_widgets.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -36,10 +38,11 @@ class ActionPanel extends StatelessWidget {
           child: Builder(
             builder: (context) {
               return TextButton.icon(
-                onPressed: () => showModalBottomSheet(
+                onPressed: () => showDesignBottomSheet(
                   context: context,
                   isScrollControlled: true,
                   useSafeArea: true,
+                  wrapInDesignSheet: false,
                   builder: (_) => RepostPanel(
                     item: item,
                     onSuccess: () {
@@ -53,11 +56,13 @@ class ActionPanel extends StatelessWidget {
                     mentionItem: item.modules.moduleAuthor?.mentionItem,
                   ),
                 ),
-                icon: Icon(
-                  FontAwesomeIcons.shareFromSquare,
-                  size: 16,
-                  color: outline,
-                  semanticLabel: "转发",
+                icon: DesignThemeIcon.adapt(
+                  Icon(
+                    FontAwesomeIcons.shareFromSquare,
+                    size: 16,
+                    color: outline,
+                    semanticLabel: "转发",
+                  ),
                 ),
                 style: btnStyle,
                 label: Text(
@@ -76,11 +81,13 @@ class ActionPanel extends StatelessWidget {
               isPush: true,
               viewComment: true,
             ),
-            icon: Icon(
-              FontAwesomeIcons.comment,
-              size: 16,
-              color: outline,
-              semanticLabel: "评论",
+            icon: DesignThemeIcon.adapt(
+              Icon(
+                FontAwesomeIcons.comment,
+                size: 16,
+                color: outline,
+                semanticLabel: "评论",
+              ),
             ),
             style: btnStyle,
             label: Text(
@@ -104,12 +111,14 @@ class ActionPanel extends StatelessWidget {
                 label = '点赞';
               }
               final likeIcon = MotionIconPop(
-                child: Icon(
-                  icon,
-                  key: ValueKey<bool>(like.status ?? false),
-                  size: 16,
-                  color: color,
-                  semanticLabel: label,
+                child: DesignThemeIcon.adapt(
+                  Icon(
+                    icon,
+                    key: ValueKey<bool>(like.status ?? false),
+                    size: 16,
+                    color: color,
+                    semanticLabel: label,
+                  ),
                 ),
               );
               return TextButton.icon(

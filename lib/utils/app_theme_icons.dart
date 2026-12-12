@@ -187,6 +187,9 @@ enum AppIconRole {
   doc,
   image,
   camera,
+  vpn,
+  power,
+  attachFile,
 }
 
 /// 跨设计体系自适应图标组件：自动继承 [IconTheme] 尺寸与颜色，并随 [AppDesign] 实时切换各体系原生图标形态
@@ -645,6 +648,7 @@ abstract final class AppThemeIcons {
         Icons.check_circle,
         Icons.task_alt_rounded,
         Icons.select_all_rounded,
+        Icons.playlist_add_check_rounded,
       ],
       AppIconRole.checkCircle,
     );
@@ -702,6 +706,8 @@ abstract final class AppThemeIcons {
       [
         Icons.restore_rounded,
         Icons.undo_rounded,
+        Icons.replay_rounded,
+        Icons.replay,
         Icons.settings_backup_restore_outlined,
         CustomIcons.player_dm_tip_recall,
       ],
@@ -901,10 +907,26 @@ abstract final class AppThemeIcons {
         Icons.security_outlined,
         Icons.security,
         Icons.shield_outlined,
+        Icons.health_and_safety_outlined,
         Icons.fingerprint_rounded,
         Icons.accessibility_new,
       ],
       AppIconRole.privacy,
+    );
+    bind(
+      [
+        Icons.vpn_lock_rounded,
+        Icons.vpn_lock_outlined,
+        Icons.vpn_lock,
+      ],
+      AppIconRole.vpn,
+    );
+    bind(
+      [
+        Icons.power_settings_new_rounded,
+        Icons.power_settings_new,
+      ],
+      AppIconRole.power,
     );
     bind(
       [
@@ -920,7 +942,7 @@ abstract final class AppThemeIcons {
       [Icons.visibility, Icons.visibility_outlined, Icons.visibility_rounded, Icons.remove_red_eye_outlined],
       AppIconRole.visibility,
     );
-    bind([Icons.visibility_off, Icons.visibility_off_outlined], AppIconRole.visibilityOff);
+    bind([Icons.visibility_off, Icons.visibility_off_outlined, Icons.hide_image_outlined], AppIconRole.visibilityOff);
     bind([Icons.cookie_outlined], AppIconRole.cookie);
     bind([Icons.password, Icons.vpn_key_outlined, Icons.key_outlined], AppIconRole.password);
     bind([Icons.explore_outlined, Icons.recommend_outlined], AppIconRole.recommend);
@@ -980,6 +1002,7 @@ abstract final class AppThemeIcons {
         Icons.pause,
         Icons.pause_rounded,
         Icons.pause_circle_outline,
+        Icons.pause_circle_outline_rounded,
         Icons.pause_circle_filled_rounded,
       ],
       AppIconRole.pause,
@@ -1064,6 +1087,8 @@ abstract final class AppThemeIcons {
         Icons.system_update_alt,
         Icons.system_update_alt_rounded,
         Icons.system_update_rounded,
+        Icons.update_rounded,
+        Icons.update,
       ],
       AppIconRole.systemUpdate,
     );
@@ -1114,7 +1139,20 @@ abstract final class AppThemeIcons {
       ],
       AppIconRole.screen,
     );
-    bind([Icons.open_in_full, Icons.open_in_full_rounded, Icons.fullscreen, Icons.fullscreen_outlined, Icons.fullscreen_rounded, Icons.expand_outlined, CustomIcons.open_in_full_rotate_45], AppIconRole.expandFull);
+    bind(
+      [
+        Icons.open_in_full,
+        Icons.open_in_full_rounded,
+        Icons.fullscreen,
+        Icons.fullscreen_outlined,
+        Icons.fullscreen_rounded,
+        Icons.fit_screen_rounded,
+        Icons.crop_free_rounded,
+        Icons.expand_outlined,
+        CustomIcons.open_in_full_rotate_45,
+      ],
+      AppIconRole.expandFull,
+    );
     bind([Icons.compress, Icons.compress_rounded], AppIconRole.compress);
     bind([Icons.fullscreen_exit, Icons.fullscreen_exit_outlined, Icons.fullscreen_exit_rounded], AppIconRole.fullscreenExit);
     bind([Icons.screen_rotation_alt_outlined, Icons.flip, Icons.flip_rounded, Icons.rotate_left, Icons.rotate_right, CustomIcons.flip_rotate_90, MdiIcons.angleAcute], AppIconRole.rotateScreen);
@@ -1207,7 +1245,8 @@ abstract final class AppThemeIcons {
     bind([Icons.dock_outlined, Icons.dock_rounded, Icons.view_array_outlined, Icons.view_carousel_outlined, Icons.view_timeline_outlined, Icons.view_agenda_outlined, Icons.tab, Icons.border_bottom_outlined, CustomIcons.splitscreen_rotate_90, CustomIcons.view_headline_rotate_90], AppIconRole.dock);
     bind([Icons.qr_code, Icons.qr_code_rounded, Icons.qr_code_2_rounded], AppIconRole.qrCode);
     bind([Icons.qr_code_scanner], AppIconRole.qrScanner);
-    bind([MdiIcons.linkBoxOutline, Icons.link, Icons.link_rounded, Icons.add_link_rounded, Icons.link_off_rounded, Icons.attach_file_rounded], AppIconRole.link);
+    bind([MdiIcons.linkBoxOutline, Icons.link, Icons.link_rounded, Icons.add_link_rounded, Icons.link_off_rounded], AppIconRole.link);
+    bind([Icons.attach_file_rounded, Icons.attach_file_outlined, Icons.attach_file], AppIconRole.attachFile);
     bind([Icons.keyboard, Icons.keyboard_outlined, Icons.keyboard_alt_outlined], AppIconRole.keyboard);
     bind([Icons.mouse_outlined], AppIconRole.mouse);
     bind([Icons.touch_app_outlined, Icons.swipe_rounded, Icons.swipe_left_outlined, Icons.swipe_vertical_outlined, Icons.pan_tool_alt_outlined, Icons.pinch, Icons.sports_esports_outlined, Icons.gamepad, MdiIcons.panVertical, CustomIcons.touch_app_rotate_270], AppIconRole.gesture);
@@ -1215,9 +1254,31 @@ abstract final class AppThemeIcons {
     bind([Icons.edit, Icons.edit_outlined, Icons.edit_note, Icons.edit_note_rounded, Icons.note_alt_outlined, Icons.content_cut_rounded], AppIconRole.edit);
     bind([Icons.delete_outline, Icons.delete_outline_rounded, Icons.delete_outlined, Icons.delete_forever_outlined], AppIconRole.delete);
     bind([Icons.copy, Icons.copy_rounded, Icons.copy_outlined, Icons.copy_all_outlined, Icons.content_copy_outlined, Icons.content_copy_rounded, Icons.paste_rounded, CustomIcons.player_dm_tip_copy], AppIconRole.copy);
-    bind([Icons.network_check_outlined, Icons.network_check_rounded, Icons.wifi, Icons.wifi_rounded], AppIconRole.network);
+    bind(
+      [
+        Icons.network_check_outlined,
+        Icons.network_check_rounded,
+        Icons.settings_ethernet_rounded,
+        Icons.settings_ethernet,
+        Icons.dns_rounded,
+        Icons.wifi,
+        Icons.wifi_rounded,
+      ],
+      AppIconRole.network,
+    );
     bind([Icons.wifi_tethering, Icons.wifi_tethering_rounded, Icons.wifi_tethering_off], AppIconRole.wifiTethering);
-    bind([Icons.storage, Icons.storage_outlined, Icons.dns_outlined, Icons.save, Icons.save_outlined], AppIconRole.storage);
+    bind(
+      [
+        Icons.storage,
+        Icons.storage_outlined,
+        Icons.sd_storage_outlined,
+        Icons.sd_card_outlined,
+        Icons.dns_outlined,
+        Icons.save,
+        Icons.save_outlined,
+      ],
+      AppIconRole.storage,
+    );
     bind([Icons.memory, Icons.memory_outlined, Icons.memory_rounded, Icons.developer_board, Icons.developer_board_outlined, Icons.battery_3_bar], AppIconRole.memory);
     bind([Icons.terminal_rounded, Icons.code, Icons.code_rounded, Icons.functions, MdiIcons.debugStepOver], AppIconRole.terminal);
     bind([Icons.translate, Icons.enhance_photo_translate_outlined], AppIconRole.translate);
@@ -1234,7 +1295,15 @@ abstract final class AppThemeIcons {
     bind([Icons.bug_report_outlined, MdiIcons.advertisements], AppIconRole.bug);
     bind([Icons.hub_outlined, Icons.alt_route, Icons.alt_route_rounded, Icons.call_split_rounded, Icons.merge, Icons.merge_type_rounded], AppIconRole.hub);
     bind([Icons.swap_horiz_outlined, Icons.swap_horiz_rounded, Icons.swap_horizontal_circle_outlined, Icons.import_export_outlined, Icons.open_with_outlined, Icons.open_with_rounded, Icons.height, Icons.local_parking], AppIconRole.swap);
-    bind([Icons.drag_indicator_rounded, Icons.drag_handle_rounded, MdiIcons.dragVariant], AppIconRole.dragHandle);
+    bind(
+      [
+        Icons.drag_indicator_rounded,
+        Icons.drag_handle_rounded,
+        Icons.reorder_rounded,
+        MdiIcons.dragVariant,
+      ],
+      AppIconRole.dragHandle,
+    );
     bind([Icons.check_box, Icons.check_box_outlined, Icons.indeterminate_check_box_outlined], AppIconRole.checkboxChecked);
     bind([Icons.check_box_outline_blank, Icons.check_box_outline_blank_outlined, Icons.radio_button_unchecked_rounded, Icons.radio_button_unchecked_outlined, Icons.radio_button_off], AppIconRole.checkboxUnchecked);
     bind([Icons.radio_button_checked], AppIconRole.radioChecked);
@@ -1254,7 +1323,19 @@ abstract final class AppThemeIcons {
       ],
       AppIconRole.doc,
     );
-    bind([Icons.image, Icons.image_outlined, Icons.photo_outlined, Icons.photo_library_outlined, Icons.add_photo_alternate_outlined, Icons.image_not_supported, MdiIcons.image], AppIconRole.image);
+    bind(
+      [
+        Icons.image,
+        Icons.image_outlined,
+        Icons.image_rounded,
+        Icons.photo_outlined,
+        Icons.photo_library_outlined,
+        Icons.add_photo_alternate_outlined,
+        Icons.image_not_supported,
+        MdiIcons.image,
+      ],
+      AppIconRole.image,
+    );
     bind([Icons.photo_camera, Icons.photo_camera_outlined], AppIconRole.camera);
     _reverseMap = map;
     return map;
@@ -1341,7 +1422,10 @@ abstract final class AppThemeIcons {
     AppIconRole.coin ||
     AppIconRole.dragHandle ||
     AppIconRole.checkboxUnchecked ||
-    AppIconRole.zoomIn => true,
+    AppIconRole.zoomIn ||
+    AppIconRole.vpn ||
+    AppIconRole.power ||
+    AppIconRole.attachFile => true,
     _ => false,
   };
 
@@ -1533,6 +1617,9 @@ abstract final class AppThemeIcons {
       AppIconRole.doc => Icons.description_outlined,
       AppIconRole.image => Icons.image_outlined,
       AppIconRole.camera => Icons.photo_camera_outlined,
+      AppIconRole.vpn => Icons.vpn_lock_rounded,
+      AppIconRole.power => Icons.power_settings_new_rounded,
+      AppIconRole.attachFile => Icons.attach_file_rounded,
     };
   }
 
@@ -1858,6 +1945,9 @@ abstract final class AppThemeIcons {
         selected ? CupertinoIcons.photo_fill : CupertinoIcons.photo,
       AppIconRole.camera =>
         selected ? CupertinoIcons.camera_fill : CupertinoIcons.camera,
+      AppIconRole.vpn => CupertinoIcons.lock_shield_fill,
+      AppIconRole.power => CupertinoIcons.power,
+      AppIconRole.attachFile => CupertinoIcons.paperclip,
     };
   }
 }
@@ -2941,6 +3031,57 @@ class _MiuixGlyphPainter extends CustomPainter {
           ..drawLine(const Offset(15.4, 15.4), const Offset(19.8, 19.8), stroke)
           ..drawLine(const Offset(10.6, 8.0), const Offset(10.6, 13.2), stroke)
           ..drawLine(const Offset(8.0, 10.6), const Offset(13.2, 10.6), stroke);
+
+      case AppIconRole.vpn:
+        final shield = Path()
+          ..moveTo(12.0, 3.6)
+          ..lineTo(19.0, 6.4)
+          ..lineTo(19.0, 11.4)
+          ..quadraticBezierTo(19.0, 16.8, 12.0, 20.4)
+          ..quadraticBezierTo(5.0, 16.8, 5.0, 11.4)
+          ..lineTo(5.0, 6.4)
+          ..close();
+        canvas
+          ..drawPath(shield, selected ? activeTint : softFill)
+          ..drawPath(shield, stroke)
+          ..drawCircle(const Offset(12.0, 11.4), 2.8, stroke)
+          ..drawLine(const Offset(9.2, 11.4), const Offset(14.8, 11.4), stroke);
+
+      case AppIconRole.power:
+        canvas
+          ..drawArc(
+            const Rect.fromLTWH(4.6, 5.0, 14.8, 14.8),
+            -math.pi * 0.25,
+            math.pi * 1.5,
+            false,
+            stroke,
+          )
+          ..drawLine(const Offset(12.0, 3.8), const Offset(12.0, 11.2), stroke);
+
+      case AppIconRole.attachFile:
+        canvas.drawPath(
+          Path()
+            ..moveTo(16.2, 8.2)
+            ..lineTo(9.4, 15.0)
+            ..arcToPoint(
+              const Offset(12.2, 17.8),
+              radius: const Radius.circular(2.0),
+              clockwise: false,
+            )
+            ..lineTo(19.0, 11.0)
+            ..arcToPoint(
+              const Offset(13.4, 5.4),
+              radius: const Radius.circular(4.0),
+              clockwise: false,
+            )
+            ..lineTo(6.2, 12.6)
+            ..arcToPoint(
+              const Offset(11.6, 18.2),
+              radius: const Radius.circular(5.2),
+              clockwise: false,
+            ),
+          stroke,
+        );
 
       default:
         canvas.drawCircle(const Offset(12, 12), 7.5, stroke);
@@ -5247,6 +5388,57 @@ class _FluentGlyphPainter extends CustomPainter {
             stroke,
           )
           ..drawCircle(const Offset(12, 13.0), 3.0, selected ? fill : stroke);
+
+      case AppIconRole.vpn:
+        final shield = Path()
+          ..moveTo(12.0, 3.8)
+          ..lineTo(18.8, 6.6)
+          ..lineTo(18.8, 11.8)
+          ..quadraticBezierTo(18.8, 16.8, 12.0, 20.2)
+          ..quadraticBezierTo(5.2, 16.8, 5.2, 11.8)
+          ..lineTo(5.2, 6.6)
+          ..close();
+        if (selected) canvas.drawPath(shield, softFill);
+        canvas
+          ..drawPath(shield, stroke)
+          ..drawCircle(const Offset(12.0, 11.4), 2.5, selected ? fill : stroke)
+          ..drawLine(const Offset(12.0, 8.4), const Offset(12.0, 14.4), stroke);
+
+      case AppIconRole.power:
+        canvas
+          ..drawArc(
+            const Rect.fromLTWH(4.8, 5.2, 14.4, 14.4),
+            -math.pi * 0.22,
+            math.pi * 1.44,
+            false,
+            stroke,
+          )
+          ..drawLine(const Offset(12.0, 4.0), const Offset(12.0, 11.0), stroke);
+
+      case AppIconRole.attachFile:
+        canvas.drawPath(
+          Path()
+            ..moveTo(15.8, 8.0)
+            ..lineTo(9.2, 14.6)
+            ..arcToPoint(
+              const Offset(11.8, 17.2),
+              radius: const Radius.circular(1.8),
+              clockwise: false,
+            )
+            ..lineTo(18.4, 10.6)
+            ..arcToPoint(
+              const Offset(13.2, 5.4),
+              radius: const Radius.circular(3.7),
+              clockwise: false,
+            )
+            ..lineTo(6.4, 12.2)
+            ..arcToPoint(
+              const Offset(11.4, 17.6),
+              radius: const Radius.circular(4.9),
+              clockwise: false,
+            ),
+          stroke,
+        );
     }
 
     canvas.restore();

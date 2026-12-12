@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:PiliPlus/ai_agent/container/container_models.dart';
 import 'package:PiliPlus/ai_agent/container/debian_container_service.dart';
@@ -136,16 +137,22 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
     SmartDialog.showToast('已将「Debian 容器 AGY ACP」注册为对话主路由');
   }
 
+  Future<void> _downloadRuri() async {
+    final res = await _svc.ensureAndroidRuriBinary();
+    SmartDialog.showToast(res.message);
+  }
+
   Future<void> _showAdvancedUrlsDialog() async {
     final cfg = _svc.config.value;
     final rootfsCtr = TextEditingController(text: cfg.customRootfsUrl);
     final prootCtr = TextEditingController(text: cfg.customProotUrl);
+    final ruriCtr = TextEditingController(text: cfg.customRuriUrl);
     final npmCtr = TextEditingController(text: cfg.npmRegistry);
     final wslCtr = TextEditingController(text: cfg.wslDistroName);
 
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: const Text('自定义镜像与容器参数'),
         content: SizedBox(
           width: 440,
@@ -165,7 +172,15 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                   controller: prootCtr,
                   decoration: const InputDecoration(
                     labelText: 'Android 自定义 PRoot 静态二进制地址',
-                    hintText: '留空使用内置 / 默认源',
+                    hintText: '留空使用内置 / Termux APT 池',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ruriCtr,
+                  decoration: const InputDecoration(
+                    labelText: 'Android 自定义 Ruri 下载地址 (Root)',
+                    hintText: '留空从 RuriOSS/ruri Releases 自动匹配',
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -181,7 +196,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                   controller: wslCtr,
                   decoration: const InputDecoration(
                     labelText: 'Windows WSL 发行版名称',
-                    hintText: 'Debian',
+                    hintText: 'PiliPlus-Debian',
                   ),
                 ),
               ],
@@ -199,11 +214,12 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                 (c) => c.copyWith(
                   customRootfsUrl: rootfsCtr.text.trim(),
                   customProotUrl: prootCtr.text.trim(),
+                  customRuriUrl: ruriCtr.text.trim(),
                   npmRegistry: npmCtr.text.trim().isEmpty
                       ? 'https://registry.npmmirror.com'
                       : npmCtr.text.trim(),
                   wslDistroName: wslCtr.text.trim().isEmpty
-                      ? 'Debian'
+                      ? 'PiliPlus-Debian'
                       : wslCtr.text.trim(),
                 ),
               );
@@ -218,9 +234,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
   }
 
   Future<void> _confirmDeleteRootfs() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDesignDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
         title: const Text('删除 Debian 容器文件？'),
         content: const Text(
           '将停止运行中的容器进程并删除本地解压的 Debian RootFS 与临时缓存，释放全部存储空间。此操作可随时重新下载恢复。',
@@ -307,7 +323,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '默认关闭、按需下载 · Android 免 Root PRoot / iOS 沙盒桥接 / Desktop WSL',
+                              '默认关闭、按需下载 · Android (PRoot / Chroot / Ruri) / iOS 沙盒 / Desktop WSL',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: cs.onSurfaceVariant,
                               ),
@@ -315,7 +331,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                           ],
                         ),
                       ),
-                      Switch.adaptive(
+                      DesignSwitch(
                         value: cfg.enabled,
                         onChanged: (v) => unawaited(_svc.setEnabled(v)),
                       ),
@@ -339,17 +355,38 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                         label: Text('状态：${state.label}'),
                       ),
                       Chip(
-                        avatar: const Icon(Icons.memory_rounded, size: 16),
+                        avatar: const DesignThemeIcon(
+                          icon: Icons.memory_rounded,
+                          size: 16,
+                        ),
                         label: Text('架构：${cfg.effectiveArch.debArch}'),
                       ),
                       Chip(
-                        avatar: const Icon(Icons.sd_storage_outlined, size: 16),
+                        avatar: const DesignThemeIcon(
+                          icon: Icons.sd_storage_outlined,
+                          size: 16,
+                        ),
                         label: Text('占用：${_formatBytes(diskBytes)}'),
                       ),
                       if (cap != null)
                         Chip(
-                          avatar: const Icon(Icons.layers_outlined, size: 16),
+                          avatar: const DesignThemeIcon(
+                            icon: Icons.layers_outlined,
+                            size: 16,
+                          ),
                           label: Text('${cap.platformName} · ${cap.backendKind}'),
+                        ),
+                      if (Platform.isAndroid && cap != null)
+                        Chip(
+                          avatar: DesignThemeIcon(
+                            icon: cap.rootAvailable
+                                ? Icons.verified_user_rounded
+                                : Icons.shield_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            cap.rootAvailable ? 'Root (su) 已授权' : '无 Root（PRoot 模式）',
+                          ),
                         ),
                     ],
                   ),
@@ -589,10 +626,78 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                           },
                         ),
                       ),
+                      if (Platform.isAndroid)
+                        SizedBox(
+                          width: widget.isDesktop ? 260 : double.infinity,
+                          child: DropdownButtonFormField<ContainerAndroidBackend>(
+                            isExpanded: true,
+                            initialValue: cfg.androidBackend,
+                            decoration: const InputDecoration(
+                              labelText: 'Android 容器方案',
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(),
+                            ),
+                            items: ContainerAndroidBackend.values
+                                .map(
+                                  (b) => DropdownMenuItem(
+                                    value: b,
+                                    child: Text(
+                                      b.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                unawaited(() async {
+                                  await _svc.updateConfig(
+                                    (c) => c.copyWith(androidBackend: v),
+                                  );
+                                  await _svc.probeHostCapabilities();
+                                }());
+                              }
+                            },
+                          ),
+                        ),
                     ],
                   ),
+                  if (Platform.isAndroid &&
+                      cfg.androidBackend == ContainerAndroidBackend.ruri) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: _downloadRuri,
+                          icon: const DesignThemeIcon(
+                            icon: Icons.cloud_download_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            cap?.ruriAvailable == true
+                                ? 'Ruri 已就绪 (点击重新拉取)'
+                                : '从 GitHub 部署 Ruri 二进制',
+                          ),
+                        ),
+                        Text(
+                          '来源: RuriOSS/ruri · ${cfg.androidBackend.desc}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 8),
-                  SwitchListTile.adaptive(
+                  DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('自动向容器 Shell 注入内置代理环境变量'),
                     subtitle: const Text(
@@ -603,7 +708,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                       _svc.updateConfig((c) => c.copyWith(autoInjectProxy: v)),
                     ),
                   ),
-                  SwitchListTile.adaptive(
+                  DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('解压时精简 /usr/share/doc 与 man 手册'),
                     subtitle: const Text('保持极致低磁盘占用（节省约 40% 空间）'),
@@ -695,21 +800,28 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Icon(Icons.download_for_offline_outlined,
-                                size: 18),
+                            : const DesignThemeIcon(
+                                icon: Icons.download_for_offline_outlined,
+                                size: 18,
+                              ),
                         label: Text(
                           _installingAgy ? '正在安装...' : '一键安装并配置 Antigravity',
                         ),
                       ),
                       FilledButton.tonalIcon(
                         onPressed: !cfg.enabled ? null : _probeAcp,
-                        icon: const Icon(Icons.health_and_safety_outlined,
-                            size: 18),
+                        icon: const DesignThemeIcon(
+                          icon: Icons.health_and_safety_outlined,
+                          size: 18,
+                        ),
                         label: const Text('探测 AGY ACP'),
                       ),
                       OutlinedButton.icon(
                         onPressed: _bindAcpChannelToAgent,
-                        icon: const Icon(Icons.hub_outlined, size: 18),
+                        icon: const DesignThemeIcon(
+                          icon: Icons.hub_outlined,
+                          size: 18,
+                        ),
                         label: const Text('一键注册为 AI Agent 主渠道'),
                       ),
                     ],
@@ -774,7 +886,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                         'env',
                         'agy acp --help',
                       ])
-                        ActionChip(
+                        DesignActionChip(
                           label: Text(preset),
                           onPressed: !cfg.enabled || _runningCmd
                               ? null
