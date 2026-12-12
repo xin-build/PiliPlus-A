@@ -21,6 +21,55 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Ensure unzip is available for Setup flutter
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null 2>&1; then
+            exit 0
+          fi
+          if [ -x "/c/ProgramData/chocolatey/bin/unzip.exe" ]; then
+            echo 'C:\ProgramData\chocolatey\bin' >> "$GITHUB_PATH"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat <<'EOF' >"$RUNNER_TEMP/bin/unzip"
+          #!/usr/bin/env bash
+          set -eu
+          dest="."
+          archive=""
+          while [ "$#" -gt 0 ]; do
+            case "$1" in
+              -q|-o|-n|-u) shift ;;
+              -d) dest="$2"; shift 2 ;;
+              -*) shift ;;
+              *)
+                if [ -z "$archive" ]; then
+                  archive="$1"
+                fi
+                shift
+                ;;
+            esac
+          done
+          if command -v cygpath >/dev/null 2>&1; then
+            archive=$(cygpath -w "$archive")
+            dest_win=$(cygpath -w "$dest")
+            dest_unix=$(cygpath -u "$dest")
+          else
+            dest_win="$dest"
+            dest_unix="$dest"
+          fi
+          mkdir -p "$dest_unix"
+          if [ -x "/c/Program Files/7-Zip/7z.exe" ]; then
+            "/c/Program Files/7-Zip/7z.exe" x -y "-o$dest_win" "$archive" >/dev/null
+          elif command -v 7z >/dev/null 2>&1; then
+            7z x -y "-o$dest_win" "$archive" >/dev/null
+          else
+            tar -xf "$archive" -C "$dest_win"
+          fi
+          EOF
+          chmod +x "$RUNNER_TEMP/bin/unzip"
+          cygpath -w "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
       - name: Setup flutter
         uses: subosito/flutter-action@v2
         with:
@@ -36,7 +85,15 @@ jobs:
 
       - name: Add Chinese language file for Inno Setup
         run: |
-          Copy-Item "windows/packaging/exe/ChineseSimplified.isl" "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl"
+          $langDirs = @(
+            "C:\Program Files (x86)\Inno Setup 6\Languages",
+            "C:\Program Files\Inno Setup 6\Languages"
+          )
+          $targetDir = $langDirs | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $targetDir) {
+            throw "Inno Setup Languages directory not found."
+          }
+          Copy-Item "windows/packaging/exe/ChineseSimplified.isl" (Join-Path $targetDir "ChineseSimplified.isl") -Force
         shell: pwsh
 
       - name: Flutter Pub Get
