@@ -64,7 +64,13 @@ class SearchAllUserItem extends StatelessWidget {
                         Row(
                           spacing: 6,
                           children: [
-                            Flexible(child: Text(item.uname!)),
+                            Flexible(
+                              child: Text(
+                                item.uname ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                             BiliUtils.levelPicture(
                               item.level!,
                               isSeniorMember: item.isSeniorMember == 1,

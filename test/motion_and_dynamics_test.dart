@@ -903,7 +903,7 @@ void main() {
         expect(miuixTokens.useSquircle, isTrue);
         expect(miuixTokens.useLargeHeader, isTrue);
         expect(miuixTokens.cardBorderWidth, 0.0);
-        expect(miuixTokens.cardRadius, 20.0);
+        expect(miuixTokens.cardRadius, 16.0);
         expect(miuixTokens.cardShape(), isA<RoundedSuperellipseBorder>());
         expect(miuixTheme.scaffoldBackgroundColor, const Color(0xFFF7F7F7));
         expect(

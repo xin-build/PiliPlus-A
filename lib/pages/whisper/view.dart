@@ -333,64 +333,92 @@ class _WhisperPageState extends State<WhisperPage> {
           final item = _controller.msgFeedTopItems[index];
           final targetKind = routeToKind[item.route];
           final selected = targetKind != null && _paneKind == targetKind;
-          return Obx(() {
-            final count = _controller.unreadCounts[index];
-            return DesignInteractive(
-              onTap: () => _openFeedCategoryInPane(index),
-              shape: tokens.cardShape(
-                radius: tokens.controlRadius,
-                borderColor: selected
-                    ? cs.primary.withValues(alpha: 0.45)
-                    : tokens.hairlineColor,
-                borderWidth: selected ? 1.2 : tokens.cardBorderWidth,
-              ),
-              backgroundColor: selected
-                  ? cs.primaryContainer.withValues(alpha: 0.72)
-                  : tokens.cardColor,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                child: Row(
-                  children: [
-                    Badge(
-                      isLabelVisible: count > 0,
-                      label: Text('$count'),
-                      child: Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? cs.primary.withValues(alpha: 0.14)
-                              : tokens.elevatedFillColor,
-                          borderRadius: BorderRadius.circular(
-                            tokens.controlRadius - 2,
+                  return Obx(() {
+                    final count = _controller.unreadCounts[index];
+                    return DesignInteractive(
+                      onTap: () => _openFeedCategoryInPane(index),
+                      shape: tokens.cardShape(
+                        radius: tokens.controlRadius,
+                        borderColor: selected
+                            ? cs.primary.withValues(alpha: 0.45)
+                            : tokens.hairlineColor,
+                        borderWidth: selected ? 1.2 : tokens.cardBorderWidth,
+                      ),
+                      backgroundColor: selected
+                          ? cs.primaryContainer.withValues(alpha: 0.72)
+                          : tokens.cardColor,
+                      child: Stack(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                Badge(
+                                  isLabelVisible: count > 0,
+                                  label: Text('$count'),
+                                  child: Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? cs.primary.withValues(alpha: 0.14)
+                                          : tokens.elevatedFillColor,
+                                      borderRadius: BorderRadius.circular(
+                                        tokens.controlRadius - 2,
+                                      ),
+                                    ),
+                                    child: DesignThemeIcon(
+                                      icon: item.icon,
+                                      selected: selected,
+                                      size: 17,
+                                      color: selected
+                                          ? cs.primary
+                                          : cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    item.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: selected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: selected
+                                          ? cs.onPrimaryContainer
+                                          : cs.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        child: DesignThemeIcon(
-                          icon: item.icon,
-                          size: 17,
-                          color: selected ? cs.primary : cs.onSurfaceVariant,
-                        ),
+                          if (tokens.isFluent && selected)
+                            Positioned(
+                              left: 0,
+                              top: 10,
+                              bottom: 10,
+                              child: Container(
+                                width: 3,
+                                decoration: BoxDecoration(
+                                  color: cs.primary,
+                                  borderRadius: const BorderRadius.all(
+                                    Radius.circular(2),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        item.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected ? cs.onPrimaryContainer : cs.onSurface,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          });
+                    );
+                  });
         },
       ),
     );
@@ -403,43 +431,30 @@ class _WhisperPageState extends State<WhisperPage> {
       child: Row(
         children: [
           Expanded(
-            child: SizedBox(
+            child: DesignSearchBox(
               height: 36,
-              child: TextField(
-                controller: _searchCtr,
-                onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  prefixIcon: const Icon(Icons.search_rounded, size: 17),
-                  suffixIcon: _searchQuery.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清空',
-                          onPressed: () {
-                            _searchCtr.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                          icon: const Icon(Icons.close_rounded, size: 15),
-                        ),
-                  hintText: '筛选私信或摘要...',
-                ),
-              ),
+              controller: _searchCtr,
+              hintText: '筛选私信或摘要...',
+              onChanged: (v) => setState(() => _searchQuery = v.trim()),
+              onClear: () {
+                _searchCtr.clear();
+                setState(() => _searchQuery = '');
+              },
             ),
           ),
           const SizedBox(width: 8),
           DesignActionChip(
             compact: true,
-            avatar: Icon(
-              _onlyUnread
-                  ? Icons.mark_chat_unread_rounded
-                  : Icons.chat_bubble_outline_rounded,
-              size: 14,
-              color: _onlyUnread ? cs.primary : cs.onSurfaceVariant,
+            selected: _onlyUnread,
+            avatar: DesignThemeIcon.adapt(
+              Icon(
+                _onlyUnread
+                    ? Icons.mark_chat_unread_rounded
+                    : Icons.chat_bubble_outline_rounded,
+                size: 14,
+                color: _onlyUnread ? cs.primary : cs.onSurfaceVariant,
+              ),
+              selected: _onlyUnread,
             ),
             label: Text(_onlyUnread ? '未读' : '全部'),
             onPressed: () => setState(() => _onlyUnread = !_onlyUnread),
@@ -455,11 +470,18 @@ class _WhisperPageState extends State<WhisperPage> {
     AppDesignTokens tokens,
   ) {
     final cs = theme.colorScheme;
+    Widget paneContent;
+    String paneKey;
     switch (_paneKind) {
       case _PcMsgPaneKind.chat:
         final tid = _selectedTalkerId;
-        if (tid == null) break;
-        return MiniWindowRouteLifecycleHost(
+        if (tid == null) {
+          paneKey = 'overview';
+          paneContent = _buildPcOverviewCard(theme, cs, tokens);
+          break;
+        }
+        paneKey = 'chat_$tid';
+        paneContent = MiniWindowRouteLifecycleHost(
           key: ValueKey('pc_msg_chat_$tid'),
           windowId: 'pc_msg_chat_$tid',
           scopeTag: 'pc_msg_chat_$tid',
@@ -473,28 +495,32 @@ class _WhisperPageState extends State<WhisperPage> {
           builder: (_) => const WhisperDetailPage(embedded: true),
         );
       case _PcMsgPaneKind.replyMe:
-        return MiniWindowRouteLifecycleHost(
+        paneKey = 'reply_me';
+        paneContent = MiniWindowRouteLifecycleHost(
           key: const ValueKey('pc_msg_reply_me'),
           windowId: 'pc_msg_reply_me',
           scopeTag: 'pc_msg_reply_me',
           builder: (_) => const ReplyMePage(embedded: true),
         );
       case _PcMsgPaneKind.atMe:
-        return MiniWindowRouteLifecycleHost(
+        paneKey = 'at_me';
+        paneContent = MiniWindowRouteLifecycleHost(
           key: const ValueKey('pc_msg_at_me'),
           windowId: 'pc_msg_at_me',
           scopeTag: 'pc_msg_at_me',
           builder: (_) => const AtMePage(embedded: true),
         );
       case _PcMsgPaneKind.likeMe:
-        return MiniWindowRouteLifecycleHost(
+        paneKey = 'like_me';
+        paneContent = MiniWindowRouteLifecycleHost(
           key: const ValueKey('pc_msg_like_me'),
           windowId: 'pc_msg_like_me',
           scopeTag: 'pc_msg_like_me',
           builder: (_) => const LikeMePage(embedded: true),
         );
       case _PcMsgPaneKind.sysMsg:
-        return MiniWindowRouteLifecycleHost(
+        paneKey = 'sys_msg';
+        paneContent = MiniWindowRouteLifecycleHost(
           key: const ValueKey('pc_msg_sys_msg'),
           windowId: 'pc_msg_sys_msg',
           scopeTag: 'pc_msg_sys_msg',
@@ -502,8 +528,13 @@ class _WhisperPageState extends State<WhisperPage> {
         );
       case _PcMsgPaneKind.folder:
         final ft = _selectedFolderType;
-        if (ft == null) break;
-        return MiniWindowRouteLifecycleHost(
+        if (ft == null) {
+          paneKey = 'overview';
+          paneContent = _buildPcOverviewCard(theme, cs, tokens);
+          break;
+        }
+        paneKey = 'folder_${ft.name}';
+        paneContent = MiniWindowRouteLifecycleHost(
           key: ValueKey('pc_msg_folder_${ft.name}'),
           windowId: 'pc_msg_folder_${ft.name}',
           scopeTag: 'pc_msg_folder_${ft.name}',
@@ -515,8 +546,20 @@ class _WhisperPageState extends State<WhisperPage> {
           ),
         );
       case _PcMsgPaneKind.overview:
-        break;
+        paneKey = 'overview';
+        paneContent = _buildPcOverviewCard(theme, cs, tokens);
     }
+    return DesignSplitContentSwitcher(
+      childKey: ValueKey(paneKey),
+      child: paneContent,
+    );
+  }
+
+  Widget _buildPcOverviewCard(
+    ThemeData theme,
+    ColorScheme cs,
+    AppDesignTokens tokens,
+  ) {
 
     return Center(
       child: ConstrainedBox(
@@ -743,15 +786,16 @@ class _WhisperPageState extends State<WhisperPage> {
     final service = MessageNoticeService.instance;
     var enabled = service.pollingEnabled.value;
     var interval = service.pollIntervalSeconds.value;
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
+        builder: (ctx, setModalState) => DesignAlertDialog(
+          titleIconRole: AppIconRole.notifications,
           title: const Text('实时消息通知与轮询'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SwitchListTile(
+              DesignSwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('启用后台未读消息提醒'),
                 subtitle: const Text('新回复/@/私信/赞到达时顶部弹窗提醒'),

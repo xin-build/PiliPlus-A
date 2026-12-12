@@ -171,6 +171,241 @@ class _ContainerTerminalPanelState extends State<ContainerTerminalPanel> {
   int _historyCursor = -1;
   int _lastLineCount = 0;
   bool _tallConsole = false;
+  bool? _showVirtualKeysOverride;
+  bool _ctrlArmed = false;
+  bool _altArmed = false;
+
+  bool _effectiveShowVirtualKeys(BuildContext context) {
+    if (_showVirtualKeysOverride != null) return _showVirtualKeysOverride!;
+    final w = MediaQuery.sizeOf(context).width;
+    return w < 700 ||
+        Theme.of(context).platform == TargetPlatform.android ||
+        Theme.of(context).platform == TargetPlatform.iOS;
+  }
+
+  void _insertTextAtCursor(String chunk) {
+    final text = _inputCtr.text;
+    final sel = _inputCtr.selection;
+    final start = sel.isValid ? sel.start.clamp(0, text.length) : text.length;
+    final end = sel.isValid ? sel.end.clamp(0, text.length) : text.length;
+    final nextText = text.replaceRange(start, end, chunk);
+    _inputCtr.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start + chunk.length),
+    );
+    _inputFocus.requestFocus();
+  }
+
+  void _moveCursor(int delta) {
+    final text = _inputCtr.text;
+    final cur = _inputCtr.selection.isValid
+        ? _inputCtr.selection.baseOffset
+        : text.length;
+    final next = (cur + delta).clamp(0, text.length);
+    _inputCtr.selection = TextSelection.collapsed(offset: next);
+    _inputFocus.requestFocus();
+  }
+
+  void _handleTabKey(TerminalSessionState active) {
+    if (active.isRunning) {
+      unawaited(widget.service.sendRawStdinToSession(active.id, '\t'));
+      return;
+    }
+    final text = _inputCtr.text;
+    if (text.trim().isEmpty) {
+      const candidates = ['ls -la ', 'cd /root/workspace', 'agy --version'];
+      _insertTextAtCursor(candidates.first);
+      return;
+    }
+    final words = text.split(RegExp(r'\s+'));
+    final prefix = words.isNotEmpty ? words.last : '';
+    const completions = [
+      'agy',
+      'acp',
+      'apt-get',
+      'curl',
+      'python3',
+      'uname',
+      'whoami',
+      '/root/workspace',
+      '--version',
+      '--help',
+      '--stdio',
+    ];
+    final hit = completions.firstWhere(
+      (c) => prefix.isNotEmpty && c.startsWith(prefix) && c != prefix,
+      orElse: () => '',
+    );
+    if (hit.isNotEmpty) {
+      final cut = text.length - prefix.length;
+      final next = '${text.substring(0, cut)}$hit ';
+      _inputCtr.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    } else {
+      _insertTextAtCursor('  ');
+    }
+    _inputFocus.requestFocus();
+  }
+
+  void _scrollConsoleByPage(int direction) {
+    if (!_scrollCtr.hasClients) return;
+    final pos = _scrollCtr.position;
+    final step = (pos.viewportDimension * 0.78).clamp(80.0, 600.0);
+    final next = (pos.pixels + direction * step).clamp(
+      pos.minScrollExtent,
+      pos.maxScrollExtent,
+    );
+    _scrollCtr.animateTo(
+      next,
+      duration: const Duration(milliseconds: 140),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _handleVirtualKey(String keyId, TerminalSessionState active) {
+    if (keyId == 'CTRL') {
+      setState(() => _ctrlArmed = !_ctrlArmed);
+      _inputFocus.requestFocus();
+      return;
+    }
+    if (keyId == 'ALT') {
+      setState(() => _altArmed = !_altArmed);
+      _inputFocus.requestFocus();
+      return;
+    }
+
+    final useCtrl = _ctrlArmed;
+    final useAlt = _altArmed;
+    if (useCtrl || useAlt) {
+      setState(() {
+        _ctrlArmed = false;
+        _altArmed = false;
+      });
+    }
+
+    if (useCtrl) {
+      switch (keyId) {
+        case 'c':
+        case '^C':
+          if (active.isRunning) {
+            unawaited(widget.service.interruptSession(active.id));
+          } else {
+            _inputCtr.clear();
+          }
+          return;
+        case 'd':
+        case '^D':
+          if (active.isRunning) {
+            unawaited(
+              widget.service.sendRawStdinToSession(
+                active.id,
+                '\x04',
+                echoLine: '^D',
+              ),
+            );
+          }
+          return;
+        case 'l':
+        case '^L':
+          widget.service.clearTerminalSession(active.id);
+          return;
+      }
+    }
+
+    switch (keyId) {
+      case 'ESC':
+        if (active.isRunning) {
+          unawaited(widget.service.sendRawStdinToSession(active.id, '\x1B'));
+        } else {
+          _inputCtr.clear();
+          _historyCursor = -1;
+        }
+        return;
+      case 'TAB':
+        _handleTabKey(active);
+        return;
+      case 'UP':
+        if (active.isRunning) {
+          unawaited(widget.service.sendRawStdinToSession(active.id, '\x1B[A'));
+        } else {
+          _recallHistory(active, -1);
+        }
+        return;
+      case 'DOWN':
+        if (active.isRunning) {
+          unawaited(widget.service.sendRawStdinToSession(active.id, '\x1B[B'));
+        } else {
+          _recallHistory(active, 1);
+        }
+        return;
+      case 'LEFT':
+        if (active.isRunning && _inputCtr.text.isEmpty) {
+          unawaited(widget.service.sendRawStdinToSession(active.id, '\x1B[D'));
+        } else {
+          _moveCursor(-1);
+        }
+        return;
+      case 'RIGHT':
+        if (active.isRunning && _inputCtr.text.isEmpty) {
+          unawaited(widget.service.sendRawStdinToSession(active.id, '\x1B[C'));
+        } else {
+          _moveCursor(1);
+        }
+        return;
+      case 'HOME':
+        if (active.isRunning && _inputCtr.text.isEmpty) {
+          unawaited(widget.service.sendRawStdinToSession(active.id, '\x1B[H'));
+        } else {
+          _inputCtr.selection = const TextSelection.collapsed(offset: 0);
+          _inputFocus.requestFocus();
+        }
+        return;
+      case 'END':
+        if (active.isRunning && _inputCtr.text.isEmpty) {
+          unawaited(widget.service.sendRawStdinToSession(active.id, '\x1B[F'));
+        } else {
+          _inputCtr.selection = TextSelection.collapsed(
+            offset: _inputCtr.text.length,
+          );
+          _inputFocus.requestFocus();
+        }
+        return;
+      case 'PGUP':
+        _scrollConsoleByPage(-1);
+        return;
+      case 'PGDN':
+        _scrollConsoleByPage(1);
+        return;
+      case '^C':
+        if (active.isRunning) {
+          unawaited(widget.service.interruptSession(active.id));
+        } else {
+          _inputCtr.clear();
+        }
+        return;
+      case '^D':
+        if (active.isRunning) {
+          unawaited(
+            widget.service.sendRawStdinToSession(
+              active.id,
+              '\x04',
+              echoLine: '^D',
+            ),
+          );
+        } else {
+          SmartDialog.showToast('当前无运行中进程可发送 EOF (^D)');
+        }
+        return;
+      case '^L':
+        widget.service.clearTerminalSession(active.id);
+        return;
+      default:
+        _insertTextAtCursor(useAlt ? '\x1B$keyId' : keyId);
+        return;
+    }
+  }
 
   @override
   void dispose() {
@@ -194,6 +429,21 @@ class _ContainerTerminalPanelState extends State<ContainerTerminalPanel> {
 
   Future<void> _submitInput(TerminalSessionState session) async {
     final text = _inputCtr.text;
+    if (_ctrlArmed && text.trim().length == 1) {
+      final ch = text.trim().toLowerCase();
+      _inputCtr.clear();
+      setState(() => _ctrlArmed = false);
+      if (ch == 'c' || ch == 'd' || ch == 'l') {
+        _handleVirtualKey('^${ch.toUpperCase()}', session);
+        return;
+      }
+    }
+    if (_ctrlArmed || _altArmed) {
+      setState(() {
+        _ctrlArmed = false;
+        _altArmed = false;
+      });
+    }
     if (text.trim().isEmpty) return;
     _inputCtr.clear();
     _historyCursor = -1;
@@ -232,9 +482,10 @@ class _ContainerTerminalPanelState extends State<ContainerTerminalPanel> {
 
   Future<void> _renameSessionDialog(TerminalSessionState session) async {
     final ctr = TextEditingController(text: session.title);
-    final res = await showDialog<String>(
+    final res = await showDesignDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.edit,
         title: const Text('重命名终端会话'),
         content: TextField(
           controller: ctr,
@@ -265,9 +516,10 @@ class _ContainerTerminalPanelState extends State<ContainerTerminalPanel> {
 
   Future<void> _showSessionEnvDialog(TerminalSessionState session) async {
     final cwdCtr = TextEditingController(text: session.workingDir);
-    await showDialog<void>(
+    await showDesignDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.folder,
         title: Text('${session.title} · 会话工作区与环境'),
         content: SizedBox(
           width: 420,
@@ -494,6 +746,21 @@ class _ContainerTerminalPanelState extends State<ContainerTerminalPanel> {
                 onPressed: () =>
                     unawaited(widget.service.restartTerminalSession(active.id)),
                 icon: const Icon(Icons.restart_alt_rounded, size: 18),
+              ),
+              IconButton(
+                tooltip: _effectiveShowVirtualKeys(context) ? '隐藏虚拟功能键' : '显示虚拟功能键 (Ctrl/Esc/Tab/方向键)',
+                onPressed: () => setState(
+                  () => _showVirtualKeysOverride =
+                      !_effectiveShowVirtualKeys(context),
+                ),
+                icon: DesignThemeIcon(
+                  icon: Icons.keyboard_alt_outlined,
+                  selected: _effectiveShowVirtualKeys(context),
+                  color: _effectiveShowVirtualKeys(context)
+                      ? cs.primary
+                      : cs.onSurfaceVariant,
+                  size: 18,
+                ),
               ),
               IconButton(
                 tooltip: _tallConsole ? '收起高度' : '展开控制台',
@@ -783,6 +1050,11 @@ class _ContainerTerminalPanelState extends State<ContainerTerminalPanel> {
           ),
           const SizedBox(height: 8),
 
+          if (_effectiveShowVirtualKeys(context)) ...[
+            _buildVirtualKeyStrip(context, theme, cs, tokens, active, cfg.enabled),
+            const SizedBox(height: 6),
+          ],
+
           // 交互输入栏（支持 ↑↓ 历史导航与运行时 Stdin 发送）
           Focus(
             onKeyEvent: (_, event) {
@@ -858,5 +1130,119 @@ class _ContainerTerminalPanelState extends State<ContainerTerminalPanel> {
         ],
       );
     });
+  }
+
+  Widget _buildVirtualKeyStrip(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme cs,
+    AppDesignTokens tokens,
+    TerminalSessionState active,
+    bool enabled,
+  ) {
+    final specs = <({
+      String id,
+      String label,
+      bool isModifier,
+      bool isActive,
+      bool isDanger,
+    })>[
+      (id: 'ESC', label: 'Esc', isModifier: false, isActive: false, isDanger: false),
+      (id: 'TAB', label: 'Tab', isModifier: false, isActive: false, isDanger: false),
+      (id: 'CTRL', label: 'Ctrl', isModifier: true, isActive: _ctrlArmed, isDanger: false),
+      (id: 'ALT', label: 'Alt', isModifier: true, isActive: _altArmed, isDanger: false),
+      (id: 'LEFT', label: '←', isModifier: false, isActive: false, isDanger: false),
+      (id: 'UP', label: '↑', isModifier: false, isActive: false, isDanger: false),
+      (id: 'DOWN', label: '↓', isModifier: false, isActive: false, isDanger: false),
+      (id: 'RIGHT', label: '→', isModifier: false, isActive: false, isDanger: false),
+      (id: 'HOME', label: 'Home', isModifier: false, isActive: false, isDanger: false),
+      (id: 'END', label: 'End', isModifier: false, isActive: false, isDanger: false),
+      (id: 'PGUP', label: 'PgUp', isModifier: false, isActive: false, isDanger: false),
+      (id: 'PGDN', label: 'PgDn', isModifier: false, isActive: false, isDanger: false),
+      (id: '/', label: '/', isModifier: false, isActive: false, isDanger: false),
+      (id: '~', label: '~', isModifier: false, isActive: false, isDanger: false),
+      (id: '-', label: '-', isModifier: false, isActive: false, isDanger: false),
+      (id: '_', label: '_', isModifier: false, isActive: false, isDanger: false),
+      (id: '|', label: '|', isModifier: false, isActive: false, isDanger: false),
+      (id: '>', label: '>', isModifier: false, isActive: false, isDanger: false),
+      (id: '&', label: '&', isModifier: false, isActive: false, isDanger: false),
+      (id: '"', label: '"', isModifier: false, isActive: false, isDanger: false),
+      (id: '^C', label: '^C', isModifier: false, isActive: false, isDanger: true),
+      (id: '^D', label: '^D', isModifier: false, isActive: false, isDanger: true),
+      (id: '^L', label: '^L', isModifier: false, isActive: false, isDanger: false),
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: tokens.elevatedFillColor.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(tokens.controlRadius),
+        border: Border.all(color: tokens.hairlineColor),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final k in specs)
+              Padding(
+                padding: const EdgeInsets.only(right: 5),
+                child: Material(
+                  color: k.isActive
+                      ? cs.primary
+                      : (k.isDanger
+                            ? cs.errorContainer.withValues(alpha: 0.45)
+                            : tokens.cardColor),
+                  borderRadius: BorderRadius.circular(
+                    tokens.isFluent ? 4 : 7,
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(
+                      tokens.isFluent ? 4 : 7,
+                    ),
+                    onTap: !enabled && k.id != 'PGUP' && k.id != 'PGDN'
+                        ? null
+                        : () => _handleVirtualKey(k.id, active),
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 28),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(
+                          tokens.isFluent ? 4 : 7,
+                        ),
+                        border: Border.all(
+                          color: k.isActive
+                              ? cs.primary
+                              : (k.isDanger
+                                    ? cs.error.withValues(alpha: 0.35)
+                                    : tokens.hairlineColor),
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          k.label,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: k.isActive
+                                ? cs.onPrimary
+                                : (k.isDanger
+                                      ? cs.error
+                                      : cs.onSurface),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

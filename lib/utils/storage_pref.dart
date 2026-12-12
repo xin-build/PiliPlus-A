@@ -1652,5 +1652,5 @@ abstract final class Pref {
       _asBool(_setting.get(SettingBoxKey.enableAiAccountBadge), true);
 
   static bool get autoProbeReplyAiAccount =>
-      _asBool(_setting.get(SettingBoxKey.autoProbeReplyAiAccount), false);
+      _asBool(_setting.get(SettingBoxKey.autoProbeReplyAiAccount), true);
 }

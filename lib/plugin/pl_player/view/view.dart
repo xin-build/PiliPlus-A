@@ -1456,7 +1456,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             child: FractionalTranslation(
               translation: isFullScreen
                   ? const Offset(0.0, 1.0)
-                  : const Offset(0.0, 0.55),
+                  : const Offset(0.0, 0.28),
               child: Obx(() {
                 final longPress = plPlayerController.longPressStatus.value;
                 final locked = plPlayerController.isSpeedLocked.value;
@@ -1464,6 +1464,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   return const SizedBox.shrink();
                 }
                 final hintState = plPlayerController.speedLockHintState;
+                final compactLockOverlay =
+                    !isFullScreen || MediaQuery.sizeOf(context).width < 600;
                 return IgnorePointer(
                   ignoring: !locked,
                   child: Column(
@@ -1471,9 +1473,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     children: [
                       if (longPress) ...[
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: compactLockOverlay ? 8 : 10,
+                            vertical: compactLockOverlay ? 3 : 5,
                           ),
                           decoration: const BoxDecoration(
                             color: Color(0x88000000),
@@ -1481,16 +1483,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                           ),
                           child: Text(
                             '${plPlayerController.enableAutoLongPressSpeed ? (plPlayerController.longPressStatus.value ? plPlayerController.lastPlaybackSpeed : plPlayerController.playbackSpeed) * 2 : plPlayerController.longPressSpeed}倍速中',
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: Colors.white,
-                              fontSize: 13,
+                              fontSize: compactLockOverlay ? 11 : 13,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        SizedBox(height: compactLockOverlay ? 4 : 6),
                       ],
                       SpeedLockOverlay(
                         state: hintState,
+                        compact: compactLockOverlay,
                         onUnlock: plPlayerController.unlockSpeed,
                       ),
                     ],

@@ -8,6 +8,7 @@ import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
 import 'package:PiliPlus/pages/ai_agent/widgets/container_terminal.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -119,88 +120,173 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
     final ruriCtr = TextEditingController(text: cfg.customRuriUrl);
     final npmCtr = TextEditingController(text: cfg.npmRegistry);
     final wslCtr = TextEditingController(text: cfg.wslDistroName);
+    final wslPathCtr = TextEditingController(text: cfg.wslInstallPath);
 
-    await showDesignDialog<void>(
-      context: context,
-      builder: (ctx) => DesignAlertDialog(
-        title: const Text('自定义镜像与容器参数'),
-        content: SizedBox(
-          width: 440,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: rootfsCtr,
-                  decoration: const InputDecoration(
-                    labelText: '自定义 Debian RootFS 下载地址 (留空自动镜像)',
-                    hintText: 'https://.../rootfs.tar.xz',
+    try {
+      await showDesignDialog<void>(
+        context: context,
+        builder: (ctx) => DesignAlertDialog(
+          title: const Text('自定义镜像与容器参数'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: rootfsCtr,
+                    decoration: const InputDecoration(
+                      labelText: '自定义 Debian RootFS 下载地址 (留空自动镜像)',
+                      hintText: 'https://.../rootfs.tar.xz',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: prootCtr,
-                  decoration: const InputDecoration(
-                    labelText: 'Android 自定义 PRoot 静态二进制地址',
-                    hintText: '留空使用内置 / Termux APT 池',
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: prootCtr,
+                    decoration: const InputDecoration(
+                      labelText: 'Android 自定义 PRoot 静态二进制地址',
+                      hintText: '留空使用内置 / Termux APT 池',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: ruriCtr,
-                  decoration: const InputDecoration(
-                    labelText: 'Android 自定义 Ruri 下载地址 (Root)',
-                    hintText: '留空从 RuriOSS/ruri Releases 自动匹配',
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ruriCtr,
+                    decoration: const InputDecoration(
+                      labelText: 'Android 自定义 Ruri 下载地址 (Root)',
+                      hintText: '留空从 RuriOSS/ruri Releases 自动匹配',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: npmCtr,
-                  decoration: const InputDecoration(
-                    labelText: '容器内 npm 镜像源 (安装 AGY CLI)',
-                    hintText: 'https://registry.npmmirror.com',
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: npmCtr,
+                    decoration: const InputDecoration(
+                      labelText: '可选 npm 镜像源 (扩展工具回退)',
+                      hintText: 'https://registry.npmmirror.com',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: wslCtr,
-                  decoration: const InputDecoration(
-                    labelText: 'Windows WSL 发行版名称',
-                    hintText: 'PiliPlus-Debian',
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: wslCtr,
+                    decoration: const InputDecoration(
+                      labelText: 'Windows WSL 发行版名称',
+                      hintText: 'PiliPlus-Debian',
+                    ),
                   ),
-                ),
-              ],
+                  if (Platform.isWindows) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: wslPathCtr,
+                            decoration: const InputDecoration(
+                              labelText: 'Windows WSL 安装目录 (留空使用默认目录)',
+                              hintText: r'例如 D:\WSL\PiliPlus-Debian',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          tooltip: '选择目录',
+                          onPressed: () async {
+                            final picked = await FilePicker.getDirectoryPath(
+                              dialogTitle: '选择 WSL Debian 存储目录',
+                            );
+                            if (picked != null && picked.trim().isNotEmpty) {
+                              wslPathCtr.text = picked.trim();
+                            }
+                          },
+                          icon: const DesignThemeIcon(
+                            role: AppIconRole.folder,
+                            size: 18,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await _svc.updateConfig(
+                  (c) => c.copyWith(
+                    customRootfsUrl: rootfsCtr.text.trim(),
+                    customProotUrl: prootCtr.text.trim(),
+                    customRuriUrl: ruriCtr.text.trim(),
+                    npmRegistry: npmCtr.text.trim().isEmpty
+                        ? 'https://registry.npmmirror.com'
+                        : npmCtr.text.trim(),
+                    wslDistroName: wslCtr.text.trim().isEmpty
+                        ? 'PiliPlus-Debian'
+                        : wslCtr.text.trim(),
+                    wslInstallPath: wslPathCtr.text.trim(),
+                  ),
+                );
+                await _svc.probeHostCapabilities();
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                SmartDialog.showToast('容器高级配置已保存');
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      rootfsCtr.dispose();
+      prootCtr.dispose();
+      ruriCtr.dispose();
+      npmCtr.dispose();
+      wslCtr.dispose();
+      wslPathCtr.dispose();
+    }
+  }
+
+  Future<void> _pickWslInstallPath() async {
+    final picked = await FilePicker.getDirectoryPath(
+      dialogTitle: '选择新安装 WSL 的目标目录',
+    );
+    if (picked == null || picked.trim().isEmpty) return;
+    await _svc.updateConfig((c) => c.copyWith(wslInstallPath: picked.trim()));
+    await _svc.probeHostCapabilities();
+    SmartDialog.showToast('已更新 WSL 安装目录: ${picked.trim()}');
+  }
+
+  Future<void> _moveWslDistroDialog() async {
+    final picked = await FilePicker.getDirectoryPath(
+      dialogTitle: '选择迁移 WSL 发行版的目标目录',
+    );
+    if (picked == null || picked.trim().isEmpty || !mounted) return;
+    final confirmed = await showDesignDialog<bool>(
+      context: context,
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.folder,
+        title: const Text('迁移 WSL Debian 存储位置？'),
+        content: Text(
+          '将把当前 WSL 发行版无损迁移至：\n${picked.trim()}\n\n'
+          '迁移期间会自动暂停容器终端会话，过程取决于镜像体积，请耐心等待。',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () async {
-              await _svc.updateConfig(
-                (c) => c.copyWith(
-                  customRootfsUrl: rootfsCtr.text.trim(),
-                  customProotUrl: prootCtr.text.trim(),
-                  customRuriUrl: ruriCtr.text.trim(),
-                  npmRegistry: npmCtr.text.trim().isEmpty
-                      ? 'https://registry.npmmirror.com'
-                      : npmCtr.text.trim(),
-                  wslDistroName: wslCtr.text.trim().isEmpty
-                      ? 'PiliPlus-Debian'
-                      : wslCtr.text.trim(),
-                ),
-              );
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              SmartDialog.showToast('容器高级配置已保存');
-            },
-            child: const Text('保存'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('开始迁移'),
           ),
         ],
       ),
     );
+    if (confirmed != true) return;
+    final res = await _svc.moveWslDistro(picked.trim());
+    SmartDialog.showToast(res.message);
   }
 
   Future<void> _confirmDeleteRootfs() async {
@@ -682,6 +768,89 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                       ],
                     ),
                   ],
+                  if (Platform.isWindows) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: tokens.elevatedFillColor.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(tokens.controlRadius),
+                        border: Border.all(color: tokens.hairlineColor),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              DesignThemeIcon(
+                                role: AppIconRole.folder,
+                                size: 15,
+                                color: cs.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Windows WSL 安装与存储目录',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          SelectableText(
+                            cap?.rootfsPath.isNotEmpty == true
+                                ? cap!.rootfsPath
+                                : _svc.resolveWslDistroDirFor(
+                                    cfg,
+                                    cfg.wslDistroName,
+                                  ),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 11.5,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: isBusy ? null : _pickWslInstallPath,
+                                icon: const DesignThemeIcon(
+                                  role: AppIconRole.folder,
+                                  size: 15,
+                                ),
+                                label: const Text('指定新安装目录'),
+                              ),
+                              if (cap?.rootfsInstalled == true)
+                                FilledButton.tonalIcon(
+                                  onPressed: isBusy ? null : _moveWslDistroDialog,
+                                  icon: const DesignThemeIcon(
+                                    role: AppIconRole.swap,
+                                    size: 15,
+                                  ),
+                                  label: const Text('迁移 WSL 到其他位置'),
+                                ),
+                              if (cfg.wslInstallPath.isNotEmpty)
+                                TextButton(
+                                  onPressed: isBusy
+                                      ? null
+                                      : () async {
+                                          await _svc.updateConfig(
+                                            (c) => c.copyWith(wslInstallPath: ''),
+                                          );
+                                          await _svc.probeHostCapabilities();
+                                        },
+                                  child: const Text('恢复默认路径'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   DesignSwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -749,13 +918,96 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '在 Debian 容器内自动部署 Node.js + ${cfg.antigravityPackage} 并写入 ~/.config/agy/config.json，配置后移动端也能通过 ACP (`agy acp --stdio`) 与 AI Agent 对话工作台直连联动。',
+                    '通过官方原生安装器 (${r'antigravity.google/cli/install.sh'}) 与直连 Manifest 自动安装/更新 `/usr/local/bin/agy`，并写入 `~/.config/agy/config.json`，配置后移动端与桌面端均可直连 `agy acp --stdio`。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: cs.onSurfaceVariant,
                     ),
                   ),
                   if (_acpProbeSummary != null) ...[
-                    const SizedBox(height: 8),
+                    if (Platform.isWindows) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: tokens.elevatedFillColor.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(tokens.controlRadius),
+                        border: Border.all(color: tokens.hairlineColor),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              DesignThemeIcon(
+                                role: AppIconRole.folder,
+                                size: 15,
+                                color: cs.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Windows WSL 安装与存储目录',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          SelectableText(
+                            cap?.rootfsPath.isNotEmpty == true
+                                ? cap!.rootfsPath
+                                : _svc.resolveWslDistroDirFor(
+                                    cfg,
+                                    cfg.wslDistroName,
+                                  ),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 11.5,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: isBusy ? null : _pickWslInstallPath,
+                                icon: const DesignThemeIcon(
+                                  role: AppIconRole.folder,
+                                  size: 15,
+                                ),
+                                label: const Text('指定新安装目录'),
+                              ),
+                              if (cap?.rootfsInstalled == true)
+                                FilledButton.tonalIcon(
+                                  onPressed: isBusy ? null : _moveWslDistroDialog,
+                                  icon: const DesignThemeIcon(
+                                    role: AppIconRole.swap,
+                                    size: 15,
+                                  ),
+                                  label: const Text('迁移 WSL 到其他位置'),
+                                ),
+                              if (cfg.wslInstallPath.isNotEmpty)
+                                TextButton(
+                                  onPressed: isBusy
+                                      ? null
+                                      : () async {
+                                          await _svc.updateConfig(
+                                            (c) => c.copyWith(wslInstallPath: ''),
+                                          );
+                                          await _svc.probeHostCapabilities();
+                                        },
+                                  child: const Text('恢复默认路径'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),

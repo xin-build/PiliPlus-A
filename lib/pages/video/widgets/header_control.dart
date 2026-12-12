@@ -2187,11 +2187,15 @@ class HeaderControlState extends State<HeaderControl>
                     () => ActionItem(
                       expand: false,
                       animation: introController.tripleAnimation,
-                      icon: const Icon(
-                        FontAwesomeIcons.b,
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.coin,
                         color: Colors.white,
+                        selected: false,
                       ),
-                      selectIcon: const Icon(FontAwesomeIcons.b),
+                      selectIcon: const DesignThemeIcon(
+                        role: AppIconRole.coin,
+                        selected: true,
+                      ),
                       onTap: introController.actionCoinVideo,
                       selectStatus: introController.hasCoin,
                       semanticsLabel: '投币',

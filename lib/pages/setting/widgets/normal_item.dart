@@ -89,13 +89,14 @@ class _NormalItemState extends State<NormalItem> {
           : (leadingData != null
                 ? DesignSettingIconBadge(
                     icon: leadingData,
+                    boxed: false,
                   )
                 : SizedBox(
-                    width: tokens.isMiuix ? 30 : 24,
+                    width: 24,
                     child: Center(
                       child: IconTheme(
                         data: IconThemeData(
-                          size: tokens.isFluent ? 18 : 20,
+                          size: tokens.isFluent ? 18 : 19,
                           color: cs.onSurfaceVariant,
                         ),
                         child: DesignThemeIcon.adapt(widget.leading!),

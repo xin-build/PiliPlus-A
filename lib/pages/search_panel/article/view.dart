@@ -3,6 +3,7 @@ import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/pages/search_panel/article/controller.dart';
 import 'package:PiliPlus/pages/search_panel/article/widgets/item.dart';
 import 'package:PiliPlus/pages/search_panel/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,22 +49,34 @@ class _SearchArticlePanelState
     return SliverFloatingHeaderWidget(
       backgroundColor: colorScheme.surface,
       child: Padding(
-        padding: const .fromLTRB(25, 0, 12, 4),
+        padding: const .fromLTRB(16, 2, 12, 4),
         child: Row(
           children: [
-            Obx(
-              () => Text(
-                '排序: ${controller.articleOrderType.value.label}',
-                maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+            Flexible(
+              child: GestureDetector(
+                onTap: () => controller.onShowFilterDialog(context),
+                child: Obx(
+                  () => Text(
+                    '排序: ${controller.articleOrderType.value.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colorScheme.outline),
+                  ),
+                ),
               ),
             ),
-            const Spacer(),
-            Obx(
-              () => Text(
-                '分区: ${controller.articleZoneType!.value.label}',
-                maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+            const SizedBox(width: 14),
+            Flexible(
+              child: GestureDetector(
+                onTap: () => controller.onShowFilterDialog(context),
+                child: Obx(
+                  () => Text(
+                    '分区: ${controller.articleZoneType!.value.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colorScheme.outline),
+                  ),
+                ),
               ),
             ),
             const Spacer(),
@@ -76,8 +89,8 @@ class _SearchArticlePanelState
                   padding: WidgetStatePropertyAll(EdgeInsets.zero),
                 ),
                 onPressed: () => controller.onShowFilterDialog(context),
-                icon: Icon(
-                  Icons.filter_list_outlined,
+                icon: DesignThemeIcon(
+                  role: AppIconRole.filter,
                   size: 18,
                   color: colorScheme.primary,
                 ),

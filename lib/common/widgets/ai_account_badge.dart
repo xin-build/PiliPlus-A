@@ -100,7 +100,10 @@ class SpaceNoticeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!notice.isValid) return const SizedBox.shrink();
+    if (!notice.isValid ||
+        (notice.isAiAccountNotice && !AiAccountFlagService.instance.isEnabled)) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final tokens = AppDesign.of(context);

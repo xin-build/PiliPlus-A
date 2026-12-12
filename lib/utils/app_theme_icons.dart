@@ -245,18 +245,29 @@ class DesignThemeIcon extends StatelessWidget {
   /// 将现有树中的 [Icon]（含常见包装）无损转换为跨主题 [DesignThemeIcon]
   static Widget adapt(
     Widget widget, {
-    bool selected = false,
+    bool? selected,
     double? size,
     Color? color,
   }) {
     if (widget is DesignThemeIcon) {
-      return widget;
+      if (selected == null && size == null && color == null) {
+        return widget;
+      }
+      return DesignThemeIcon(
+        role: widget.role,
+        icon: widget.icon,
+        selected: selected ?? widget.selected,
+        size: size ?? widget.size,
+        color: color ?? widget.color,
+        semanticLabel: widget.semanticLabel,
+      );
     }
+    final bool effectiveSelected = selected ?? false;
     if (widget is Icon) {
       if (widget.icon == null) return widget;
       return DesignThemeIcon(
         icon: widget.icon,
-        selected: selected,
+        selected: effectiveSelected,
         size: size ?? widget.size,
         color: color ?? widget.color,
         semanticLabel: widget.semanticLabel,
@@ -382,11 +393,28 @@ class DesignThemeIcon extends StatelessWidget {
 
     switch (style) {
       case UiDesignStyle.material:
-        final data =
-            icon ??
-            (resolvedRole != null
-                ? AppThemeIcons.materialFor(resolvedRole, selected: selected)
-                : Icons.circle_outlined);
+        final IconData data;
+        if (icon != null) {
+          if (resolvedRole != null) {
+            final target = AppThemeIcons.materialFor(
+              resolvedRole,
+              selected: selected,
+            );
+            final opposite = AppThemeIcons.materialFor(
+              resolvedRole,
+              selected: !selected,
+            );
+            data = (target != opposite && icon == opposite) ? target : icon!;
+          } else {
+            data = icon!;
+          }
+        } else {
+          data =
+              (resolvedRole != null
+                  ? AppThemeIcons.materialFor(resolvedRole, selected: selected)
+                  : null) ??
+              Icons.circle_outlined;
+        }
         return Icon(
           data,
           size: resolvedSize,
@@ -395,8 +423,7 @@ class DesignThemeIcon extends StatelessWidget {
         );
 
       case UiDesignStyle.miuix:
-        if (resolvedRole != null &&
-            AppThemeIcons.hasCustomMiuixGlyph(resolvedRole)) {
+        if (resolvedRole != null) {
           return _VectorGlyphBox(
             size: resolvedSize,
             semanticLabel: semanticLabel,
@@ -407,7 +434,9 @@ class DesignThemeIcon extends StatelessWidget {
             ),
           );
         }
-        if (resolvedRole == null && icon != null) {
+        if (icon != null &&
+            icon!.fontFamily != CupertinoIcons.iconFont &&
+            icon!.fontPackage != CupertinoIcons.iconFontPackage) {
           return Icon(
             icon,
             size: resolvedSize,
@@ -415,14 +444,14 @@ class DesignThemeIcon extends StatelessWidget {
             semanticLabel: semanticLabel,
           );
         }
-        final miuixData = resolvedRole != null
-            ? AppThemeIcons.cupertinoFor(resolvedRole, selected: selected)
-            : CupertinoIcons.circle;
-        return Icon(
-          miuixData,
+        return _VectorGlyphBox(
           size: resolvedSize,
-          color: resolvedColor,
           semanticLabel: semanticLabel,
+          painter: _MiuixGlyphPainter(
+            role: resolvedRole ?? AppIconRole.tune,
+            color: resolvedColor,
+            selected: selected,
+          ),
         );
 
       case UiDesignStyle.fluent:
@@ -1345,89 +1374,8 @@ abstract final class AppThemeIcons {
     return _ensureReverseMap()[_keyFor(data)];
   }
 
-  /// 这些角色在 Miuix (HyperOS) 模式下使用定制连续超椭圆矢量，确保每个语义清晰无重复
-  static bool hasCustomMiuixGlyph(AppIconRole role) => switch (role) {
-    AppIconRole.home ||
-    AppIconRole.dynamics ||
-    AppIconRole.mine ||
-    AppIconRole.search ||
-    AppIconRole.settings ||
-    AppIconRole.notifications ||
-    AppIconRole.notificationsOff ||
-    AppIconRole.message ||
-    AppIconRole.comment ||
-    AppIconRole.filter ||
-    AppIconRole.sort ||
-    AppIconRole.refresh ||
-    AppIconRole.checkCircle ||
-    AppIconRole.themeLight ||
-    AppIconRole.themeDark ||
-    AppIconRole.themeSystem ||
-    AppIconRole.styleMaterial ||
-    AppIconRole.styleMiuix ||
-    AppIconRole.styleFluent ||
-    AppIconRole.palette ||
-    AppIconRole.motion ||
-    AppIconRole.tune ||
-    AppIconRole.incognito ||
-    AppIconRole.incognitoOff ||
-    AppIconRole.visibility ||
-    AppIconRole.visibilityOff ||
-    AppIconRole.play ||
-    AppIconRole.pause ||
-    AppIconRole.stop ||
-    AppIconRole.danmaku ||
-    AppIconRole.danmakuOff ||
-    AppIconRole.subtitles ||
-    AppIconRole.subtitleOff ||
-    AppIconRole.about ||
-    AppIconRole.help ||
-    AppIconRole.warning ||
-    AppIconRole.error ||
-    AppIconRole.clean ||
-    AppIconRole.lock ||
-    AppIconRole.unlock ||
-    AppIconRole.speed ||
-    AppIconRole.cast ||
-    AppIconRole.history ||
-    AppIconRole.later ||
-    AppIconRole.timer ||
-    AppIconRole.favorite ||
-    AppIconRole.heart ||
-    AppIconRole.thumbUp ||
-    AppIconRole.thumbDown ||
-    AppIconRole.subscription ||
-    AppIconRole.download ||
-    AppIconRole.upload ||
-    AppIconRole.share ||
-    AppIconRole.folder ||
-    AppIconRole.bookmark ||
-    AppIconRole.aiAgent ||
-    AppIconRole.sparkle ||
-    AppIconRole.robot ||
-    AppIconRole.workshop ||
-    AppIconRole.mall ||
-    AppIconRole.cart ||
-    AppIconRole.creator ||
-    AppIconRole.publish ||
-    AppIconRole.podcast ||
-    AppIconRole.dressUp ||
-    AppIconRole.analytics ||
-    AppIconRole.pip ||
-    AppIconRole.fullscreenExit ||
-    AppIconRole.edit ||
-    AppIconRole.delete ||
-    AppIconRole.copy ||
-    AppIconRole.wallet ||
-    AppIconRole.coin ||
-    AppIconRole.dragHandle ||
-    AppIconRole.checkboxUnchecked ||
-    AppIconRole.zoomIn ||
-    AppIconRole.vpn ||
-    AppIconRole.power ||
-    AppIconRole.attachFile => true,
-    _ => false,
-  };
+  /// 所有 [AppIconRole] 均已在 Miuix 矢量绘图中实现，避免未打包 Cupertino 字体时在桌面/移动端出现方块缺字
+  static bool hasCustomMiuixGlyph(AppIconRole role) => true;
 
   static IconData materialFor(AppIconRole role, {bool selected = false}) {
     return switch (role) {
@@ -1437,7 +1385,8 @@ abstract final class AppThemeIcons {
             ? CustomIcons.motion_photos_on
             : CustomIcons.motion_photos_on_outlined,
       AppIconRole.mine => selected ? Icons.person : Icons.person_outline,
-      AppIconRole.search => Icons.search_outlined,
+      AppIconRole.search =>
+        selected ? Icons.manage_search_rounded : Icons.search_outlined,
       AppIconRole.settings =>
         selected ? Icons.settings : Icons.settings_outlined,
       AppIconRole.back => Icons.arrow_back_rounded,
@@ -1455,168 +1404,257 @@ abstract final class AppThemeIcons {
         selected
             ? Icons.check_circle_rounded
             : Icons.check_circle_outline_rounded,
-      AppIconRole.add => Icons.add_circle_outline_rounded,
-      AppIconRole.minus => Icons.remove_circle_outline,
+      AppIconRole.add =>
+        selected ? Icons.add_circle_rounded : Icons.add_circle_outline_rounded,
+      AppIconRole.minus =>
+        selected ? Icons.remove_circle_rounded : Icons.remove_circle_outline,
       AppIconRole.more => Icons.more_vert_rounded,
       AppIconRole.moreHoriz => Icons.more_horiz_rounded,
       AppIconRole.refresh => Icons.refresh_rounded,
       AppIconRole.sync => Icons.sync_rounded,
       AppIconRole.restore => Icons.restore_rounded,
-      AppIconRole.filter => Icons.filter_alt_outlined,
+      AppIconRole.filter =>
+        selected ? Icons.filter_alt : Icons.filter_alt_outlined,
       AppIconRole.sort => Icons.sort_rounded,
       AppIconRole.notifications =>
         selected ? Icons.notifications_rounded : Icons.notifications_none,
-      AppIconRole.notificationsOff => Icons.notifications_off_outlined,
-      AppIconRole.message => Icons.mail_outline_rounded,
-      AppIconRole.comment => Icons.comment_outlined,
-      AppIconRole.forum => Icons.forum_outlined,
+      AppIconRole.notificationsOff =>
+        selected
+            ? Icons.notifications_off_rounded
+            : Icons.notifications_off_outlined,
+      AppIconRole.message =>
+        selected ? Icons.mail_rounded : Icons.mail_outline_rounded,
+      AppIconRole.comment =>
+        selected ? Icons.comment_rounded : Icons.comment_outlined,
+      AppIconRole.forum => selected ? Icons.forum_rounded : Icons.forum_outlined,
       AppIconRole.reply => Icons.reply_rounded,
       AppIconRole.send => Icons.send_rounded,
       AppIconRole.menu => Icons.menu_rounded,
       AppIconRole.grid => Icons.grid_view_rounded,
-      AppIconRole.themeLight => Icons.light_mode_outlined,
-      AppIconRole.themeDark => Icons.dark_mode_outlined,
-      AppIconRole.themeSystem => Icons.brightness_auto_outlined,
-      AppIconRole.styleMaterial => Icons.layers_outlined,
+      AppIconRole.themeLight =>
+        selected ? Icons.light_mode_rounded : Icons.light_mode_outlined,
+      AppIconRole.themeDark =>
+        selected ? Icons.dark_mode_rounded : Icons.dark_mode_outlined,
+      AppIconRole.themeSystem =>
+        selected ? Icons.brightness_auto_rounded : Icons.brightness_auto_outlined,
+      AppIconRole.styleMaterial =>
+        selected ? Icons.layers : Icons.layers_outlined,
       AppIconRole.styleMiuix => Icons.rounded_corner_rounded,
-      AppIconRole.styleFluent => Icons.desktop_windows_outlined,
-      AppIconRole.palette => Icons.palette_outlined,
-      AppIconRole.brush => Icons.brush_outlined,
-      AppIconRole.motion => Icons.auto_awesome_motion_outlined,
-      AppIconRole.tune => Icons.tune_rounded,
-      AppIconRole.brightness => Icons.brightness_6_outlined,
+      AppIconRole.styleFluent =>
+        selected ? Icons.desktop_windows_rounded : Icons.desktop_windows_outlined,
+      AppIconRole.palette =>
+        selected ? Icons.palette_rounded : Icons.palette_outlined,
+      AppIconRole.brush => selected ? Icons.brush_rounded : Icons.brush_outlined,
+      AppIconRole.motion =>
+        selected ? Icons.auto_awesome_motion_rounded : Icons.auto_awesome_motion_outlined,
+      AppIconRole.tune => selected ? Icons.tune : Icons.tune_outlined,
+      AppIconRole.brightness =>
+        selected ? Icons.brightness_6_rounded : Icons.brightness_6_outlined,
       AppIconRole.incognito => MdiIcons.incognito,
       AppIconRole.incognitoOff => MdiIcons.incognitoOff,
-      AppIconRole.switchAccount => Icons.switch_account_outlined,
-      AppIconRole.together => Icons.groups_outlined,
-      AppIconRole.privacy => Icons.privacy_tip_outlined,
-      AppIconRole.verified => Icons.verified_user_outlined,
-      AppIconRole.login => Icons.login_outlined,
-      AppIconRole.logout => Icons.exit_to_app_outlined,
-      AppIconRole.visibility => Icons.visibility_outlined,
-      AppIconRole.visibilityOff => Icons.visibility_off_outlined,
-      AppIconRole.cookie => Icons.cookie_outlined,
+      AppIconRole.switchAccount =>
+        selected ? Icons.switch_account_rounded : Icons.switch_account_outlined,
+      AppIconRole.together =>
+        selected ? Icons.groups_rounded : Icons.groups_outlined,
+      AppIconRole.privacy =>
+        selected ? Icons.privacy_tip_rounded : Icons.privacy_tip_outlined,
+      AppIconRole.verified =>
+        selected ? Icons.verified_user_rounded : Icons.verified_user_outlined,
+      AppIconRole.login => selected ? Icons.login_rounded : Icons.login_outlined,
+      AppIconRole.logout =>
+        selected ? Icons.exit_to_app_rounded : Icons.exit_to_app_outlined,
+      AppIconRole.visibility =>
+        selected ? Icons.visibility_rounded : Icons.visibility_outlined,
+      AppIconRole.visibilityOff =>
+        selected ? Icons.visibility_off_rounded : Icons.visibility_off_outlined,
+      AppIconRole.cookie =>
+        selected ? Icons.cookie_rounded : Icons.cookie_outlined,
       AppIconRole.password => Icons.password,
-      AppIconRole.recommend => Icons.explore_outlined,
-      AppIconRole.hot => Icons.local_fire_department_outlined,
-      AppIconRole.live => Icons.live_tv_rounded,
-      AppIconRole.video => Icons.video_settings_outlined,
-      AppIconRole.play => Icons.play_circle_outline_rounded,
-      AppIconRole.pause => Icons.pause_circle_outline,
+      AppIconRole.recommend =>
+        selected ? Icons.explore_rounded : Icons.explore_outlined,
+      AppIconRole.hot =>
+        selected ? Icons.local_fire_department_rounded : Icons.local_fire_department_outlined,
+      AppIconRole.live => selected ? Icons.live_tv : Icons.live_tv_outlined,
+      AppIconRole.video =>
+        selected ? Icons.video_settings_rounded : Icons.video_settings_outlined,
+      AppIconRole.play =>
+        selected ? Icons.play_circle_filled_rounded : Icons.play_circle_outline_rounded,
+      AppIconRole.pause =>
+        selected ? Icons.pause_circle_filled_rounded : Icons.pause_circle_outline,
       AppIconRole.stop => Icons.stop_rounded,
       AppIconRole.skipNext => Icons.skip_next_rounded,
       AppIconRole.skipPrev => Icons.skip_previous_rounded,
-      AppIconRole.repeat => Icons.repeat_rounded,
-      AppIconRole.danmaku => CustomIcons.dm_settings,
+      AppIconRole.repeat =>
+        selected ? Icons.repeat_one_rounded : Icons.repeat_rounded,
+      AppIconRole.danmaku =>
+        selected ? CustomIcons.dm_on : CustomIcons.dm_settings,
       AppIconRole.danmakuOff => CustomIcons.dm_off,
-      AppIconRole.subtitles => Icons.subtitles_outlined,
-      AppIconRole.subtitleOff => Icons.subtitles_off_outlined,
-      AppIconRole.hdQuality => Icons.hd_outlined,
-      AppIconRole.experiment => Icons.science_outlined,
-      AppIconRole.extension => Icons.extension_outlined,
-      AppIconRole.webdav => MdiIcons.databaseCogOutline,
-      AppIconRole.cloud => Icons.cloud_outlined,
-      AppIconRole.about => Icons.info_outline,
-      AppIconRole.help => Icons.help_outline,
-      AppIconRole.warning => Icons.warning_amber_rounded,
-      AppIconRole.error => Icons.error_outline_rounded,
+      AppIconRole.subtitles =>
+        selected ? Icons.subtitles_rounded : Icons.subtitles_outlined,
+      AppIconRole.subtitleOff =>
+        selected ? Icons.subtitles_off_rounded : Icons.subtitles_off_outlined,
+      AppIconRole.hdQuality =>
+        selected ? Icons.hd_rounded : Icons.hd_outlined,
+      AppIconRole.experiment =>
+        selected ? Icons.science_rounded : Icons.science_outlined,
+      AppIconRole.extension =>
+        selected ? Icons.extension_rounded : Icons.extension_outlined,
+      AppIconRole.webdav =>
+        selected ? MdiIcons.databaseCog : MdiIcons.databaseCogOutline,
+      AppIconRole.cloud => selected ? Icons.cloud : Icons.cloud_outlined,
+      AppIconRole.about => selected ? Icons.info : Icons.info_outline,
+      AppIconRole.help => selected ? Icons.help : Icons.help_outline,
+      AppIconRole.warning =>
+        selected ? Icons.warning_rounded : Icons.warning_amber_rounded,
+      AppIconRole.error =>
+        selected ? Icons.error_rounded : Icons.error_outline_rounded,
       AppIconRole.systemUpdate => Icons.system_update_rounded,
-      AppIconRole.clean => Icons.cleaning_services_outlined,
-      AppIconRole.lock => Icons.lock_outline,
-      AppIconRole.unlock => Icons.lock_open_outlined,
+      AppIconRole.clean =>
+        selected ? Icons.cleaning_services_rounded : Icons.cleaning_services_outlined,
+      AppIconRole.lock => selected ? Icons.lock_rounded : Icons.lock_outline,
+      AppIconRole.unlock =>
+        selected ? Icons.lock_open_rounded : Icons.lock_open_outlined,
       AppIconRole.block => Icons.block_outlined,
-      AppIconRole.speed => Icons.speed_outlined,
-      AppIconRole.speaker => Icons.volume_up_outlined,
-      AppIconRole.speakerGroup => Icons.speaker_group_outlined,
+      AppIconRole.speed => selected ? Icons.speed_rounded : Icons.speed_outlined,
+      AppIconRole.speaker =>
+        selected ? Icons.volume_up_rounded : Icons.volume_up_outlined,
+      AppIconRole.speakerGroup =>
+        selected ? Icons.speaker_group_rounded : Icons.speaker_group_outlined,
       AppIconRole.volumeLow => Icons.volume_down,
       AppIconRole.volumeOff => Icons.volume_off_rounded,
-      AppIconRole.headphones => Icons.headphones_outlined,
-      AppIconRole.music => Icons.audiotrack_outlined,
+      AppIconRole.headphones =>
+        selected ? Icons.headphones_rounded : Icons.headphones_outlined,
+      AppIconRole.music =>
+        selected ? Icons.audiotrack_rounded : Icons.audiotrack_outlined,
       AppIconRole.soundbar => Icons.graphic_eq_rounded,
-      AppIconRole.cast => Icons.cast_connected_outlined,
-      AppIconRole.screen => Icons.aspect_ratio_outlined,
+      AppIconRole.cast =>
+        selected ? Icons.cast_connected_rounded : Icons.cast_connected_outlined,
+      AppIconRole.screen =>
+        selected ? Icons.aspect_ratio_rounded : Icons.aspect_ratio_outlined,
       AppIconRole.expandFull => Icons.open_in_full_rounded,
       AppIconRole.compress => Icons.compress_rounded,
       AppIconRole.fullscreenExit => Icons.fullscreen_exit_rounded,
-      AppIconRole.rotateScreen => Icons.screen_rotation_alt_outlined,
+      AppIconRole.rotateScreen =>
+        selected ? Icons.screen_rotation_alt_rounded : Icons.screen_rotation_alt_outlined,
       AppIconRole.history => CustomIcons.history,
-      AppIconRole.later => CustomIcons.watch_later_outlined,
-      AppIconRole.timer => Icons.timer_outlined,
-      AppIconRole.sleep => Icons.bedtime_outlined,
+      AppIconRole.later =>
+        selected ? Icons.watch_later_rounded : CustomIcons.watch_later_outlined,
+      AppIconRole.timer => selected ? Icons.timer_rounded : Icons.timer_outlined,
+      AppIconRole.sleep =>
+        selected ? Icons.bedtime_rounded : Icons.bedtime_outlined,
       AppIconRole.favorite =>
         selected
             ? CustomIcons.star_favorite_solid
             : CustomIcons.star_favorite_line,
       AppIconRole.heart =>
         selected ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-      AppIconRole.thumbUp => Icons.thumb_up_outlined,
-      AppIconRole.thumbDown => Icons.thumb_down_off_alt_outlined,
-      AppIconRole.subscription => CustomIcons.subscriptions_outlined,
-      AppIconRole.download => CustomIcons.download,
-      AppIconRole.upload => Icons.upload_outlined,
+      AppIconRole.thumbUp =>
+        selected ? Icons.thumb_up_rounded : Icons.thumb_up_outlined,
+      AppIconRole.thumbDown =>
+        selected ? Icons.thumb_down_rounded : Icons.thumb_down_off_alt_outlined,
+      AppIconRole.subscription =>
+        selected ? Icons.subscriptions_rounded : CustomIcons.subscriptions_outlined,
+      AppIconRole.download =>
+        selected ? Icons.download_rounded : CustomIcons.download,
+      AppIconRole.upload =>
+        selected ? Icons.upload_rounded : Icons.upload_outlined,
       AppIconRole.share => CustomIcons.share_node,
       AppIconRole.openExternal => Icons.open_in_new_rounded,
-      AppIconRole.folder => Icons.folder_open_rounded,
-      AppIconRole.archive => Icons.archive_outlined,
-      AppIconRole.bookmark => Icons.bookmark_outline_rounded,
-      AppIconRole.pin => Icons.push_pin_outlined,
+      AppIconRole.folder =>
+        selected ? Icons.folder_rounded : Icons.folder_open_rounded,
+      AppIconRole.archive =>
+        selected ? Icons.archive_rounded : Icons.archive_outlined,
+      AppIconRole.bookmark =>
+        selected ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded,
+      AppIconRole.pin =>
+        selected ? Icons.push_pin_rounded : Icons.push_pin_outlined,
       AppIconRole.tag => Icons.tag_rounded,
-      AppIconRole.aiAgent => Icons.auto_awesome_outlined,
-      AppIconRole.sparkle => Icons.auto_fix_high_outlined,
-      AppIconRole.robot => Icons.smart_toy_outlined,
-      AppIconRole.workshop => Icons.storefront_outlined,
-      AppIconRole.mall => Icons.shopping_bag_outlined,
-      AppIconRole.cart => Icons.shopping_cart_outlined,
-      AppIconRole.gift => Icons.card_giftcard_outlined,
-      AppIconRole.ticket => Icons.confirmation_number_outlined,
-      AppIconRole.shipping => Icons.local_shipping_outlined,
-      AppIconRole.creator => Icons.video_call_outlined,
+      AppIconRole.aiAgent =>
+        selected ? Icons.auto_awesome_rounded : Icons.auto_awesome_outlined,
+      AppIconRole.sparkle =>
+        selected ? Icons.auto_fix_high_rounded : Icons.auto_fix_high_outlined,
+      AppIconRole.robot =>
+        selected ? Icons.smart_toy_rounded : Icons.smart_toy_outlined,
+      AppIconRole.workshop =>
+        selected ? Icons.storefront_rounded : Icons.storefront_outlined,
+      AppIconRole.mall =>
+        selected ? Icons.shopping_bag_rounded : Icons.shopping_bag_outlined,
+      AppIconRole.cart =>
+        selected ? Icons.shopping_cart_rounded : Icons.shopping_cart_outlined,
+      AppIconRole.gift =>
+        selected ? Icons.card_giftcard_rounded : Icons.card_giftcard_outlined,
+      AppIconRole.ticket =>
+        selected ? Icons.confirmation_number_rounded : Icons.confirmation_number_outlined,
+      AppIconRole.shipping =>
+        selected ? Icons.local_shipping_rounded : Icons.local_shipping_outlined,
+      AppIconRole.creator =>
+        selected ? Icons.video_call_rounded : Icons.video_call_outlined,
       AppIconRole.publish => Icons.add_to_queue_rounded,
-      AppIconRole.shortVideo => Icons.smart_display_outlined,
-      AppIconRole.podcast => Icons.podcasts_outlined,
-      AppIconRole.dressUp => Icons.checkroom_outlined,
-      AppIconRole.analytics => Icons.analytics_outlined,
+      AppIconRole.shortVideo =>
+        selected ? Icons.smart_display_rounded : Icons.smart_display_outlined,
+      AppIconRole.podcast =>
+        selected ? Icons.podcasts_rounded : Icons.podcasts_outlined,
+      AppIconRole.dressUp =>
+        selected ? Icons.checkroom_rounded : Icons.checkroom_outlined,
+      AppIconRole.analytics =>
+        selected ? Icons.analytics_rounded : Icons.analytics_outlined,
       AppIconRole.trending => Icons.trending_up,
       AppIconRole.pip => Icons.picture_in_picture_alt_rounded,
-      AppIconRole.multitask => Icons.view_quilt_outlined,
-      AppIconRole.dock => Icons.dock_outlined,
+      AppIconRole.multitask =>
+        selected ? Icons.view_quilt_rounded : Icons.view_quilt_outlined,
+      AppIconRole.dock => selected ? Icons.dock_rounded : Icons.dock_outlined,
       AppIconRole.qrCode => Icons.qr_code_rounded,
       AppIconRole.qrScanner => Icons.qr_code_scanner,
       AppIconRole.link => Icons.link_rounded,
-      AppIconRole.keyboard => Icons.keyboard_outlined,
-      AppIconRole.mouse => Icons.mouse_outlined,
-      AppIconRole.gesture => Icons.touch_app_outlined,
-      AppIconRole.vibration => Icons.vibration_outlined,
-      AppIconRole.edit => Icons.edit_outlined,
-      AppIconRole.delete => Icons.delete_outline_rounded,
+      AppIconRole.keyboard =>
+        selected ? Icons.keyboard_rounded : Icons.keyboard_outlined,
+      AppIconRole.mouse => selected ? Icons.mouse_rounded : Icons.mouse_outlined,
+      AppIconRole.gesture =>
+        selected ? Icons.touch_app_rounded : Icons.touch_app_outlined,
+      AppIconRole.vibration =>
+        selected ? Icons.vibration_rounded : Icons.vibration_outlined,
+      AppIconRole.edit => selected ? Icons.edit_rounded : Icons.edit_outlined,
+      AppIconRole.delete =>
+        selected ? Icons.delete_rounded : Icons.delete_outline_rounded,
       AppIconRole.copy => Icons.copy_rounded,
       AppIconRole.network => Icons.wifi_rounded,
       AppIconRole.wifiTethering => Icons.wifi_tethering,
-      AppIconRole.storage => Icons.storage_outlined,
-      AppIconRole.memory => Icons.memory_outlined,
+      AppIconRole.storage =>
+        selected ? Icons.storage_rounded : Icons.storage_outlined,
+      AppIconRole.memory =>
+        selected ? Icons.memory_rounded : Icons.memory_outlined,
       AppIconRole.terminal => Icons.terminal_rounded,
       AppIconRole.translate => Icons.translate,
       AppIconRole.fontScale => Icons.text_fields,
       AppIconRole.listToc => Icons.toc_outlined,
-      AppIconRole.location => Icons.location_on_outlined,
+      AppIconRole.location =>
+        selected ? Icons.location_on_rounded : Icons.location_on_outlined,
       AppIconRole.publicWeb => Icons.public_rounded,
       AppIconRole.bolt => Icons.bolt_rounded,
-      AppIconRole.emoji => Icons.emoji_emotions_outlined,
-      AppIconRole.badge => Icons.badge_outlined,
-      AppIconRole.wallet => Icons.account_balance_wallet_outlined,
-      AppIconRole.coin => CustomIcons.identifier_circle,
-      AppIconRole.lightbulb => Icons.tips_and_updates_outlined,
-      AppIconRole.bug => Icons.bug_report_outlined,
-      AppIconRole.hub => Icons.hub_outlined,
+      AppIconRole.emoji =>
+        selected ? Icons.emoji_emotions : Icons.emoji_emotions_outlined,
+      AppIconRole.badge => selected ? Icons.badge_rounded : Icons.badge_outlined,
+      AppIconRole.wallet =>
+        selected ? Icons.account_balance_wallet_rounded : Icons.account_balance_wallet_outlined,
+      AppIconRole.coin =>
+        selected ? Icons.monetization_on_rounded : CustomIcons.identifier_circle,
+      AppIconRole.lightbulb =>
+        selected ? Icons.tips_and_updates_rounded : Icons.tips_and_updates_outlined,
+      AppIconRole.bug =>
+        selected ? Icons.bug_report_rounded : Icons.bug_report_outlined,
+      AppIconRole.hub => selected ? Icons.hub_rounded : Icons.hub_outlined,
       AppIconRole.swap => Icons.swap_horiz_rounded,
       AppIconRole.dragHandle => Icons.drag_indicator_rounded,
-      AppIconRole.checkboxChecked => Icons.check_box_outlined,
+      AppIconRole.checkboxChecked =>
+        selected ? Icons.check_box_rounded : Icons.check_box_outlined,
       AppIconRole.checkboxUnchecked => Icons.check_box_outline_blank,
       AppIconRole.radioChecked => Icons.radio_button_checked,
-      AppIconRole.zoomIn => Icons.zoom_in_outlined,
-      AppIconRole.doc => Icons.description_outlined,
-      AppIconRole.image => Icons.image_outlined,
-      AppIconRole.camera => Icons.photo_camera_outlined,
+      AppIconRole.zoomIn => Icons.zoom_in_rounded,
+      AppIconRole.doc =>
+        selected ? Icons.description_rounded : Icons.description_outlined,
+      AppIconRole.image => selected ? Icons.image_rounded : Icons.image_outlined,
+      AppIconRole.camera =>
+        selected ? Icons.photo_camera_rounded : Icons.photo_camera_outlined,
       AppIconRole.vpn => Icons.vpn_lock_rounded,
       AppIconRole.power => Icons.power_settings_new_rounded,
       AppIconRole.attachFile => Icons.attach_file_rounded,
@@ -2303,6 +2341,7 @@ class _MiuixGlyphPainter extends CustomPainter {
         _drawStar4(canvas, const Offset(17.6, 6.2), 2.0, solidFill);
 
       case AppIconRole.themeSystem:
+        if (selected) canvas.drawCircle(const Offset(12, 12), 8.2, activeTint);
         canvas
           ..drawCircle(const Offset(12, 12), 8.0, stroke)
           ..drawArc(
@@ -2312,6 +2351,7 @@ class _MiuixGlyphPainter extends CustomPainter {
             true,
             solidFill,
           );
+        if (selected) canvas.drawCircle(const Offset(12, 12), 2.4, softFill);
 
       case AppIconRole.styleMaterial:
         canvas
@@ -2389,13 +2429,14 @@ class _MiuixGlyphPainter extends CustomPainter {
         canvas.drawLine(const Offset(4.4, 9.0), const Offset(8.2, 9.0), stroke);
 
       case AppIconRole.tune:
+        if (selected) _drawSquircleBox(canvas, 3.6, 4.4, 16.8, 15.2, 4.8, activeTint);
         canvas
           ..drawLine(const Offset(4, 7.2), const Offset(20, 7.2), stroke)
           ..drawLine(const Offset(4, 12.0), const Offset(20, 12.0), stroke)
           ..drawLine(const Offset(4, 16.8), const Offset(20, 16.8), stroke)
-          ..drawCircle(const Offset(9.0, 7.2), 2.0, solidFill)
-          ..drawCircle(const Offset(15.5, 12.0), 2.0, solidFill)
-          ..drawCircle(const Offset(10.5, 16.8), 2.0, solidFill);
+          ..drawCircle(const Offset(9.0, 7.2), selected ? 2.4 : 2.0, solidFill)
+          ..drawCircle(const Offset(15.5, 12.0), selected ? 2.4 : 2.0, solidFill)
+          ..drawCircle(const Offset(10.5, 16.8), selected ? 2.4 : 2.0, solidFill);
 
       case AppIconRole.incognito:
       case AppIconRole.incognitoOff:
@@ -3006,13 +3047,25 @@ class _MiuixGlyphPainter extends CustomPainter {
 
       case AppIconRole.coin:
         canvas
-          ..drawCircle(const Offset(12, 12), 8.2, softFill)
-          ..drawCircle(const Offset(12, 12), 8.2, stroke)
-          ..drawCircle(
-            const Offset(12, 12),
-            3.6,
-            selected ? solidFill : stroke,
-          );
+          ..drawCircle(const Offset(12, 12), 8.2, selected ? activeTint : softFill)
+          ..drawCircle(const Offset(12, 12), 8.2, stroke);
+        if (selected) {
+          canvas
+            ..drawCircle(const Offset(12, 12), 5.0, solidFill)
+            ..drawLine(
+              const Offset(9.8, 12),
+              const Offset(14.2, 12),
+              Paint()
+                ..color = color.computeLuminance() > 0.5 ? Colors.black : Colors.white
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.6
+                ..strokeCap = StrokeCap.round,
+            );
+        } else {
+          canvas
+            ..drawCircle(const Offset(12, 12), 3.6, stroke)
+            ..drawLine(const Offset(10.5, 12), const Offset(13.5, 12), stroke);
+        }
 
       case AppIconRole.dragHandle:
         for (final dx in const [9.0, 15.0]) {
@@ -3083,8 +3136,823 @@ class _MiuixGlyphPainter extends CustomPainter {
           stroke,
         );
 
-      default:
-        canvas.drawCircle(const Offset(12, 12), 7.5, stroke);
+      case AppIconRole.back:
+        canvas.drawPath(
+          Path()
+            ..moveTo(14.8, 5.8)
+            ..lineTo(8.4, 12.0)
+            ..lineTo(14.8, 18.2),
+          stroke,
+        );
+
+      case AppIconRole.forward:
+        canvas
+          ..drawLine(const Offset(5.2, 12.0), const Offset(18.6, 12.0), stroke)
+          ..drawPath(
+            Path()
+              ..moveTo(13.2, 6.4)
+              ..lineTo(18.8, 12.0)
+              ..lineTo(13.2, 17.6),
+            stroke,
+          );
+
+      case AppIconRole.chevronRight:
+        canvas.drawPath(
+          Path()
+            ..moveTo(9.4, 6.4)
+            ..lineTo(15.2, 12.0)
+            ..lineTo(9.4, 17.6),
+          stroke,
+        );
+
+      case AppIconRole.chevronLeft:
+        canvas.drawPath(
+          Path()
+            ..moveTo(14.6, 6.4)
+            ..lineTo(8.8, 12.0)
+            ..lineTo(14.6, 17.6),
+          stroke,
+        );
+
+      case AppIconRole.chevronUp:
+        canvas.drawPath(
+          Path()
+            ..moveTo(6.4, 14.6)
+            ..lineTo(12.0, 8.8)
+            ..lineTo(17.6, 14.6),
+          stroke,
+        );
+
+      case AppIconRole.chevronDown:
+        canvas.drawPath(
+          Path()
+            ..moveTo(6.4, 9.4)
+            ..lineTo(12.0, 15.2)
+            ..lineTo(17.6, 9.4),
+          stroke,
+        );
+
+      case AppIconRole.arrowUp:
+        canvas
+          ..drawLine(const Offset(12.0, 18.8), const Offset(12.0, 5.4), stroke)
+          ..drawPath(
+            Path()
+              ..moveTo(6.8, 10.6)
+              ..lineTo(12.0, 5.2)
+              ..lineTo(17.2, 10.6),
+            stroke,
+          );
+
+      case AppIconRole.arrowDown:
+        canvas
+          ..drawLine(const Offset(12.0, 5.2), const Offset(12.0, 18.6), stroke)
+          ..drawPath(
+            Path()
+              ..moveTo(6.8, 13.4)
+              ..lineTo(12.0, 18.8)
+              ..lineTo(17.2, 13.4),
+            stroke,
+          );
+
+      case AppIconRole.unfoldMore:
+        canvas
+          ..drawPath(
+            Path()
+              ..moveTo(8.2, 9.0)
+              ..lineTo(12.0, 5.4)
+              ..lineTo(15.8, 9.0),
+            stroke,
+          )
+          ..drawPath(
+            Path()
+              ..moveTo(8.2, 15.0)
+              ..lineTo(12.0, 18.6)
+              ..lineTo(15.8, 15.0),
+            stroke,
+          );
+
+      case AppIconRole.close:
+        canvas
+          ..drawLine(const Offset(6.2, 6.2), const Offset(17.8, 17.8), stroke)
+          ..drawLine(const Offset(17.8, 6.2), const Offset(6.2, 17.8), stroke);
+
+      case AppIconRole.check:
+        canvas.drawPath(
+          Path()
+            ..moveTo(5.6, 12.4)
+            ..lineTo(10.2, 17.0)
+            ..lineTo(18.6, 7.4),
+          stroke,
+        );
+
+      case AppIconRole.add:
+        _drawSquircleBox(canvas, 3.8, 3.8, 16.4, 16.4, 5.6, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.8, 3.8, 16.4, 16.4, 5.6, stroke);
+        canvas
+          ..drawLine(const Offset(12.0, 7.8), const Offset(12.0, 16.2), stroke)
+          ..drawLine(const Offset(7.8, 12.0), const Offset(16.2, 12.0), stroke);
+
+      case AppIconRole.minus:
+        _drawSquircleBox(canvas, 3.8, 3.8, 16.4, 16.4, 5.6, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.8, 3.8, 16.4, 16.4, 5.6, stroke);
+        canvas.drawLine(const Offset(7.8, 12.0), const Offset(16.2, 12.0), stroke);
+
+      case AppIconRole.more:
+        canvas
+          ..drawCircle(const Offset(12.0, 6.2), 1.5, solidFill)
+          ..drawCircle(const Offset(12.0, 12.0), 1.5, solidFill)
+          ..drawCircle(const Offset(12.0, 17.8), 1.5, solidFill);
+
+      case AppIconRole.moreHoriz:
+        canvas
+          ..drawCircle(const Offset(6.2, 12.0), 1.5, solidFill)
+          ..drawCircle(const Offset(12.0, 12.0), 1.5, solidFill)
+          ..drawCircle(const Offset(17.8, 12.0), 1.5, solidFill);
+
+      case AppIconRole.sync:
+        if (selected) canvas.drawCircle(const Offset(12, 12), 7.4, activeTint);
+        canvas
+          ..drawArc(const Rect.fromLTWH(4.6, 4.6, 14.8, 14.8), -math.pi * 0.85, math.pi * 0.72, false, stroke)
+          ..drawArc(const Rect.fromLTWH(4.6, 4.6, 14.8, 14.8), math.pi * 0.15, math.pi * 0.72, false, stroke)
+          ..drawPath(Path()..moveTo(15.8, 5.0)..lineTo(18.6, 7.5)..lineTo(15.0, 8.2), stroke)
+          ..drawPath(Path()..moveTo(8.2, 19.0)..lineTo(5.4, 16.5)..lineTo(9.0, 15.8), stroke);
+
+      case AppIconRole.restore:
+        if (selected) canvas.drawCircle(const Offset(12, 12), 7.4, activeTint);
+        canvas
+          ..drawArc(const Rect.fromLTWH(4.6, 4.6, 14.8, 14.8), math.pi * 0.25, math.pi * 1.55, false, stroke)
+          ..drawPath(Path()..moveTo(8.6, 4.8)..lineTo(4.8, 5.8)..lineTo(6.0, 9.4), stroke);
+
+      case AppIconRole.forum:
+        _drawSquircleBox(canvas, 3.6, 4.4, 12.0, 9.4, 3.6, selected ? activeTint : stroke);
+        if (selected) _drawSquircleBox(canvas, 3.6, 4.4, 12.0, 9.4, 3.6, stroke);
+        _drawSquircleBox(canvas, 8.4, 10.2, 12.0, 9.4, 3.6, softFill);
+        _drawSquircleBox(canvas, 8.4, 10.2, 12.0, 9.4, 3.6, stroke);
+
+      case AppIconRole.reply:
+        canvas.drawPath(
+          Path()
+            ..moveTo(9.8, 7.0)
+            ..lineTo(4.6, 11.2)
+            ..lineTo(9.8, 15.4)
+            ..moveTo(5.0, 11.2)
+            ..lineTo(13.8, 11.2)
+            ..quadraticBezierTo(19.2, 11.2, 19.2, 17.5),
+          stroke,
+        );
+
+      case AppIconRole.send:
+        final plane = Path()
+          ..moveTo(4.2, 11.2)
+          ..lineTo(19.4, 4.6)
+          ..lineTo(13.2, 19.6)
+          ..lineTo(10.6, 13.4)
+          ..close();
+        canvas
+          ..drawPath(plane, selected ? solidFill : softFill)
+          ..drawPath(plane, stroke);
+
+      case AppIconRole.menu:
+        for (final y in const [7.0, 12.0, 17.0]) {
+          canvas.drawLine(Offset(4.8, y), Offset(19.2, y), stroke);
+        }
+
+      case AppIconRole.grid:
+        for (final r in const [(4.2, 4.2), (13.0, 4.2), (4.2, 13.0), (13.0, 13.0)]) {
+          _drawSquircleBox(canvas, r.$1, r.$2, 6.8, 6.8, 2.4, selected ? activeTint : softFill);
+          _drawSquircleBox(canvas, r.$1, r.$2, 6.8, 6.8, 2.4, stroke);
+        }
+
+      case AppIconRole.brush:
+        final tip = Path()
+          ..moveTo(5.2, 18.8)
+          ..quadraticBezierTo(4.4, 15.0, 7.6, 13.4)
+          ..lineTo(10.6, 16.4)
+          ..quadraticBezierTo(9.0, 19.6, 5.2, 18.8)
+          ..close();
+        canvas
+          ..drawPath(tip, selected ? solidFill : softFill)
+          ..drawPath(tip, stroke)
+          ..drawLine(const Offset(9.2, 14.8), const Offset(18.2, 5.8), stroke)
+          ..drawLine(const Offset(11.6, 15.8), const Offset(19.2, 8.2), stroke);
+
+      case AppIconRole.brightness:
+        canvas
+          ..drawCircle(const Offset(12, 12), 7.8, softFill)
+          ..drawCircle(const Offset(12, 12), 7.8, stroke)
+          ..drawCircle(const Offset(12, 12), 3.6, selected ? solidFill : stroke);
+
+      case AppIconRole.switchAccount:
+        _drawSquircleBox(canvas, 4.2, 4.6, 12.4, 12.4, 4.0, softFill);
+        _drawSquircleBox(canvas, 4.2, 4.6, 12.4, 12.4, 4.0, stroke);
+        canvas
+          ..drawCircle(const Offset(10.4, 9.2), 2.3, stroke)
+          ..drawArc(const Rect.fromLTWH(6.8, 12.4, 7.2, 4.4), math.pi, math.pi, false, stroke)
+          ..drawPath(
+            Path()
+              ..moveTo(18.6, 8.0)
+              ..lineTo(18.6, 17.6)
+              ..quadraticBezierTo(18.6, 19.6, 16.6, 19.6)
+              ..lineTo(8.0, 19.6),
+            stroke,
+          );
+
+      case AppIconRole.together:
+        canvas
+          ..drawCircle(const Offset(9.2, 8.6), 3.0, selected ? activeTint : stroke)
+          ..drawCircle(const Offset(9.2, 8.6), 3.0, stroke)
+          ..drawPath(Path()..moveTo(4.0, 19.2)..quadraticBezierTo(4.0, 14.0, 9.2, 14.0)..quadraticBezierTo(14.4, 14.0, 14.4, 19.2), stroke)
+          ..drawCircle(const Offset(16.0, 9.4), 2.3, stroke)
+          ..drawPath(Path()..moveTo(15.2, 14.4)..quadraticBezierTo(19.8, 14.6, 19.8, 19.2), stroke);
+
+      case AppIconRole.privacy:
+      case AppIconRole.verified:
+        final shield = Path()
+          ..moveTo(12.0, 3.8)
+          ..lineTo(18.8, 6.4)
+          ..lineTo(18.8, 11.4)
+          ..quadraticBezierTo(18.8, 16.6, 12.0, 20.2)
+          ..quadraticBezierTo(5.2, 16.6, 5.2, 11.4)
+          ..lineTo(5.2, 6.4)
+          ..close();
+        canvas
+          ..drawPath(shield, selected ? activeTint : softFill)
+          ..drawPath(shield, stroke);
+        if (role == AppIconRole.verified) {
+          canvas.drawPath(Path()..moveTo(8.8, 12.2)..lineTo(11.2, 14.6)..lineTo(15.6, 9.6), stroke);
+        } else {
+          canvas
+            ..drawCircle(const Offset(12.0, 9.6), 1.2, solidFill)
+            ..drawLine(const Offset(12.0, 12.0), const Offset(12.0, 15.6), stroke);
+        }
+
+      case AppIconRole.login:
+        _drawSquircleBox(canvas, 10.0, 4.4, 9.6, 15.2, 3.4, softFill);
+        _drawSquircleBox(canvas, 10.0, 4.4, 9.6, 15.2, 3.4, stroke);
+        canvas
+          ..drawLine(const Offset(4.2, 12.0), const Offset(14.4, 12.0), stroke)
+          ..drawPath(Path()..moveTo(11.0, 8.6)..lineTo(14.4, 12.0)..lineTo(11.0, 15.4), stroke);
+
+      case AppIconRole.logout:
+        _drawSquircleBox(canvas, 4.4, 4.4, 9.6, 15.2, 3.4, softFill);
+        _drawSquircleBox(canvas, 4.4, 4.4, 9.6, 15.2, 3.4, stroke);
+        canvas
+          ..drawLine(const Offset(10.0, 12.0), const Offset(19.6, 12.0), stroke)
+          ..drawPath(Path()..moveTo(16.2, 8.6)..lineTo(19.6, 12.0)..lineTo(16.2, 15.4), stroke);
+
+      case AppIconRole.cookie:
+        canvas
+          ..drawCircle(const Offset(12, 12), 8.0, selected ? activeTint : softFill)
+          ..drawCircle(const Offset(12, 12), 8.0, stroke)
+          ..drawCircle(const Offset(9.2, 9.4), 1.2, solidFill)
+          ..drawCircle(const Offset(14.4, 10.0), 1.2, solidFill)
+          ..drawCircle(const Offset(10.6, 14.6), 1.3, solidFill);
+
+      case AppIconRole.password:
+        _drawSquircleBox(canvas, 3.6, 7.6, 16.8, 8.8, 3.8, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.6, 7.6, 16.8, 8.8, 3.8, stroke);
+        for (final x in const [7.8, 12.0, 16.2]) {
+          canvas.drawCircle(Offset(x, 12.0), 1.3, solidFill);
+        }
+
+      case AppIconRole.recommend:
+        canvas
+          ..drawCircle(const Offset(12, 12), 8.2, selected ? activeTint : softFill)
+          ..drawCircle(const Offset(12, 12), 8.2, stroke);
+        final needle = Path()
+          ..moveTo(15.6, 8.4)
+          ..lineTo(13.4, 13.4)
+          ..lineTo(8.4, 15.6)
+          ..lineTo(10.6, 10.6)
+          ..close();
+        canvas
+          ..drawPath(needle, selected ? solidFill : softFill)
+          ..drawPath(needle, stroke);
+
+      case AppIconRole.hot:
+        final flame = Path()
+          ..moveTo(12.2, 3.8)
+          ..quadraticBezierTo(18.6, 8.8, 18.0, 14.2)
+          ..quadraticBezierTo(17.4, 19.6, 12.0, 19.8)
+          ..quadraticBezierTo(6.6, 19.6, 6.0, 14.2)
+          ..quadraticBezierTo(5.6, 10.4, 8.8, 8.2)
+          ..quadraticBezierTo(9.0, 11.4, 11.4, 11.2)
+          ..quadraticBezierTo(11.0, 7.6, 12.2, 3.8)
+          ..close();
+        canvas
+          ..drawPath(flame, selected ? solidFill : softFill)
+          ..drawPath(flame, stroke);
+
+      case AppIconRole.live:
+        _drawSquircleBox(canvas, 3.8, 6.0, 16.4, 12.2, 4.0, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.8, 6.0, 16.4, 12.2, 4.0, stroke);
+        canvas
+          ..drawCircle(const Offset(12, 12.1), 2.2, solidFill)
+          ..drawArc(const Rect.fromLTWH(8.0, 8.4, 8.0, 7.4), -math.pi * 0.25, math.pi * 0.5, false, stroke)
+          ..drawArc(const Rect.fromLTWH(8.0, 8.4, 8.0, 7.4), math.pi * 0.75, math.pi * 0.5, false, stroke);
+
+      case AppIconRole.video:
+        _drawSquircleBox(canvas, 3.6, 5.2, 16.8, 13.6, 4.4, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.6, 5.2, 16.8, 13.6, 4.4, stroke);
+        final tri = Path()..moveTo(10.0, 9.0)..lineTo(15.6, 12.0)..lineTo(10.0, 15.0)..close();
+        canvas.drawPath(tri, selected ? solidFill : stroke);
+
+      case AppIconRole.skipNext:
+        final tri = Path()..moveTo(6.2, 6.8)..lineTo(14.6, 12.0)..lineTo(6.2, 17.2)..close();
+        canvas
+          ..drawPath(tri, selected ? solidFill : softFill)
+          ..drawPath(tri, stroke)
+          ..drawLine(const Offset(17.4, 6.8), const Offset(17.4, 17.2), stroke);
+
+      case AppIconRole.skipPrev:
+        final tri = Path()..moveTo(17.8, 6.8)..lineTo(9.4, 12.0)..lineTo(17.8, 17.2)..close();
+        canvas
+          ..drawPath(tri, selected ? solidFill : softFill)
+          ..drawPath(tri, stroke)
+          ..drawLine(const Offset(6.6, 6.8), const Offset(6.6, 17.2), stroke);
+
+      case AppIconRole.repeat:
+        if (selected) _drawSquircleBox(canvas, 3.6, 5.4, 16.8, 13.2, 4.2, activeTint);
+        canvas
+          ..drawPath(Path()..moveTo(17.0, 5.4)..lineTo(19.6, 8.0)..lineTo(17.0, 10.6), stroke)
+          ..drawPath(Path()..moveTo(5.0, 11.4)..lineTo(5.0, 9.4)..quadraticBezierTo(5.0, 8.0, 6.8, 8.0)..lineTo(19.2, 8.0), stroke)
+          ..drawPath(Path()..moveTo(7.0, 13.4)..lineTo(4.4, 16.0)..lineTo(7.0, 18.6), stroke)
+          ..drawPath(Path()..moveTo(19.0, 12.6)..lineTo(19.0, 14.6)..quadraticBezierTo(19.0, 16.0, 17.2, 16.0)..lineTo(4.8, 16.0), stroke);
+
+      case AppIconRole.hdQuality:
+        _drawSquircleBox(canvas, 3.6, 5.4, 16.8, 13.2, 4.0, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.6, 5.4, 16.8, 13.2, 4.0, stroke);
+        canvas
+          ..drawLine(const Offset(7.2, 9.2), const Offset(7.2, 14.8), stroke)
+          ..drawLine(const Offset(10.6, 9.2), const Offset(10.6, 14.8), stroke)
+          ..drawLine(const Offset(7.2, 12.0), const Offset(10.6, 12.0), stroke)
+          ..drawPath(Path()..moveTo(13.6, 9.2)..lineTo(13.6, 14.8)..lineTo(15.6, 14.8)..arcToPoint(const Offset(15.6, 9.2), radius: const Radius.circular(2.8), clockwise: false)..close(), stroke);
+
+      case AppIconRole.experiment:
+        final flask = Path()
+          ..moveTo(9.8, 4.4)
+          ..lineTo(14.2, 4.4)
+          ..moveTo(10.4, 4.6)
+          ..lineTo(10.4, 9.4)
+          ..lineTo(6.0, 17.6)
+          ..quadraticBezierTo(5.4, 19.2, 7.2, 19.2)
+          ..lineTo(16.8, 19.2)
+          ..quadraticBezierTo(18.6, 19.2, 18.0, 17.6)
+          ..lineTo(13.6, 9.4)
+          ..lineTo(13.6, 4.6);
+        canvas
+          ..drawPath(flask, softFill)
+          ..drawPath(flask, stroke)
+          ..drawLine(const Offset(8.2, 14.8), const Offset(15.8, 14.8), stroke);
+
+      case AppIconRole.extension:
+        final cube = Path()
+          ..moveTo(12.0, 4.2)
+          ..lineTo(18.8, 8.0)
+          ..lineTo(18.8, 15.8)
+          ..lineTo(12.0, 19.6)
+          ..lineTo(5.2, 15.8)
+          ..lineTo(5.2, 8.0)
+          ..close();
+        canvas
+          ..drawPath(cube, selected ? activeTint : softFill)
+          ..drawPath(cube, stroke)
+          ..drawLine(const Offset(5.4, 8.2), const Offset(12.0, 12.0), stroke)
+          ..drawLine(const Offset(18.6, 8.2), const Offset(12.0, 12.0), stroke)
+          ..drawLine(const Offset(12.0, 12.0), const Offset(12.0, 19.4), stroke);
+
+      case AppIconRole.webdav:
+      case AppIconRole.storage:
+        _drawSquircleBox(canvas, 4.2, 4.6, 15.6, 6.2, 2.6, softFill);
+        _drawSquircleBox(canvas, 4.2, 4.6, 15.6, 6.2, 2.6, stroke);
+        _drawSquircleBox(canvas, 4.2, 13.2, 15.6, 6.2, 2.6, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 4.2, 13.2, 15.6, 6.2, 2.6, stroke);
+        canvas
+          ..drawCircle(const Offset(7.4, 7.7), 1.1, solidFill)
+          ..drawCircle(const Offset(7.4, 16.3), 1.1, solidFill);
+
+      case AppIconRole.cloud:
+        final cld = Path()
+          ..moveTo(7.4, 17.6)
+          ..arcToPoint(const Offset(6.8, 10.6), radius: const Radius.circular(3.5))
+          ..arcToPoint(const Offset(14.8, 8.8), radius: const Radius.circular(4.4))
+          ..arcToPoint(const Offset(16.6, 17.6), radius: const Radius.circular(3.6))
+          ..close();
+        canvas
+          ..drawPath(cld, selected ? activeTint : softFill)
+          ..drawPath(cld, stroke);
+
+      case AppIconRole.systemUpdate:
+        _drawSquircleBox(canvas, 4.4, 4.0, 15.2, 16.0, 4.2, softFill);
+        _drawSquircleBox(canvas, 4.4, 4.0, 15.2, 16.0, 4.2, stroke);
+        canvas
+          ..drawLine(const Offset(12, 8.0), const Offset(12, 15.4), stroke)
+          ..drawPath(Path()..moveTo(9.0, 12.6)..lineTo(12, 15.6)..lineTo(15.0, 12.6), stroke);
+
+      case AppIconRole.block:
+        canvas
+          ..drawCircle(const Offset(12, 12), 8.2, softFill)
+          ..drawCircle(const Offset(12, 12), 8.2, stroke)
+          ..drawLine(const Offset(6.4, 6.4), const Offset(17.6, 17.6), stroke);
+
+      case AppIconRole.speaker:
+      case AppIconRole.volumeLow:
+      case AppIconRole.volumeOff:
+        final spk = Path()
+          ..moveTo(4.6, 9.6)
+          ..lineTo(8.0, 9.6)
+          ..lineTo(12.6, 5.8)
+          ..lineTo(12.6, 18.2)
+          ..lineTo(8.0, 14.4)
+          ..lineTo(4.6, 14.4)
+          ..close();
+        canvas
+          ..drawPath(spk, selected ? solidFill : softFill)
+          ..drawPath(spk, stroke);
+        if (role == AppIconRole.volumeOff) {
+          canvas
+            ..drawLine(const Offset(15.4, 9.4), const Offset(19.8, 14.6), stroke)
+            ..drawLine(const Offset(19.8, 9.4), const Offset(15.4, 14.6), stroke);
+        } else {
+          canvas.drawArc(const Rect.fromLTWH(13.6, 9.0, 3.8, 6.0), -math.pi * 0.38, math.pi * 0.76, false, stroke);
+          if (role == AppIconRole.speaker) {
+            canvas.drawArc(const Rect.fromLTWH(14.8, 6.6, 5.4, 10.8), -math.pi * 0.38, math.pi * 0.76, false, stroke);
+          }
+        }
+
+      case AppIconRole.speakerGroup:
+        _drawSquircleBox(canvas, 5.8, 4.2, 12.4, 15.6, 3.8, softFill);
+        _drawSquircleBox(canvas, 5.8, 4.2, 12.4, 15.6, 3.8, stroke);
+        canvas
+          ..drawCircle(const Offset(12, 8.4), 1.4, solidFill)
+          ..drawCircle(const Offset(12, 14.4), 3.0, selected ? solidFill : stroke);
+
+      case AppIconRole.headphones:
+        canvas.drawArc(
+          const Rect.fromLTWH(4.8, 4.6, 14.4, 14.0),
+          math.pi,
+          math.pi,
+          false,
+          stroke,
+        );
+        _drawSquircleBox(canvas, 4.4, 12.2, 3.6, 6.4, 1.8, selected ? solidFill : stroke);
+        _drawSquircleBox(canvas, 16.0, 12.2, 3.6, 6.4, 1.8, selected ? solidFill : stroke);
+
+      case AppIconRole.music:
+        canvas
+          ..drawPath(Path()..moveTo(9.4, 16.6)..lineTo(9.4, 6.6)..lineTo(17.8, 5.0)..lineTo(17.8, 15.0), stroke)
+          ..drawCircle(const Offset(7.4, 17.0), 2.4, selected ? solidFill : stroke)
+          ..drawCircle(const Offset(15.8, 15.4), 2.4, selected ? solidFill : stroke);
+
+      case AppIconRole.soundbar:
+        canvas
+          ..drawLine(const Offset(5.4, 10.0), const Offset(5.4, 14.0), stroke)
+          ..drawLine(const Offset(9.8, 6.2), const Offset(9.8, 17.8), stroke)
+          ..drawLine(const Offset(14.2, 8.2), const Offset(14.2, 15.8), stroke)
+          ..drawLine(const Offset(18.6, 5.2), const Offset(18.6, 18.8), stroke);
+
+      case AppIconRole.screen:
+        _drawSquircleBox(canvas, 3.6, 5.0, 16.8, 11.4, 3.6, softFill);
+        _drawSquircleBox(canvas, 3.6, 5.0, 16.8, 11.4, 3.6, stroke);
+        canvas.drawLine(const Offset(8.5, 19.2), const Offset(15.5, 19.2), stroke);
+
+      case AppIconRole.expandFull:
+        canvas
+          ..drawPath(Path()..moveTo(14.4, 4.6)..lineTo(19.4, 4.6)..lineTo(19.4, 9.6), stroke)
+          ..drawLine(const Offset(13.6, 10.4), const Offset(19.2, 4.8), stroke)
+          ..drawPath(Path()..moveTo(9.6, 19.4)..lineTo(4.6, 19.4)..lineTo(4.6, 14.4), stroke)
+          ..drawLine(const Offset(10.4, 13.6), const Offset(4.8, 19.2), stroke);
+
+      case AppIconRole.compress:
+        canvas
+          ..drawPath(Path()..moveTo(14.0, 5.2)..lineTo(14.0, 10.0)..lineTo(18.8, 10.0), stroke)
+          ..drawLine(const Offset(19.4, 4.6), const Offset(14.2, 9.8), stroke)
+          ..drawPath(Path()..moveTo(10.0, 18.8)..lineTo(10.0, 14.0)..lineTo(5.2, 14.0), stroke)
+          ..drawLine(const Offset(4.6, 19.4), const Offset(9.8, 14.2), stroke);
+
+      case AppIconRole.rotateScreen:
+        _drawSquircleBox(canvas, 6.2, 7.2, 11.6, 9.6, 2.8, softFill);
+        _drawSquircleBox(canvas, 6.2, 7.2, 11.6, 9.6, 2.8, stroke);
+        canvas
+          ..drawArc(const Rect.fromLTWH(3.8, 3.8, 16.4, 16.4), -math.pi * 0.75, math.pi * 0.45, false, stroke)
+          ..drawArc(const Rect.fromLTWH(3.8, 3.8, 16.4, 16.4), math.pi * 0.25, math.pi * 0.45, false, stroke);
+
+      case AppIconRole.sleep:
+        final crescent = Path()
+          ..moveTo(14.4, 4.8)
+          ..arcToPoint(const Offset(19.0, 15.6), radius: const Radius.circular(6.8), clockwise: false)
+          ..arcToPoint(const Offset(14.4, 4.8), radius: const Radius.circular(8.0), largeArc: true)
+          ..close();
+        canvas
+          ..drawPath(crescent, selected ? activeTint : softFill)
+          ..drawPath(crescent, stroke);
+
+      case AppIconRole.openExternal:
+        _drawSquircleBox(canvas, 4.2, 6.8, 13.0, 13.0, 3.8, softFill);
+        _drawSquircleBox(canvas, 4.2, 6.8, 13.0, 13.0, 3.8, stroke);
+        canvas
+          ..drawPath(Path()..moveTo(13.6, 4.6)..lineTo(19.4, 4.6)..lineTo(19.4, 10.4), stroke)
+          ..drawLine(const Offset(11.6, 12.4), const Offset(19.2, 4.8), stroke);
+
+      case AppIconRole.archive:
+        _drawSquircleBox(canvas, 3.8, 4.8, 16.4, 4.6, 1.8, softFill);
+        _drawSquircleBox(canvas, 3.8, 4.8, 16.4, 4.6, 1.8, stroke);
+        _drawSquircleBox(canvas, 5.2, 9.4, 13.6, 10.0, 3.0, selected ? activeTint : stroke);
+        if (selected) _drawSquircleBox(canvas, 5.2, 9.4, 13.6, 10.0, 3.0, stroke);
+        canvas.drawLine(const Offset(9.6, 13.2), const Offset(14.4, 13.2), stroke);
+
+      case AppIconRole.pin:
+        final head = Path()
+          ..moveTo(9.0, 4.6)
+          ..lineTo(15.0, 4.6)
+          ..lineTo(14.2, 10.8)
+          ..lineTo(17.4, 14.0)
+          ..lineTo(6.6, 14.0)
+          ..lineTo(9.8, 10.8)
+          ..close();
+        canvas
+          ..drawPath(head, selected ? solidFill : softFill)
+          ..drawPath(head, stroke)
+          ..drawLine(const Offset(12.0, 14.0), const Offset(12.0, 19.6), stroke);
+
+      case AppIconRole.tag:
+        canvas
+          ..drawLine(const Offset(8.8, 4.6), const Offset(7.2, 19.4), stroke)
+          ..drawLine(const Offset(15.8, 4.6), const Offset(14.2, 19.4), stroke)
+          ..drawLine(const Offset(4.8, 9.4), const Offset(19.2, 9.4), stroke)
+          ..drawLine(const Offset(4.4, 14.6), const Offset(18.8, 14.6), stroke);
+
+      case AppIconRole.gift:
+        _drawSquircleBox(canvas, 4.4, 8.4, 15.2, 11.2, 3.4, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 4.4, 8.4, 15.2, 11.2, 3.4, stroke);
+        canvas
+          ..drawLine(const Offset(12.0, 8.4), const Offset(12.0, 19.6), stroke)
+          ..drawLine(const Offset(4.6, 12.2), const Offset(19.4, 12.2), stroke)
+          ..drawArc(const Rect.fromLTWH(7.2, 4.4, 4.8, 4.0), 0, math.pi * 2, false, stroke)
+          ..drawArc(const Rect.fromLTWH(12.0, 4.4, 4.8, 4.0), 0, math.pi * 2, false, stroke);
+
+      case AppIconRole.ticket:
+        _drawSquircleBox(canvas, 3.6, 6.2, 16.8, 11.6, 3.4, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.6, 6.2, 16.8, 11.6, 3.4, stroke);
+        canvas
+          ..drawLine(const Offset(14.2, 7.6), const Offset(14.2, 10.2), stroke)
+          ..drawLine(const Offset(14.2, 13.8), const Offset(14.2, 16.4), stroke);
+
+      case AppIconRole.shipping:
+        _drawSquircleBox(canvas, 3.8, 6.2, 11.0, 9.8, 2.8, softFill);
+        _drawSquircleBox(canvas, 3.8, 6.2, 11.0, 9.8, 2.8, stroke);
+        canvas
+          ..drawPath(Path()..moveTo(14.8, 8.8)..lineTo(18.4, 8.8)..lineTo(20.2, 11.8)..lineTo(20.2, 16.0)..lineTo(14.8, 16.0), stroke)
+          ..drawCircle(const Offset(7.4, 17.6), 1.7, solidFill)
+          ..drawCircle(const Offset(17.0, 17.6), 1.7, solidFill);
+
+      case AppIconRole.shortVideo:
+        _drawSquircleBox(canvas, 5.4, 3.8, 13.2, 16.4, 4.2, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 5.4, 3.8, 13.2, 16.4, 4.2, stroke);
+        canvas.drawPath(Path()..moveTo(10.2, 9.2)..lineTo(15.0, 12.0)..lineTo(10.2, 14.8)..close(), solidFill);
+
+      case AppIconRole.trending:
+        canvas.drawPath(
+          Path()
+            ..moveTo(4.2, 16.4)
+            ..lineTo(9.4, 11.2)
+            ..lineTo(12.8, 14.2)
+            ..lineTo(19.2, 7.6)
+            ..moveTo(14.8, 7.4)
+            ..lineTo(19.4, 7.4)
+            ..lineTo(19.4, 12.0),
+          stroke,
+        );
+
+      case AppIconRole.multitask:
+        _drawSquircleBox(canvas, 3.8, 4.8, 16.4, 14.4, 4.0, softFill);
+        _drawSquircleBox(canvas, 3.8, 4.8, 16.4, 14.4, 4.0, stroke);
+        canvas
+          ..drawLine(const Offset(10.6, 5.0), const Offset(10.6, 19.0), stroke)
+          ..drawLine(const Offset(10.6, 11.6), const Offset(20.0, 11.6), stroke);
+
+      case AppIconRole.dock:
+        _drawSquircleBox(canvas, 3.8, 4.8, 16.4, 14.4, 4.0, softFill);
+        _drawSquircleBox(canvas, 3.8, 4.8, 16.4, 14.4, 4.0, stroke);
+        canvas.drawLine(const Offset(4.0, 14.4), const Offset(20.0, 14.4), stroke);
+
+      case AppIconRole.qrCode:
+        for (final p in const [(4.6, 4.6), (13.4, 4.6), (4.6, 13.4)]) {
+          _drawSquircleBox(canvas, p.$1, p.$2, 6.0, 6.0, 1.8, stroke);
+        }
+        _drawSquircleBox(canvas, 13.8, 13.8, 5.4, 5.4, 1.6, solidFill);
+
+      case AppIconRole.qrScanner:
+        for (final p in const [
+          [4.6, 8.4, 4.6, 4.6, 8.4, 4.6],
+          [15.6, 4.6, 19.4, 4.6, 19.4, 8.4],
+          [4.6, 15.6, 4.6, 19.4, 8.4, 19.4],
+          [15.6, 19.4, 19.4, 19.4, 19.4, 15.6],
+        ]) {
+          canvas.drawPath(Path()..moveTo(p[0], p[1])..lineTo(p[2], p[3])..lineTo(p[4], p[5]), stroke);
+        }
+        canvas.drawLine(const Offset(6.2, 12.0), const Offset(17.8, 12.0), stroke);
+
+      case AppIconRole.link:
+        _drawSquircleBox(canvas, 4.0, 8.8, 9.2, 6.4, 3.2, stroke);
+        _drawSquircleBox(canvas, 10.8, 8.8, 9.2, 6.4, 3.2, stroke);
+
+      case AppIconRole.keyboard:
+        _drawSquircleBox(canvas, 3.4, 6.4, 17.2, 11.2, 3.6, softFill);
+        _drawSquircleBox(canvas, 3.4, 6.4, 17.2, 11.2, 3.6, stroke);
+        for (final x in const [7.2, 10.4, 13.6, 16.8]) {
+          canvas.drawCircle(Offset(x, 10.2), 0.9, solidFill);
+        }
+        canvas.drawLine(const Offset(7.6, 14.4), const Offset(16.4, 14.4), stroke);
+
+      case AppIconRole.mouse:
+        _drawSquircleBox(canvas, 7.0, 4.0, 10.0, 16.0, 5.0, softFill);
+        _drawSquircleBox(canvas, 7.0, 4.0, 10.0, 16.0, 5.0, stroke);
+        canvas.drawLine(const Offset(12.0, 7.2), const Offset(12.0, 10.6), stroke);
+
+      case AppIconRole.gesture:
+        canvas
+          ..drawCircle(const Offset(12, 9.5), 4.6, selected ? activeTint : softFill)
+          ..drawCircle(const Offset(12, 9.5), 2.4, solidFill)
+          ..drawArc(const Rect.fromLTWH(5.8, 3.4, 12.4, 12.2), math.pi * 0.95, math.pi * 1.1, false, stroke)
+          ..drawLine(const Offset(12.0, 12.0), const Offset(12.0, 19.2), stroke);
+
+      case AppIconRole.vibration:
+        _drawSquircleBox(canvas, 7.4, 4.4, 9.2, 15.2, 3.2, softFill);
+        _drawSquircleBox(canvas, 7.4, 4.4, 9.2, 15.2, 3.2, stroke);
+        canvas
+          ..drawLine(const Offset(4.4, 8.0), const Offset(4.4, 16.0), stroke)
+          ..drawLine(const Offset(19.6, 8.0), const Offset(19.6, 16.0), stroke);
+
+      case AppIconRole.network:
+        canvas
+          ..drawArc(const Rect.fromLTWH(3.6, 5.4, 16.8, 16.8), -math.pi * 0.78, math.pi * 0.56, false, stroke)
+          ..drawArc(const Rect.fromLTWH(6.8, 8.8, 10.4, 10.4), -math.pi * 0.78, math.pi * 0.56, false, stroke)
+          ..drawCircle(const Offset(12.0, 17.4), 1.5, solidFill);
+
+      case AppIconRole.wifiTethering:
+        canvas
+          ..drawCircle(const Offset(12, 12), 2.2, solidFill)
+          ..drawArc(const Rect.fromLTWH(6.8, 6.8, 10.4, 10.4), math.pi * 0.72, math.pi * 0.56, false, stroke)
+          ..drawArc(const Rect.fromLTWH(6.8, 6.8, 10.4, 10.4), -math.pi * 0.28, math.pi * 0.56, false, stroke)
+          ..drawArc(const Rect.fromLTWH(4.0, 4.0, 16.0, 16.0), math.pi * 0.72, math.pi * 0.56, false, stroke)
+          ..drawArc(const Rect.fromLTWH(4.0, 4.0, 16.0, 16.0), -math.pi * 0.28, math.pi * 0.56, false, stroke);
+
+      case AppIconRole.memory:
+        _drawSquircleBox(canvas, 6.4, 6.4, 11.2, 11.2, 3.0, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 6.4, 6.4, 11.2, 11.2, 3.0, stroke);
+        _drawSquircleBox(canvas, 9.6, 9.6, 4.8, 4.8, 1.4, solidFill);
+        for (final p in const [9.2, 14.8]) {
+          canvas
+            ..drawLine(Offset(p, 3.8), Offset(p, 6.4), stroke)
+            ..drawLine(Offset(p, 17.6), Offset(p, 20.2), stroke)
+            ..drawLine(Offset(3.8, p), Offset(6.4, p), stroke)
+            ..drawLine(Offset(17.6, p), Offset(20.2, p), stroke);
+        }
+
+      case AppIconRole.terminal:
+        _drawSquircleBox(canvas, 3.6, 4.8, 16.8, 14.4, 4.2, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.6, 4.8, 16.8, 14.4, 4.2, stroke);
+        canvas
+          ..drawPath(Path()..moveTo(7.4, 9.2)..lineTo(10.6, 12.0)..lineTo(7.4, 14.8), stroke)
+          ..drawLine(const Offset(12.2, 14.8), const Offset(16.8, 14.8), stroke);
+
+      case AppIconRole.translate:
+        canvas
+          ..drawLine(const Offset(4.8, 7.6), const Offset(12.4, 7.6), stroke)
+          ..drawLine(const Offset(8.6, 5.2), const Offset(8.6, 7.6), stroke)
+          ..drawPath(Path()..moveTo(10.8, 7.6)..quadraticBezierTo(9.4, 12.6, 5.4, 14.8)..moveTo(7.0, 10.4)..lineTo(11.6, 14.4), stroke)
+          ..drawPath(Path()..moveTo(13.2, 18.8)..lineTo(16.2, 11.2)..lineTo(19.2, 18.8)..moveTo(14.2, 16.2)..lineTo(18.2, 16.2), stroke);
+
+      case AppIconRole.fontScale:
+        canvas
+          ..drawLine(const Offset(4.6, 6.8), const Offset(14.4, 6.8), stroke)
+          ..drawLine(const Offset(9.5, 6.8), const Offset(9.5, 18.0), stroke)
+          ..drawLine(const Offset(14.0, 11.8), const Offset(19.6, 11.8), stroke)
+          ..drawLine(const Offset(16.8, 11.8), const Offset(16.8, 18.0), stroke);
+
+      case AppIconRole.listToc:
+        for (final y in const [7.2, 12.0, 16.8]) {
+          canvas
+            ..drawCircle(Offset(5.8, y), 1.25, solidFill)
+            ..drawLine(Offset(9.4, y), Offset(18.8, y), stroke);
+        }
+
+      case AppIconRole.location:
+        final loc = Path()
+          ..moveTo(12, 19.6)
+          ..quadraticBezierTo(18.0, 14.0, 18.0, 9.6)
+          ..arcToPoint(const Offset(6.0, 9.6), radius: const Radius.circular(6.0), clockwise: false)
+          ..quadraticBezierTo(6.0, 14.0, 12, 19.6)
+          ..close();
+        canvas
+          ..drawPath(loc, selected ? activeTint : softFill)
+          ..drawPath(loc, stroke)
+          ..drawCircle(const Offset(12, 9.6), 2.2, solidFill);
+
+      case AppIconRole.publicWeb:
+        canvas
+          ..drawCircle(const Offset(12, 12), 8.2, softFill)
+          ..drawCircle(const Offset(12, 12), 8.2, stroke)
+          ..drawOval(const Rect.fromLTWH(8.6, 3.8, 6.8, 16.4), stroke)
+          ..drawLine(const Offset(4.0, 12.0), const Offset(20.0, 12.0), stroke);
+
+      case AppIconRole.bolt:
+        final b = Path()
+          ..moveTo(13.2, 4.0)
+          ..lineTo(6.4, 13.0)
+          ..lineTo(11.6, 13.0)
+          ..lineTo(10.8, 20.0)
+          ..lineTo(17.6, 11.0)
+          ..lineTo(12.4, 11.0)
+          ..close();
+        canvas
+          ..drawPath(b, selected ? solidFill : softFill)
+          ..drawPath(b, stroke);
+
+      case AppIconRole.emoji:
+        canvas
+          ..drawCircle(const Offset(12, 12), 8.2, selected ? activeTint : softFill)
+          ..drawCircle(const Offset(12, 12), 8.2, stroke)
+          ..drawCircle(const Offset(9.2, 10.0), 1.15, solidFill)
+          ..drawCircle(const Offset(14.8, 10.0), 1.15, solidFill)
+          ..drawArc(const Rect.fromLTWH(8.2, 11.2, 7.6, 5.0), 0.2, math.pi - 0.4, false, stroke);
+
+      case AppIconRole.badge:
+        canvas
+          ..drawCircle(const Offset(12, 9.4), 5.2, selected ? activeTint : softFill)
+          ..drawCircle(const Offset(12, 9.4), 5.2, stroke)
+          ..drawPath(Path()..moveTo(9.2, 13.8)..lineTo(8.2, 19.8)..lineTo(12, 17.8)..lineTo(15.8, 19.8)..lineTo(14.8, 13.8), stroke);
+
+      case AppIconRole.lightbulb:
+        canvas
+          ..drawArc(const Rect.fromLTWH(6.5, 4.2, 11.0, 11.0), math.pi * 0.72, math.pi * 1.56, false, stroke)
+          ..drawLine(const Offset(9.2, 16.5), const Offset(14.8, 16.5), stroke)
+          ..drawLine(const Offset(10.0, 19.2), const Offset(14.0, 19.2), stroke);
+
+      case AppIconRole.bug:
+        _drawSquircleBox(canvas, 7.4, 8.0, 9.2, 10.8, 4.5, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 7.4, 8.0, 9.2, 10.8, 4.5, stroke);
+        canvas
+          ..drawLine(const Offset(4.5, 11.0), const Offset(7.4, 11.5), stroke)
+          ..drawLine(const Offset(16.6, 11.5), const Offset(19.5, 11.0), stroke)
+          ..drawLine(const Offset(4.8, 15.2), const Offset(7.5, 15.0), stroke)
+          ..drawLine(const Offset(16.5, 15.0), const Offset(19.2, 15.2), stroke);
+
+      case AppIconRole.hub:
+        canvas
+          ..drawCircle(const Offset(12, 12), 2.5, solidFill)
+          ..drawCircle(const Offset(5.5, 6.5), 1.9, stroke)
+          ..drawCircle(const Offset(18.5, 6.5), 1.9, stroke)
+          ..drawCircle(const Offset(12, 19.0), 1.9, stroke)
+          ..drawLine(const Offset(10.2, 10.2), const Offset(6.8, 7.6), stroke)
+          ..drawLine(const Offset(13.8, 10.2), const Offset(17.2, 7.6), stroke)
+          ..drawLine(const Offset(12, 14.5), const Offset(12, 17.1), stroke);
+
+      case AppIconRole.swap:
+        canvas
+          ..drawLine(const Offset(5.4, 8.8), const Offset(18.6, 8.8), stroke)
+          ..drawPath(Path()..moveTo(15.2, 5.8)..lineTo(18.6, 8.8)..lineTo(15.2, 11.8), stroke)
+          ..drawLine(const Offset(5.4, 15.2), const Offset(18.6, 15.2), stroke)
+          ..drawPath(Path()..moveTo(8.8, 12.2)..lineTo(5.4, 15.2)..lineTo(8.8, 18.2), stroke);
+
+      case AppIconRole.checkboxChecked:
+        _drawSquircleBox(canvas, 4.4, 4.4, 15.2, 15.2, 4.6, activeTint);
+        _drawSquircleBox(canvas, 4.4, 4.4, 15.2, 15.2, 4.6, stroke);
+        canvas.drawPath(Path()..moveTo(8.0, 12.2)..lineTo(11.0, 15.0)..lineTo(16.0, 9.2), stroke);
+
+      case AppIconRole.radioChecked:
+        canvas
+          ..drawCircle(const Offset(12, 12), 8.2, stroke)
+          ..drawCircle(const Offset(12, 12), 4.2, solidFill);
+
+      case AppIconRole.doc:
+        final docPath = Path()
+          ..moveTo(6.2, 4.2)
+          ..lineTo(14.4, 4.2)
+          ..lineTo(18.2, 8.0)
+          ..lineTo(18.2, 19.8)
+          ..lineTo(6.2, 19.8)
+          ..close();
+        canvas
+          ..drawPath(docPath, selected ? activeTint : softFill)
+          ..drawPath(docPath, stroke)
+          ..drawLine(const Offset(9.0, 11.2), const Offset(15.4, 11.2), stroke)
+          ..drawLine(const Offset(9.0, 14.8), const Offset(15.4, 14.8), stroke);
+
+      case AppIconRole.image:
+        _drawSquircleBox(canvas, 4.0, 5.0, 16.0, 14.0, 4.0, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 4.0, 5.0, 16.0, 14.0, 4.0, stroke);
+        canvas
+          ..drawCircle(const Offset(8.6, 9.4), 1.4, solidFill)
+          ..drawPath(Path()..moveTo(5.2, 16.8)..lineTo(10.2, 12.2)..lineTo(13.5, 15.2)..lineTo(15.8, 13.0)..lineTo(19.0, 16.8), stroke);
+
+      case AppIconRole.camera:
+        _drawSquircleBox(canvas, 3.8, 7.2, 16.4, 11.6, 3.8, selected ? activeTint : softFill);
+        _drawSquircleBox(canvas, 3.8, 7.2, 16.4, 11.6, 3.8, stroke);
+        canvas
+          ..drawPath(Path()..moveTo(8.5, 7.2)..lineTo(10.0, 4.8)..lineTo(14.0, 4.8)..lineTo(15.5, 7.2), stroke)
+          ..drawCircle(const Offset(12, 13.0), 3.0, selected ? solidFill : stroke);
     }
 
     canvas.restore();
@@ -3588,6 +4456,7 @@ class _FluentGlyphPainter extends CustomPainter {
         _drawStar4(canvas, const Offset(17.8, 6.2), 1.8, fill);
 
       case AppIconRole.themeSystem:
+        if (selected) canvas.drawCircle(const Offset(12, 12), 7.8, softFill);
         canvas
           ..drawCircle(const Offset(12, 12), 7.8, stroke)
           ..drawArc(
@@ -3651,8 +4520,12 @@ class _FluentGlyphPainter extends CustomPainter {
         }
 
       case AppIconRole.palette:
-        _drawRoundedBox(canvas, 4, 4, 7.2, 16, 1.8, softFill);
+        _drawRoundedBox(canvas, 4, 4, 7.2, 16, 1.8, selected ? fill : softFill);
         _drawRoundedBox(canvas, 4, 4, 7.2, 16, 1.8, stroke);
+        if (selected) {
+          _drawRoundedBox(canvas, 13, 4, 7, 7, 1.8, softFill);
+          _drawRoundedBox(canvas, 13, 13, 7, 7, 1.8, softFill);
+        }
         _drawRoundedBox(canvas, 13, 4, 7, 7, 1.8, stroke);
         _drawRoundedBox(canvas, 13, 13, 7, 7, 1.8, stroke);
 
@@ -3954,6 +4827,7 @@ class _FluentGlyphPainter extends CustomPainter {
           );
 
       case AppIconRole.video:
+        if (selected) _drawRoundedBox(canvas, 3.5, 5.2, 17, 12.2, 2, softFill);
         _drawRoundedBox(canvas, 3.5, 5.2, 17, 12.2, 2, stroke);
         final tri = Path()
           ..moveTo(10.2, 8.8)
@@ -4014,6 +4888,7 @@ class _FluentGlyphPainter extends CustomPainter {
           );
 
       case AppIconRole.repeat:
+        if (selected) _drawRoundedBox(canvas, 3.6, 4.4, 16.8, 15.2, 2.4, softFill);
         canvas
           ..drawPath(
             Path()
@@ -5146,6 +6021,7 @@ class _FluentGlyphPainter extends CustomPainter {
         }
 
       case AppIconRole.terminal:
+        if (selected) _drawRoundedBox(canvas, 3.8, 5.0, 16.4, 14.0, 2.0, softFill);
         _drawRoundedBox(canvas, 3.8, 5.0, 16.4, 14.0, 2.0, stroke);
         canvas
           ..drawPath(
@@ -5260,6 +6136,7 @@ class _FluentGlyphPainter extends CustomPainter {
         canvas.drawCircle(const Offset(15.2, 12.0), 1.0, fill);
 
       case AppIconRole.coin:
+        if (selected) canvas.drawCircle(const Offset(12, 12), 8.2, softFill);
         canvas
           ..drawCircle(const Offset(12, 12), 8.2, stroke)
           ..drawCircle(const Offset(12, 12), 3.4, selected ? fill : stroke);

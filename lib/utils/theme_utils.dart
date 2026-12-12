@@ -618,18 +618,10 @@ abstract final class ThemeUtils {
             (s) => s.contains(WidgetState.selected)
                 ? effectiveScheme.primary
                 : (isDark
-                      ? const Color(0xFF393940)
+                      ? const Color(0xFF434343)
                       : const Color(0xFFDCDCE2)),
           ),
-          thumbIcon: WidgetStateProperty<Icon?>.fromMap(
-            <WidgetStatesConstraint, Icon?>{
-              WidgetState.selected: Icon(
-                AppThemeIcons.cupertinoFor(AppIconRole.check),
-                color: effectiveScheme.primary,
-              ),
-              WidgetState.any: null,
-            },
-          ),
+          thumbIcon: const WidgetStatePropertyAll(null),
         ),
         UiDesignStyle.fluent => SwitchThemeData(
           padding: .zero,

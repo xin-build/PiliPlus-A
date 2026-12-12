@@ -9,7 +9,9 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dart';
 import 'package:PiliPlus/pages/whisper/widgets/item.dart';
 import 'package:PiliPlus/pages/whisper_secondary/controller.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/extension/three_dot_ext.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,7 +52,8 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
       Obx(() {
         final threeDotItems = _controller.threeDotItems.value;
         if (threeDotItems != null && threeDotItems.isNotEmpty) {
-          return PopupMenuButton(
+          return DesignPopupMenuButton(
+            icon: const DesignThemeIcon(role: AppIconRole.more, size: 20),
             itemBuilder: (context) {
               return threeDotItems
                   .map(

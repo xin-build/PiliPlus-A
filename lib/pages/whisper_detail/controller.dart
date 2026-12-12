@@ -111,35 +111,38 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
     _isSending = true;
     feedBack();
     SmartDialog.dismiss();
-    if (!account.isLogin) {
-      SmartDialog.showToast('请先登录');
-      return;
-    }
-    final res = await ImGrpc.sendMsg(
-      senderUid: account.mid,
-      receiverId: mid!,
-      content: msgType == .EN_MSG_TYPE_DRAW_BACK
-          ? message!
-          : jsonEncode(picMsg ?? {"content": message!}),
-      msgType:
-          msgType ?? (picMsg != null ? .EN_MSG_TYPE_PIC : .EN_MSG_TYPE_TEXT),
-    );
-    SmartDialog.dismiss();
-    if (res.isSuccess) {
-      if (msgType == .EN_MSG_TYPE_DRAW_BACK) {
-        loadingState
-          ..value.data![index!].msgStatus = 1
-          ..refresh();
-        SmartDialog.showToast('撤回成功');
-      } else {
-        onRefresh();
-        onClearText();
-        SmartDialog.showToast('发送成功');
+    try {
+      if (!account.isLogin) {
+        SmartDialog.showToast('请先登录');
+        return;
       }
-    } else {
-      res.toast();
+      final res = await ImGrpc.sendMsg(
+        senderUid: account.mid,
+        receiverId: mid!,
+        content: msgType == .EN_MSG_TYPE_DRAW_BACK
+            ? message!
+            : jsonEncode(picMsg ?? {"content": message!}),
+        msgType:
+            msgType ?? (picMsg != null ? .EN_MSG_TYPE_PIC : .EN_MSG_TYPE_TEXT),
+      );
+      SmartDialog.dismiss();
+      if (res.isSuccess) {
+        if (msgType == .EN_MSG_TYPE_DRAW_BACK) {
+          loadingState
+            ..value.data![index!].msgStatus = 1
+            ..refresh();
+          SmartDialog.showToast('撤回成功');
+        } else {
+          onRefresh();
+          onClearText();
+          SmartDialog.showToast('发送成功');
+        }
+      } else {
+        res.toast();
+      }
+    } finally {
+      _isSending = false;
     }
-    _isSending = false;
   }
 
   @override

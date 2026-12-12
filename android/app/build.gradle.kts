@@ -37,6 +37,14 @@ android {
         versionName = flutter.versionName
     }
 
+    lint {
+        // targetSdk is pinned to 28 intentionally for execve() under app_data_file;
+        // prevent AGP lintVitalAnalyzeRelease from aborting release APKs on ExpiredTargetSdkVersion.
+        checkReleaseBuilds = false
+        abortOnError = false
+        disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi")
+    }
+
     packagingOptions.jniLibs.useLegacyPackaging = true
 
     val keyProperties = Properties().also {

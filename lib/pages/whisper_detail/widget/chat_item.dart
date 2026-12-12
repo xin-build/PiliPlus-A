@@ -16,17 +16,21 @@ import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
-class ChatItem extends StatelessWidget {
+class ChatItem extends StatefulWidget {
   static MsgType msgTypeFromValue(int value) {
     return MsgType.valueOf(value) ?? MsgType.EN_INVALID_MSG_TYPE;
   }
@@ -38,6 +42,7 @@ class ChatItem extends StatelessWidget {
     required this.onLongPress,
     required this.onSecondaryTapUp,
     required this.isOwner,
+    this.showTimeHeader = true,
   });
 
   final Msg item;
@@ -45,6 +50,20 @@ class ChatItem extends StatelessWidget {
   final VoidCallback onLongPress;
   final GestureTapUpCallback? onSecondaryTapUp;
   final bool isOwner;
+  final bool showTimeHeader;
+
+  @override
+  State<ChatItem> createState() => _ChatItemState();
+}
+
+class _ChatItemState extends State<ChatItem> {
+  bool _hovered = false;
+
+  Msg get item => widget.item;
+  List<EmotionInfo>? get eInfos => widget.eInfos;
+  VoidCallback get onLongPress => widget.onLongPress;
+  GestureTapUpCallback? get onSecondaryTapUp => widget.onSecondaryTapUp;
+  bool get isOwner => widget.isOwner;
 
   // 消息来源
   // enum MsgSource {
@@ -62,9 +81,11 @@ class ChatItem extends StatelessWidget {
     // }
 
     late final ThemeData theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
     late final Color textColor = isOwner
-        ? theme.colorScheme.onSecondaryContainer
-        : theme.colorScheme.onSurface;
+        ? (tokens.isFluent ? cs.onSurface : cs.onPrimaryContainer)
+        : cs.onSurface;
     late final dynamic content = jsonDecode(item.content);
 
     Widget child = messageContent(
@@ -82,75 +103,188 @@ class ChatItem extends StatelessWidget {
         msgType == 16;
 
     if (!isSystem) {
-      final isPic = msgType == MsgType.EN_MSG_TYPE_PIC.value; // 图片
-      child = Row(
-        mainAxisAlignment: isOwner ? .end : .start,
-        children: [
-          Container(
-            constraints: const BoxConstraints(maxWidth: 300.0),
-            decoration: BoxDecoration(
+      final isPic = msgType == MsgType.EN_MSG_TYPE_PIC.value;
+      final String? copyableText = (content is Map && content['content'] is String)
+          ? content['content'] as String
+          : null;
+      final bubbleBg = isOwner
+          ? (tokens.isFluent
+                ? Color.alphaBlend(
+                    cs.primary.withValues(alpha: theme.brightness == Brightness.dark ? 0.22 : 0.14),
+                    tokens.cardColor,
+                  )
+                : cs.primaryContainer.withValues(alpha: 0.9))
+          : (tokens.isMaterial ? cs.surfaceContainerHighest : tokens.cardColor);
+      final bubbleRadius = tokens.isFluent
+          ? BorderRadius.only(
+              topLeft: const Radius.circular(8),
+              topRight: const Radius.circular(8),
+              bottomLeft: Radius.circular(isOwner ? 8 : 3),
+              bottomRight: Radius.circular(isOwner ? 3 : 8),
+            )
+          : BorderRadius.only(
+              topLeft: const Radius.circular(16),
+              topRight: const Radius.circular(16),
+              bottomLeft: Radius.circular(isOwner ? 16 : 5),
+              bottomRight: Radius.circular(isOwner ? 5 : 16),
+            );
+      final bubbleBorder = tokens.isFluent
+          ? Border.all(
               color: isOwner
-                  ? theme.colorScheme.secondaryContainer
-                  : theme.colorScheme.onInverseSurface,
-              borderRadius: isOwner
-                  ? const .only(
-                      topLeft: .circular(16),
-                      topRight: .circular(16),
-                      bottomLeft: .circular(16),
-                      bottomRight: .circular(6),
-                    )
-                  : const .only(
-                      topLeft: .circular(16),
-                      topRight: .circular(16),
-                      bottomLeft: .circular(6),
-                      bottomRight: .circular(16),
+                  ? cs.primary.withValues(alpha: 0.36)
+                  : tokens.hairlineColor,
+            )
+          : (tokens.isMiuix && !isOwner
+                ? Border.all(
+                    color: tokens.hairlineColor.withValues(alpha: 0.65),
+                    width: 0.5,
+                  )
+                : null);
+
+      final hoverActions = PlatformUtils.isDesktop
+          ? AnimatedOpacity(
+              duration: const Duration(milliseconds: 120),
+              opacity: _hovered ? 1.0 : 0.0,
+              child: IgnorePointer(
+                ignoring: !_hovered,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.elevatedFillColor.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(tokens.controlRadius),
+                      border: Border.all(color: tokens.hairlineColor),
                     ),
-            ),
-            padding: isPic
-                ? const .only(top: 8, bottom: 6, left: 8, right: 8)
-                : const .only(top: 8, bottom: 6, left: 12, right: 12),
-            child: Column(
-              crossAxisAlignment: isOwner ? .end : .start,
-              children: [
-                child,
-                isPic ? const SizedBox(height: 7) : const SizedBox(height: 2),
-                if (item.msgStatus == 1)
-                  Text(
-                    '  已撤回',
-                    style: theme.textTheme.labelSmall!.copyWith(
-                      color: theme.colorScheme.onErrorContainer,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (copyableText != null && copyableText.isNotEmpty)
+                          IconButton(
+                            tooltip: '复制文本',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 28,
+                              height: 28,
+                            ),
+                            padding: EdgeInsets.zero,
+                            icon: DesignThemeIcon(
+                              role: AppIconRole.copy,
+                              size: 14,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: copyableText));
+                              SmartDialog.showToast('已复制消息');
+                            },
+                          ),
+                        IconButton(
+                          tooltip: isOwner ? '更多 / 撤回' : '更多 / 举报',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 28,
+                            height: 28,
+                          ),
+                          padding: EdgeInsets.zero,
+                          icon: DesignThemeIcon(
+                            role: AppIconRole.more,
+                            size: 14,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          onPressed: onLongPress,
+                        ),
+                      ],
                     ),
                   ),
-                if (item.msgSource >= 8 && item.msgSource <= 11) ...[
-                  Divider(
-                    height: 10,
-                    thickness: 1,
-                    color: theme.colorScheme.outline.withValues(alpha: 0.2),
-                  ),
-                  Text(
-                    '此条消息为自动回复',
-                    style: theme.textTheme.labelMedium!.copyWith(
-                      color: theme.colorScheme.outline,
-                    ),
+                ),
+              ),
+            )
+          : const SizedBox.shrink();
+
+      final bubble = Container(
+        constraints: const BoxConstraints(maxWidth: 340.0),
+        decoration: BoxDecoration(
+          color: bubbleBg,
+          borderRadius: bubbleRadius,
+          border: bubbleBorder,
+          boxShadow: tokens.isFluent
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1.5),
                   ),
                 ],
-              ],
-            ),
-          ),
-        ],
+        ),
+        padding: isPic
+            ? const .only(top: 7, bottom: 6, left: 7, right: 7)
+            : const .only(top: 9, bottom: 7, left: 13, right: 13),
+        child: Column(
+          crossAxisAlignment: isOwner ? .end : .start,
+          children: [
+            child,
+            isPic ? const SizedBox(height: 6) : const SizedBox(height: 2),
+            if (item.msgStatus == 1)
+              Text(
+                '已撤回',
+                style: theme.textTheme.labelSmall!.copyWith(
+                  color: cs.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            if (item.msgSource >= 8 && item.msgSource <= 11) ...[
+              Divider(
+                height: 10,
+                thickness: 0.8,
+                color: cs.outline.withValues(alpha: 0.2),
+              ),
+              Text(
+                '此条消息为自动回复',
+                style: theme.textTheme.labelSmall!.copyWith(
+                  color: cs.outline,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+
+      child = MouseRegion(
+        onEnter: (_) {
+          if (!_hovered) setState(() => _hovered = true);
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
+        child: Row(
+          mainAxisAlignment: isOwner ? .end : .start,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: isOwner ? [hoverActions, bubble] : [bubble, hoverActions],
+        ),
       );
     }
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 6, bottom: 18),
-          child: Text(
-            DateFormatUtils.chatFormat(item.timestamp.toInt()),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: theme.colorScheme.outline),
+        if (widget.showTimeHeader)
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: tokens.elevatedFillColor.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(tokens.isFluent ? 4 : 999),
+              ),
+              child: Text(
+                DateFormatUtils.chatFormat(item.timestamp.toInt()),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.85),
+                ),
+              ),
+            ),
           ),
-        ),
         GestureDetector(
           behavior: .opaque,
           onLongPress: onLongPress,
@@ -168,7 +302,7 @@ class ChatItem extends StatelessWidget {
     required Color textColor,
   }) {
     try {
-      switch (msgTypeFromValue(item.msgType)) {
+      switch (ChatItem.msgTypeFromValue(item.msgType)) {
         case MsgType.EN_MSG_TYPE_NOTIFY_MSG:
           return msgTypeNotifyMsg_10(theme, content);
         case MsgType.EN_MSG_TYPE_PICTURE_CARD:
@@ -829,7 +963,7 @@ class ChatItem extends StatelessWidget {
 
   Widget def(Color textColor, {err}) {
     return Text(
-      '${item.content}${err != null ? '\n\ntype: ${msgTypeFromValue(item.msgType)}\nerr: $err' : ''}',
+      '${item.content}${err != null ? '\n\ntype: ${ChatItem.msgTypeFromValue(item.msgType)}\nerr: $err' : ''}',
       style: TextStyle(
         letterSpacing: 0.6,
         height: 1.5,

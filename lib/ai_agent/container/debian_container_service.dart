@@ -331,12 +331,26 @@ class DebianContainerService {
   }
 
   Future<bool> sendStdinToSession(String sessionId, String input) async {
+    return sendRawStdinToSession(
+      sessionId,
+      '$input\n',
+      echoLine: '> $input',
+    );
+  }
+
+  Future<bool> sendRawStdinToSession(
+    String sessionId,
+    String rawInput, {
+    String? echoLine,
+  }) async {
     final proc = _activeSessionProcesses[sessionId];
     if (proc != null) {
       try {
-        proc.stdin.add(utf8.encode('$input\n'));
+        proc.stdin.add(utf8.encode(rawInput));
         await proc.stdin.flush();
-        _appendConsole('> $input', isSystem: true, sessionId: sessionId);
+        if (echoLine != null && echoLine.isNotEmpty) {
+          _appendConsole(echoLine, isSystem: true, sessionId: sessionId);
+        }
         return true;
       } catch (_) {
         return false;
@@ -346,10 +360,12 @@ class DebianContainerService {
       try {
         final ok = await _channel.invokeMethod<bool>('sendContainerStdin', {
           'sessionId': sessionId,
-          'input': input,
+          'input': rawInput,
         });
         if (ok == true) {
-          _appendConsole('> $input', isSystem: true, sessionId: sessionId);
+          if (echoLine != null && echoLine.isNotEmpty) {
+            _appendConsole(echoLine, isSystem: true, sessionId: sessionId);
+          }
           return true;
         }
       } catch (_) {}
@@ -454,7 +470,267 @@ class DebianContainerService {
     return Dio(options);
   }
 
-  String get _wslStorageDir => p.join(_containerRoot, 'wsl_vhdx');
+  String get _defaultWslStorageDir => p.join(_containerRoot, 'wsl_vhdx');
+
+  String get _wslStorageDir {
+    final custom = config.value.wslInstallPath.trim();
+    return custom.isNotEmpty ? custom : _defaultWslStorageDir;
+  }
+
+  String resolveWslDistroDirFor(ContainerConfig cfg, String distroName) {
+    final custom = cfg.wslInstallPath.trim();
+    final base = custom.isNotEmpty ? custom : _defaultWslStorageDir;
+    if (distroName.trim().isEmpty) return base;
+    if (p.basename(base).toLowerCase() == distroName.trim().toLowerCase()) {
+      return base;
+    }
+    return p.join(base, distroName.trim());
+  }
+
+  /// 查询 Windows 注册表 Lxss 分支下指定 WSL 发行版真实的 VHDX 安装目录
+  Future<String> getWslDistroBasePath([String? distroName]) async {
+    final target = (distroName ?? config.value.wslDistroName).trim();
+    final fallback = resolveWslDistroDirFor(config.value, target);
+    if (!Platform.isWindows ||
+        Platform.environment.containsKey('FLUTTER_TEST') ||
+        target.isEmpty) {
+      return fallback;
+    }
+    try {
+      final res = await Process.run(
+        'reg.exe',
+        const [
+          'query',
+          r'HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss',
+          '/s',
+        ],
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      ).timeout(const Duration(seconds: 4));
+      if (res.exitCode != 0) return fallback;
+      final out = res.stdout.toString();
+      var currentName = '';
+      String? currentBase;
+      for (final rawLine in const LineSplitter().convert(out)) {
+        final line = rawLine.trim();
+        if (line.isEmpty) {
+          if (currentName.toLowerCase() == target.toLowerCase() &&
+              currentBase != null &&
+              currentBase.isNotEmpty) {
+            return currentBase;
+          }
+          currentName = '';
+          currentBase = null;
+          continue;
+        }
+        if (line.startsWith(r'HKEY_')) {
+          currentName = '';
+          currentBase = null;
+          continue;
+        }
+        if (line.startsWith('DistributionName')) {
+          final m = RegExp(r'REG_\S+\s+(.+)$').firstMatch(line);
+          if (m != null) currentName = m.group(1)!.trim();
+        } else if (line.startsWith('BasePath')) {
+          final m = RegExp(r'REG_\S+\s+(.+)$').firstMatch(line);
+          if (m != null) {
+            var bp = m.group(1)!.trim();
+            if (bp.startsWith(r'\\?\')) {
+              bp = bp.substring(4);
+            }
+            currentBase = bp;
+          }
+        }
+      }
+      if (currentName.toLowerCase() == target.toLowerCase() &&
+          currentBase != null &&
+          currentBase.isNotEmpty) {
+        return currentBase;
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  /// 在 Windows 下将已安装的 WSL Debian 发行版迁移到用户指定的新目录
+  Future<({bool ok, String path, String message})> moveWslDistro(
+    String newBaseOrDir,
+  ) async {
+    final targetPath = newBaseOrDir.trim();
+    if (targetPath.isEmpty) {
+      return (ok: false, path: '', message: '目标路径不能为空');
+    }
+    if (!Platform.isWindows) {
+      return (ok: false, path: '', message: '仅 Windows 平台支持 WSL 发行版路径迁移');
+    }
+    final distros = await _probeWslDistros();
+    final activeDistro = _resolveEffectiveWslDistro(config.value, distros);
+    if (activeDistro == null) {
+      await _saveConfig(config.value.copyWith(wslInstallPath: targetPath));
+      await probeHostCapabilities();
+      return (
+        ok: true,
+        path: targetPath,
+        message: '已设置新建 WSL 发行版安装目录: $targetPath',
+      );
+    }
+
+    final destDir = p.normalize(
+      p.basename(targetPath).toLowerCase() == activeDistro.toLowerCase()
+          ? targetPath
+          : p.join(targetPath, activeDistro),
+    );
+    final oldDir = p.normalize(await getWslDistroBasePath(activeDistro));
+    if (p.equals(destDir, oldDir)) {
+      return (ok: true, path: destDir, message: 'WSL 当前已位于 $destDir');
+    }
+    if (p.isWithin(oldDir, destDir)) {
+      return (ok: false, path: '', message: '目标目录不能位于原 WSL 存储目录内部');
+    }
+
+    await stopContainer();
+    lifecycle.value = ContainerLifecycleState.extracting;
+    statusMessage.value = '正在迁移 WSL「$activeDistro」到 $destDir ...';
+    _appendConsole(
+      '[WSL 迁移] $activeDistro: $oldDir -> $destDir',
+      isSystem: true,
+    );
+
+    try {
+      await Process.run(
+        'wsl.exe',
+        ['--terminate', activeDistro],
+        environment: const {'WSL_UTF8': '1'},
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      ).timeout(const Duration(seconds: 20));
+    } catch (_) {}
+
+    final destDirObj = Directory(destDir);
+    if (!destDirObj.existsSync()) {
+      destDirObj.createSync(recursive: true);
+    }
+
+    // 优先使用 WSL 2.4+ 原生快速迁移 `--manage <distro> --move <path>`
+    try {
+      final manageRes = await Process.run(
+        'wsl.exe',
+        ['--manage', activeDistro, '--move', destDir],
+        environment: const {'WSL_UTF8': '1'},
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      ).timeout(const Duration(minutes: 5));
+      if (manageRes.exitCode == 0) {
+        await _saveConfig(config.value.copyWith(wslInstallPath: destDir));
+        await _syncWslContainerDefaults(config.value);
+        await probeHostCapabilities();
+        lifecycle.value = ContainerLifecycleState.stopped;
+        statusMessage.value = 'WSL 发行版「$activeDistro」已迁移到 $destDir';
+        _appendConsole('[WSL 迁移] 原生迁移完成 -> $destDir', isSystem: true);
+        return (
+          ok: true,
+          path: destDir,
+          message: 'WSL「$activeDistro」已迁移至 $destDir',
+        );
+      }
+    } catch (_) {}
+
+    // 兼容所有 WSL2 版本的无损回退方案：导出 tar -> 校验 -> 注销 -> 导入新目录
+    final tmpDirObj = Directory(tmpDir);
+    if (!tmpDirObj.existsSync()) tmpDirObj.createSync(recursive: true);
+    final exportTar = p.join(
+      tmpDir,
+      'wsl_move_${DateTime.now().millisecondsSinceEpoch}.tar',
+    );
+    var unregistered = false;
+    try {
+      _appendConsole('[WSL 迁移] 正在导出发行版镜像备份...', isSystem: true);
+      final expRes = await Process.run(
+        'wsl.exe',
+        ['--export', activeDistro, exportTar],
+        environment: const {'WSL_UTF8': '1'},
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      ).timeout(const Duration(minutes: 6));
+      final tarFile = File(exportTar);
+      if (expRes.exitCode != 0 ||
+          !tarFile.existsSync() ||
+          tarFile.lengthSync() < 1024 * 1024) {
+        final err = _decodeWslBytes(expRes.stderr).trim();
+        throw StateError('WSL 导出失败 (${expRes.exitCode}): $err');
+      }
+
+      _appendConsole('[WSL 迁移] 导出完成，正在注册到新路径 $destDir ...', isSystem: true);
+      final unregRes = await Process.run(
+        'wsl.exe',
+        ['--unregister', activeDistro],
+        environment: const {'WSL_UTF8': '1'},
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      ).timeout(const Duration(seconds: 40));
+      if (unregRes.exitCode != 0) {
+        throw StateError(
+          '注销旧实例失败 (${unregRes.exitCode}): ${_decodeWslBytes(unregRes.stderr).trim()}',
+        );
+      }
+      unregistered = true;
+
+      var impRes = await Process.run(
+        'wsl.exe',
+        ['--import', activeDistro, destDir, exportTar, '--version', '2'],
+        environment: const {'WSL_UTF8': '1'},
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      ).timeout(const Duration(minutes: 6));
+      if (impRes.exitCode != 0) {
+        impRes = await Process.run(
+          'wsl.exe',
+          ['--import', activeDistro, destDir, exportTar],
+          environment: const {'WSL_UTF8': '1'},
+          stdoutEncoding: null,
+          stderrEncoding: null,
+        ).timeout(const Duration(minutes: 6));
+      }
+      if (impRes.exitCode != 0) {
+        throw StateError(
+          '导入新目录失败 (${impRes.exitCode}): ${_decodeWslBytes(impRes.stderr).trim()}',
+        );
+      }
+
+      await _saveConfig(config.value.copyWith(wslInstallPath: destDir));
+      await _syncWslContainerDefaults(config.value);
+      await probeHostCapabilities();
+      lifecycle.value = ContainerLifecycleState.stopped;
+      statusMessage.value = 'WSL 发行版「$activeDistro」已迁移到 $destDir';
+      _appendConsole('[WSL 迁移] 迁移成功 -> $destDir', isSystem: true);
+      return (
+        ok: true,
+        path: destDir,
+        message: 'WSL「$activeDistro」已迁移至 $destDir',
+      );
+    } catch (e) {
+      if (unregistered && File(exportTar).existsSync()) {
+        // 尝试原地恢复原发行版，防止迁移中途失败丢失系统镜像
+        try {
+          Directory(oldDir).createSync(recursive: true);
+          await Process.run(
+            'wsl.exe',
+            ['--import', activeDistro, oldDir, exportTar, '--version', '2'],
+            environment: const {'WSL_UTF8': '1'},
+          ).timeout(const Duration(minutes: 6));
+        } catch (_) {}
+      }
+      await probeHostCapabilities();
+      lifecycle.value = ContainerLifecycleState.error;
+      statusMessage.value = 'WSL 迁移失败: $e';
+      _appendConsole('[WSL 迁移失败] $e', isError: true);
+      return (ok: false, path: '', message: 'WSL 迁移失败: $e');
+    } finally {
+      try {
+        final f = File(exportTar);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
+  }
 
   static String decodeWslBytesForTest(dynamic raw) => _decodeWslBytes(raw);
 
@@ -641,9 +917,12 @@ class DebianContainerService {
       }
       final activeDistro = _resolveEffectiveWslDistro(config.value, distros);
       final wslUsable = wslReady && activeDistro != null;
+      final resolvedWslDir = activeDistro != null
+          ? await getWslDistroBasePath(activeDistro)
+          : resolveWslDistroDirFor(config.value, config.value.wslDistroName);
       final diskBytes =
           _measureDirBytes(Directory(rootfsDir)) +
-          _measureDirBytes(Directory(_wslStorageDir));
+          _measureDirBytes(Directory(resolvedWslDir));
       final cap = ContainerCapabilities(
         platformName: 'Windows',
         arch: arch.debArch,
@@ -652,7 +931,7 @@ class DebianContainerService {
             : (wslReady ? 'windows_wsl_unimported' : 'windows_sandbox'),
         canExecuteShell: wslUsable,
         prootAvailable: false,
-        rootfsPath: wslUsable ? _wslStorageDir : rootfsDir,
+        rootfsPath: wslUsable ? resolvedWslDir : resolvedWslDir,
         rootfsInstalled: activeDistro != null,
         diskUsageBytes: diskBytes,
         wslDistros: distros,
@@ -1232,14 +1511,48 @@ class DebianContainerService {
     final tarOutPath = p.join(tmpDir, 'wsl_import.tar');
     final needsXz = lower.endsWith('.tar.xz') || lower.endsWith('.txz');
     final needsGz = lower.endsWith('.tar.gz') || lower.endsWith('.tgz');
-    if (needsXz || needsGz) {
+    final needsZip = lower.endsWith('.zip');
+    if (needsXz || needsGz || needsZip) {
       final src = archiveFile.path;
       await Isolate.run(() {
         final raw = File(src).readAsBytesSync();
-        final tarBytes = needsXz
-            ? XZDecoder().decodeBytes(raw)
-            : GZipDecoder().decodeBytes(raw);
-        File(tarOutPath).writeAsBytesSync(tarBytes);
+        if (needsZip) {
+          final zipArchive = ZipDecoder().decodeBytes(raw);
+          ArchiveFile? nestedTar;
+          for (final entry in zipArchive) {
+            if (!entry.isFile) continue;
+            final nameLower = entry.name.toLowerCase();
+            if (nameLower.endsWith('.tar.xz') ||
+                nameLower.endsWith('.txz') ||
+                nameLower.endsWith('.tar.gz') ||
+                nameLower.endsWith('.tgz') ||
+                nameLower.endsWith('.tar')) {
+              nestedTar = entry;
+              break;
+            }
+          }
+          if (nestedTar != null) {
+            final nestedBytes = nestedTar.content as List<int>;
+            final nestedLower = nestedTar.name.toLowerCase();
+            final decoded =
+                (nestedLower.endsWith('.tar.xz') ||
+                    nestedLower.endsWith('.txz'))
+                ? XZDecoder().decodeBytes(nestedBytes)
+                : ((nestedLower.endsWith('.tar.gz') ||
+                          nestedLower.endsWith('.tgz'))
+                      ? GZipDecoder().decodeBytes(nestedBytes)
+                      : nestedBytes);
+            File(tarOutPath).writeAsBytesSync(decoded);
+          } else {
+            final tarEncoder = TarEncoder();
+            File(tarOutPath).writeAsBytesSync(tarEncoder.encode(zipArchive));
+          }
+        } else {
+          final tarBytes = needsXz
+              ? XZDecoder().decodeBytes(raw)
+              : GZipDecoder().decodeBytes(raw);
+          File(tarOutPath).writeAsBytesSync(tarBytes);
+        }
       });
     } else {
       await archiveFile.copy(tarOutPath);
@@ -1253,7 +1566,7 @@ class DebianContainerService {
       await _saveConfig(cfg.copyWith(wslDistroName: targetDistro));
     }
 
-    final vhdxDir = Directory(p.join(_wslStorageDir, targetDistro));
+    final vhdxDir = Directory(resolveWslDistroDirFor(cfg, targetDistro));
     if (!vhdxDir.existsSync()) vhdxDir.createSync(recursive: true);
 
     if (distros.any((d) => d.toLowerCase() == targetDistro.toLowerCase())) {
@@ -1573,9 +1886,24 @@ class DebianContainerService {
 
   Future<void> deleteContainerRootfs() async {
     await stopContainer();
+    final cleanupPaths = <String>{rootfsDir, tmpDir, _defaultWslStorageDir, _wslStorageDir};
     if (Platform.isWindows &&
         !Platform.environment.containsKey('FLUTTER_TEST')) {
       final cfg = config.value;
+      final registeredBase = await getWslDistroBasePath(cfg.wslDistroName);
+      if (registeredBase.isNotEmpty) cleanupPaths.add(registeredBase);
+      final target = cfg.wslDistroName.trim();
+      if (target.isNotEmpty && target.toLowerCase() != 'debian') {
+        try {
+          await Process.run(
+            'wsl.exe',
+            ['--unregister', target],
+            environment: const {'WSL_UTF8': '1'},
+            stdoutEncoding: null,
+            stderrEncoding: null,
+          ).timeout(const Duration(seconds: 20));
+        } catch (_) {}
+      }
       final vhdxDir = Directory(_wslStorageDir);
       if (vhdxDir.existsSync()) {
         for (final entity in vhdxDir.listSync()) {
@@ -1592,19 +1920,9 @@ class DebianContainerService {
             } catch (_) {}
           }
         }
-      } else if (cfg.wslDistroName.trim().toLowerCase() == 'piliplus-debian') {
-        try {
-          await Process.run(
-            'wsl.exe',
-            ['--unregister', cfg.wslDistroName.trim()],
-            environment: const {'WSL_UTF8': '1'},
-            stdoutEncoding: null,
-            stderrEncoding: null,
-          ).timeout(const Duration(seconds: 20));
-        } catch (_) {}
       }
     }
-    for (final path in [rootfsDir, tmpDir, _wslStorageDir]) {
+    for (final path in cleanupPaths) {
       final d = Directory(path);
       if (d.existsSync()) {
         try {
@@ -2387,7 +2705,7 @@ class DebianContainerService {
     );
   }
 
-  /// 在 Debian 容器内一键安装与配置 Antigravity CLI（用于移动/全平台联动 AGY ACP）
+  /// 在 Debian 容器内一键安装与配置官方原生 Antigravity CLI (`agy`)（用于移动/全平台联动 AGY ACP）
   Future<({bool ok, String version, String message})>
   installAntigravityInContainer({
     String? customApiKey,
@@ -2407,11 +2725,8 @@ class DebianContainerService {
     final registry = cfg.npmRegistry.trim().isNotEmpty
         ? cfg.npmRegistry.trim()
         : 'https://registry.npmmirror.com';
-    final pkg = cfg.antigravityPackage.trim().isNotEmpty
-        ? cfg.antigravityPackage.trim()
-        : '@google/antigravity';
 
-    // 先写入 ~/.config/agy/config.json（支持大陆镜像、代理与可选 API 密钥）
+    // 先写入 ~/.config/agy/config.json（支持内置代理与可选 API 密钥）
     final agyConfDir = Directory(
       p.join(rootfsDir, 'root', '.config', 'agy'),
     );
@@ -2432,24 +2747,71 @@ class DebianContainerService {
         'mkdir -p /root/.config/agy && echo "$confB64" | base64 -d > /root/.config/agy/config.json',
         workingDir: '/root',
         timeout: const Duration(seconds: 15),
+        recordToConsole: false,
       );
     }
 
-    final script =
-        'apt-get update && apt-get install -y ca-certificates curl nodejs npm && '
-        'npm config set registry $registry && '
-        'npm install -g $pkg && '
-        'agy --version';
+    // 通过官方原生 Linux 二进制安装脚本 + Manifest JSON 直链双重回退安装，避免过时的 npm 404 错误
+    const script = r'''
+set -e
+export DEBIAN_FRONTEND=noninteractive
+export HOME=/root
+mkdir -p /root/.local/bin /usr/local/bin /root/.config/agy
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl tar gzip python3
+export PATH="/usr/local/bin:/root/.local/bin:$PATH"
+if ! command -v agy >/dev/null 2>&1; then
+  (curl -fsSL https://antigravity.google/cli/install.sh | bash) || true
+fi
+if [ -x /root/.local/bin/agy ] && [ ! -e /usr/local/bin/agy ]; then
+  ln -sf /root/.local/bin/agy /usr/local/bin/agy
+fi
+if ! command -v agy >/dev/null 2>&1 && [ ! -x /usr/local/bin/agy ]; then
+  ARCH_RAW="$(uname -m)"
+  case "$ARCH_RAW" in
+    x86_64|amd64) ARCH_SLUG="amd64" ;;
+    aarch64|arm64) ARCH_SLUG="arm64" ;;
+    *) echo "Unsupported CPU arch for Antigravity CLI: $ARCH_RAW" >&2; exit 1 ;;
+  esac
+  MANIFEST_URL="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_${ARCH_SLUG}.json"
+  MANIFEST_JSON="$(curl -fsSL "$MANIFEST_URL")"
+  TARBALL_URL="$(printf '%s' "$MANIFEST_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin)['tarballUrl'])")"
+  if [ -z "$TARBALL_URL" ]; then
+    echo "Failed to resolve tarballUrl from $MANIFEST_URL" >&2
+    exit 1
+  fi
+  rm -rf /tmp/agy_dl && mkdir -p /tmp/agy_dl
+  curl -fsSL "$TARBALL_URL" | tar -xz -C /tmp/agy_dl
+  AGY_BIN="$(find /tmp/agy_dl -type f -name agy | head -n 1)"
+  if [ -z "$AGY_BIN" ]; then
+    echo "Antigravity CLI binary (agy) missing from tarball" >&2
+    exit 1
+  fi
+  cp "$AGY_BIN" /usr/local/bin/agy
+  chmod +x /usr/local/bin/agy
+  rm -rf /tmp/agy_dl
+fi
+chmod +x /usr/local/bin/agy /root/.local/bin/agy 2>/dev/null || true
+agy --version
+''';
     final res = await exec(
       script,
-      timeout: const Duration(minutes: 4),
+      timeout: const Duration(minutes: 5),
+      streamOutputToSession: true,
     );
     if (res.ok) {
-      final ver = res.stdout.trim().split('\n').last.trim();
+      final verLines = res.stdout
+          .trim()
+          .split('\n')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      final ver = verLines.isNotEmpty ? verLines.last : 'installed';
       await _saveConfig(
         config.value.copyWith(
           antigravityInstalled: true,
-          antigravityVersion: ver.isEmpty ? 'installed' : ver,
+          antigravityVersion: ver,
+          antigravityBinPath: '/usr/local/bin/agy',
         ),
       );
       return (
@@ -2475,11 +2837,11 @@ class DebianContainerService {
         ? config.value.antigravityBinPath
         : 'agy';
     final res = await exec(
-      '$bin acp --help 2>&1 || agy acp --help 2>&1',
+      'export PATH="/usr/local/bin:/root/.local/bin:\$PATH" && ($bin acp --help 2>&1 || agy acp --help 2>&1)',
       timeout: const Duration(seconds: 10),
     );
     final out = res.combinedOutput;
-    final ok = res.ok && out.contains('stdio');
+    final ok = res.ok && (out.contains('stdio') || out.contains('acp'));
     if (ok) {
       await _saveConfig(config.value.copyWith(antigravityInstalled: true));
     }
@@ -2507,67 +2869,75 @@ class DebianContainerService {
           .map((a) => "'${a.replaceAll("'", "'\\''")}'")
           .join(' ');
       final cmd =
-          'printf %s "$payloadB64" | base64 -d | $bin $argsJoined';
+          'export PATH="/usr/local/bin:/root/.local/bin:\$PATH" && printf %s "$payloadB64" | base64 -d | $bin $argsJoined';
       return exec(cmd, timeout: timeout);
     }
 
-    // 真实环境需交互读取 session/new 的 sessionId 再发起 session/prompt 并响应权限请求
+    // 真实环境优先使用轻量 Python 3 驱动交互读取 session/new 的 sessionId（不再强依赖 nodejs/npm）
     final reqBundleB64 = base64Encode(utf8.encode(jsonEncode({
       'bin': bin,
       'args': argsList,
       'lines': jsonRpcLines,
     })));
-    const driverJs = r'''
-const { spawn } = require('child_process');
-const spec = JSON.parse(Buffer.from(process.argv[1], 'base64').toString('utf8'));
-const p = spawn(spec.bin, spec.args, { stdio: ['pipe', 'pipe', 'pipe'] });
-const msgs = spec.lines.map(l => JSON.parse(l));
-let idx = 0, sid = '', buf = '';
-const sendNext = () => {
-  if (idx >= msgs.length) return;
-  const m = msgs[idx++];
-  if (m && m.params && m.params.sessionId === '$SESSION_ID' && sid) {
-    m.params.sessionId = sid;
-  }
-  p.stdin.write(JSON.stringify(m) + '\n');
-};
-p.stdout.on('data', chunk => {
-  buf += chunk.toString('utf8');
-  let nl;
-  while ((nl = buf.indexOf('\n')) >= 0) {
-    const line = buf.slice(0, nl).trim();
-    buf = buf.slice(nl + 1);
-    if (!line) continue;
-    process.stdout.write(line + '\n');
-    try {
-      const d = JSON.parse(line);
-      if (d.method === 'session/request_permission' && d.id !== undefined) {
-        const opts = (d.params && d.params.options) || [];
-        const optId = (opts.find(o => o.kind === 'allow_once' || o.kind === 'allow_always') || opts[0] || {}).optionId || '';
-        const reply = optId
-          ? { jsonrpc: '2.0', id: d.id, result: { outcome: { outcome: 'selected', optionId: optId } } }
-          : { jsonrpc: '2.0', id: d.id, result: { outcome: { outcome: 'cancelled' } } };
-        p.stdin.write(JSON.stringify(reply) + '\n');
-      } else if (d.id === 1 && d.result) {
-        sendNext();
-      } else if (d.id === 2 && d.result) {
-        sid = d.result.sessionId || sid;
-        sendNext();
-      } else if (d.id === 3) {
-        p.stdin.end();
-        setTimeout(() => process.exit(d.error ? 1 : 0), 50);
-      }
-    } catch (_) {}
-  }
-});
-p.stderr.on('data', d => process.stderr.write(d));
-p.on('error', e => { process.stderr.write(String(e) + '\n'); process.exit(127); });
-p.on('close', c => process.exit(c || 0));
-sendNext();
+    const driverPy = r'''
+import base64, json, subprocess, sys, threading
+spec = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
+proc = subprocess.Popen(
+    [spec['bin'], *spec['args']],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+    text=True,
+    bufsize=1,
+)
+threading.Thread(target=lambda: sys.stderr.write(proc.stderr.read()), daemon=True).start()
+msgs = [json.loads(l) for l in spec['lines']]
+idx, sid = 0, ''
+def send_next():
+    global idx
+    if idx >= len(msgs):
+        return
+    m = msgs[idx]
+    idx += 1
+    p = m.get('params')
+    if isinstance(p, dict) and p.get('sessionId') == '$SESSION_ID' and sid:
+        p['sessionId'] = sid
+    proc.stdin.write(json.dumps(m) + '\n')
+    proc.stdin.flush()
+
+send_next()
+for raw in proc.stdout:
+    line = raw.strip()
+    if not line:
+        continue
+    sys.stdout.write(line + '\n')
+    sys.stdout.flush()
+    try:
+        d = json.loads(line)
+    except Exception:
+        continue
+    if d.get('method') == 'session/request_permission' and 'id' in d:
+        opts = (d.get('params') or {}).get('options') or []
+        chosen = next((o for o in opts if o.get('kind') in ('allow_once', 'allow_always')), opts[0] if opts else {})
+        opt_id = chosen.get('optionId', '')
+        outcome = {'outcome': 'selected', 'optionId': opt_id} if opt_id else {'outcome': 'cancelled'}
+        proc.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': d['id'], 'result': {'outcome': outcome}}) + '\n')
+        proc.stdin.flush()
+    elif d.get('id') == 1 and 'result' in d:
+        send_next()
+    elif d.get('id') == 2 and 'result' in d:
+        sid = d['result'].get('sessionId') or sid
+        send_next()
+    elif d.get('id') == 3:
+        proc.stdin.close()
+        sys.exit(1 if 'error' in d else 0)
+sys.exit(proc.wait() or 0)
 ''';
-    final driverB64 = base64Encode(utf8.encode(driverJs));
+    final driverB64 = base64Encode(utf8.encode(driverPy));
     final cmd =
-        'node -e "eval(Buffer.from(\'$driverB64\',\'base64\').toString(\'utf8\'))" "$reqBundleB64"';
+        'export PATH="/usr/local/bin:/root/.local/bin:\$PATH" && '
+        'if ! command -v python3 >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update && apt-get install -y --no-install-recommends python3; fi && '
+        'python3 -c "import base64,sys; exec(base64.b64decode(sys.argv[1]).decode(\'utf-8\'))" "$driverB64" "$reqBundleB64"';
     return exec(cmd, timeout: timeout);
   }
 }

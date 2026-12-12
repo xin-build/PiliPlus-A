@@ -871,10 +871,11 @@ void main() {
         workingDir,
       }) async {
         commandsRun.add(cmd);
-        if (cmd.contains('npm install -g')) {
+        if (cmd.contains('antigravity.google/cli/install.sh') ||
+            cmd.contains('agy --version')) {
           return const ContainerExecResult(
             exitCode: 0,
-            stdout: '2.4.1-container',
+            stdout: 'agy 1.5.30',
             stderr: '',
             durationMs: 120,
             backendUsed: 'test_proot',

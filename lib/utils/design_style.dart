@@ -93,7 +93,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   }) {
     switch (style) {
       case UiDesignStyle.miuix:
-        // 纯味 Xiaomi HyperOS：高明度中性画布、纯白/深邃碳黑无框连续超椭圆容器、软胶囊填充
+        // 纯味 Xiaomi HyperOS（对齐 compose-miuix-ui/miuix）：中性纯黑/浅灰画布 + #242424/#FFFFFF 16dp 超椭圆卡片 + #393939/#E0E0E0 细分隔线
         return AppDesignTokens(
           style: UiDesignStyle.miuix,
           canvasColor: isDark
@@ -101,15 +101,15 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
               : const Color(0xFFF7F7F7),
           sidebarColor: isDark
               ? const Color(0xFF0A0A0D)
-              : const Color(0xFFF2F3F7),
-          cardColor: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+              : const Color(0xFFF3F4F6),
+          cardColor: isDark ? const Color(0xFF242424) : Colors.white,
           elevatedFillColor: isDark
-              ? const Color(0xFF28282D)
-              : const Color(0xFFEFEFF4),
+              ? const Color(0xFF292929)
+              : const Color(0xFFF0F0F0),
           hairlineColor: isDark
-              ? const Color(0x1CFFFFFF)
-              : const Color(0x12000000),
-          cardRadius: 20.0,
+              ? const Color(0xFF393939)
+              : const Color(0xFFE0E0E0),
+          cardRadius: 16.0,
           controlRadius: 10.0,
           navRadius: 12.0,
           cardBorderWidth: 0.0,
@@ -119,15 +119,15 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
         );
 
       case UiDesignStyle.fluent:
-        // 纯味 WinUI 3 Fluent：Mica 外壳底板 + 分层工作区内容板 + 4px/8px 利落直角与 1px CardStroke 描边
+        // 纯味 WinUI 3 Fluent（对齐 bdlukaa/fluent_ui & WinUI-Gallery）：Mica 底板 + Layer 内容板 + 4px/8px 利落圆角与 CardStroke 描边
         return AppDesignTokens(
           style: UiDesignStyle.fluent,
           canvasColor: Color.alphaBlend(
-            colorScheme.primary.withValues(alpha: isDark ? 0.022 : 0.015),
+            colorScheme.primary.withValues(alpha: isDark ? 0.014 : 0.010),
             isDark ? const Color(0xFF272727) : const Color(0xFFF9F9F9),
           ),
           sidebarColor: Color.alphaBlend(
-            colorScheme.primary.withValues(alpha: isDark ? 0.036 : 0.028),
+            colorScheme.primary.withValues(alpha: isDark ? 0.022 : 0.016),
             isDark ? const Color(0xFF202020) : const Color(0xFFF3F3F3),
           ),
           cardColor: isDark ? const Color(0xFF2D2D2D) : Colors.white,
@@ -135,8 +135,8 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
               ? const Color(0xFF373737)
               : const Color(0xFFF3F3F3),
           hairlineColor: isDark
-              ? const Color(0x1DFFFFFF)
-              : const Color(0x19000000),
+              ? const Color(0x16FFFFFF)
+              : const Color(0x14000000),
           cardRadius: 8.0,
           controlRadius: 4.0,
           navRadius: 4.0,
@@ -449,14 +449,14 @@ class DesignSwitch extends StatelessWidget {
     }
 
     if (tokens.isMiuix) {
-      // 澎湃 HyperOS 胶囊开关：高对比顺滑轨道 + 纯白悬浮圆滑块（零勾号图标）
-      final w = compact ? 44.0 : 48.0;
+      // 澎湃 HyperOS 胶囊开关（对齐 miuix_switch.kt）：49x28 轨道 + 20dp 纯白悬浮圆滑块（零勾号图标）
+      final w = compact ? 44.0 : 49.0;
       final h = compact ? 25.0 : 28.0;
-      final knob = compact ? 19.0 : 22.0;
+      final knob = compact ? 18.0 : 20.0;
       final isDark = Theme.of(context).brightness == Brightness.dark;
       final trackOff = isDark
-          ? const Color(0xFF393940)
-          : const Color(0xFFDCDCE2);
+          ? const Color(0xFF434343)
+          : const Color(0xFFD6D6D6);
       return Semantics(
         toggled: value,
         enabled: onChanged != null,
@@ -475,7 +475,7 @@ class DesignSwitch extends StatelessWidget {
                 curve: AppMotion.decelerateCurve,
                 width: w,
                 height: h,
-                padding: const EdgeInsets.all(3),
+                padding: EdgeInsets.all(compact ? 3.5 : 4.0),
                 decoration: BoxDecoration(
                   color: value ? cs.primary : trackOff,
                   borderRadius: const BorderRadius.all(Radius.circular(999)),
@@ -509,10 +509,10 @@ class DesignSwitch extends StatelessWidget {
       );
     }
 
-    // 纯味 WinUI 3 Fluent ToggleSwitch：描边胶囊 + 实心圆点（关闭镂空描边，开启高亮反差圆点）
-    final w = compact ? 40.0 : 44.0;
-    final h = compact ? 20.0 : 22.0;
-    final knob = value ? (compact ? 12.0 : 14.0) : (compact ? 10.0 : 12.0);
+    // 纯味 WinUI 3 Fluent ToggleSwitch：40x20 描边胶囊 + 实心小圆点
+    final w = compact ? 36.0 : 40.0;
+    final h = compact ? 18.0 : 20.0;
+    final knob = value ? (compact ? 11.0 : 12.0) : (compact ? 10.0 : 12.0);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Semantics(
       toggled: value,
@@ -537,14 +537,16 @@ class DesignSwitch extends StatelessWidget {
                 color: value
                     ? cs.primary
                     : (isDark
-                          ? const Color(0xFF282828)
-                          : const Color(0xFFF5F5F5)),
+                          ? const Color(0xFF1F1F1F)
+                          : const Color(0xFFF3F3F3)),
                 borderRadius: const BorderRadius.all(Radius.circular(999)),
                 border: Border.all(
-                  width: 1.2,
+                  width: 1.0,
                   color: value
                       ? cs.primary
-                      : cs.onSurfaceVariant.withValues(alpha: 0.62),
+                      : (isDark
+                            ? const Color(0x99FFFFFF)
+                            : const Color(0x99000000)),
                 ),
               ),
               child: AnimatedAlign(
@@ -1192,14 +1194,19 @@ class DesignChoiceChip extends StatelessWidget {
 /// - Material：M3 圆角药丸搜索框
 /// - Miuix：HyperOS 极简灰底无框超椭圆输入/按钮栏（左侧放大镜）
 /// - Fluent：WinUI 3 AutoSuggestBox（4px 锐利方框 + 右侧放大镜 + 底部 1.5px 主题强调线）
-class DesignSearchBox extends StatelessWidget {
+class DesignSearchBox extends StatefulWidget {
   const DesignSearchBox({
     super.key,
     required this.hintText,
     this.onTap,
     this.controller,
     this.onChanged,
+    this.onSubmitted,
     this.onClear,
+    this.focusNode,
+    this.autofocus = false,
+    this.textInputAction = TextInputAction.search,
+    this.iconRole = AppIconRole.search,
     this.height,
   });
 
@@ -1207,27 +1214,72 @@ class DesignSearchBox extends StatelessWidget {
   final VoidCallback? onTap;
   final TextEditingController? controller;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
   final VoidCallback? onClear;
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final TextInputAction textInputAction;
+  final AppIconRole iconRole;
   final double? height;
+
+  @override
+  State<DesignSearchBox> createState() => _DesignSearchBoxState();
+}
+
+class _DesignSearchBoxState extends State<DesignSearchBox> {
+  FocusNode? _ownedFocus;
+  bool _focused = false;
+
+  FocusNode get _effectiveFocus => widget.focusNode ?? (_ownedFocus ??= FocusNode());
+
+  @override
+  void initState() {
+    super.initState();
+    _effectiveFocus.addListener(_onFocusChanged);
+    _focused = _effectiveFocus.hasFocus;
+  }
+
+  @override
+  void didUpdateWidget(covariant DesignSearchBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      (oldWidget.focusNode ?? _ownedFocus)?.removeListener(_onFocusChanged);
+      _effectiveFocus.addListener(_onFocusChanged);
+      _focused = _effectiveFocus.hasFocus;
+    }
+  }
+
+  void _onFocusChanged() {
+    if (mounted) {
+      setState(() => _focused = _effectiveFocus.hasFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    (widget.focusNode ?? _ownedFocus)?.removeListener(_onFocusChanged);
+    _ownedFocus?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppDesign.of(context);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final h = height ?? (tokens.isFluent ? 34.0 : (tokens.isMiuix ? 40.0 : 44.0));
+    final h = widget.height ?? (tokens.isFluent ? 34.0 : (tokens.isMiuix ? 40.0 : 44.0));
     final radius = tokens.isFluent
         ? 4.0
         : (tokens.isMiuix ? 20.0 : 24.0);
 
     final Widget inner;
-    if (controller == null) {
+    if (widget.controller == null) {
       inner = Row(
         children: [
           if (!tokens.isFluent) ...[
             const SizedBox(width: 14),
             DesignThemeIcon(
-              role: AppIconRole.search,
+              role: widget.iconRole,
               size: tokens.isMiuix ? 18 : 20,
               color: cs.onSurfaceVariant,
             ),
@@ -1236,7 +1288,7 @@ class DesignSearchBox extends StatelessWidget {
             const SizedBox(width: 12),
           Expanded(
             child: Text(
-              hintText,
+              widget.hintText,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodyMedium?.copyWith(
@@ -1247,7 +1299,7 @@ class DesignSearchBox extends StatelessWidget {
           ),
           if (tokens.isFluent) ...[
             DesignThemeIcon(
-              role: AppIconRole.search,
+              role: widget.iconRole,
               size: 16,
               color: cs.onSurfaceVariant,
             ),
@@ -1257,54 +1309,72 @@ class DesignSearchBox extends StatelessWidget {
         ],
       );
     } else {
-      final hasText = controller!.text.isNotEmpty;
-      inner = TextField(
-        controller: controller,
-        onChanged: onChanged,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          fontSize: tokens.isFluent ? 13 : 14,
-        ),
-        decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: TextStyle(
-            fontSize: tokens.isFluent ? 13 : 14,
-            color: cs.onSurfaceVariant.withValues(alpha: 0.75),
-          ),
-          prefixIcon: tokens.isFluent
-              ? null
-              : Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: DesignThemeIcon(
-                    role: AppIconRole.filter,
-                    size: 18,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-          suffixIcon: hasText
-              ? IconButton(
-                  tooltip: '清空',
-                  icon: const DesignThemeIcon(role: AppIconRole.close, size: 17),
-                  onPressed: onClear,
-                )
-              : (tokens.isFluent
-                    ? Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: DesignThemeIcon(
-                          role: AppIconRole.search,
-                          size: 16,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      )
-                    : null),
-          isDense: true,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: tokens.isFluent ? 12 : 4,
-            vertical: tokens.isFluent ? 7 : 9,
-          ),
-        ),
+      inner = ValueListenableBuilder<TextEditingValue>(
+        valueListenable: widget.controller!,
+        builder: (context, value, _) {
+          final hasText = value.text.isNotEmpty;
+          return TextField(
+            controller: widget.controller,
+            focusNode: _effectiveFocus,
+            autofocus: widget.autofocus,
+            textInputAction: widget.textInputAction,
+            onChanged: widget.onChanged,
+            onSubmitted: widget.onSubmitted,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontSize: tokens.isFluent ? 13 : 14,
+            ),
+            decoration: InputDecoration(
+              hintText: widget.hintText,
+              hintStyle: TextStyle(
+                fontSize: tokens.isFluent ? 13 : 14,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.75),
+              ),
+              prefixIcon: tokens.isFluent
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.all(11),
+                      child: DesignThemeIcon(
+                        role: widget.iconRole,
+                        selected: _focused || hasText,
+                        size: 18,
+                        color: _focused ? cs.primary : cs.onSurfaceVariant,
+                      ),
+                    ),
+              suffixIcon: hasText
+                  ? IconButton(
+                      tooltip: '清空',
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.close,
+                        size: 16,
+                      ),
+                      onPressed: widget.onClear ??
+                          () {
+                            widget.controller!.clear();
+                            widget.onChanged?.call('');
+                          },
+                    )
+                  : (tokens.isFluent
+                        ? Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: DesignThemeIcon(
+                              role: widget.iconRole,
+                              selected: _focused,
+                              size: 16,
+                              color: _focused ? cs.primary : cs.onSurfaceVariant,
+                            ),
+                          )
+                        : null),
+              isDense: true,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: tokens.isFluent ? 12 : 4,
+                vertical: tokens.isFluent ? 7 : 9,
+              ),
+            ),
+          );
+        },
       );
     }
 
@@ -1342,18 +1412,19 @@ class DesignSearchBox extends StatelessWidget {
               left: 0,
               right: 0,
               bottom: 0,
-              child: Container(
-                height: 1.5,
-                color: cs.primary.withValues(alpha: 0.6),
+              child: AnimatedContainer(
+                duration: AppMotion.shortDuration,
+                height: _focused ? 2.0 : 1.0,
+                color: _focused ? cs.primary : tokens.hairlineColor,
               ),
             ),
         ],
       ),
     );
 
-    if (onTap != null && controller == null) {
+    if (widget.onTap != null && widget.controller == null) {
       return DesignInteractive(
-        onTap: onTap,
+        onTap: widget.onTap,
         shape: shape,
         borderRadius: BorderRadius.all(Radius.circular(radius)),
         child: box,
@@ -1374,12 +1445,14 @@ class DesignSettingIconBadge extends StatelessWidget {
     this.iconRole,
     this.active = false,
     this.accentColor,
+    this.boxed = true,
   });
 
   final IconData icon;
   final AppIconRole? iconRole;
   final bool active;
   final Color? accentColor;
+  final bool boxed;
 
   Widget _buildIcon({required double size, required Color color}) {
     return MotionIconPop(
@@ -1403,21 +1476,33 @@ class DesignSettingIconBadge extends StatelessWidget {
     final accent = accentColor ?? cs.primary;
 
     if (tokens.isMiuix) {
+      if (!boxed) {
+        return SizedBox(
+          width: 24,
+          height: 24,
+          child: Center(
+            child: _buildIcon(
+              size: 19,
+              color: active ? accent : cs.onSurfaceVariant,
+            ),
+          ),
+        );
+      }
       final bg = active ? accent : accent.withValues(alpha: 0.13);
       final fg = active ? cs.onPrimary : accent;
       return AnimatedContainer(
         duration: AppMotion.shortDuration,
         curve: AppMotion.decelerateCurve,
-        width: 30,
-        height: 30,
+        width: 28,
+        height: 28,
         decoration: ShapeDecoration(
           color: bg,
           shape: const RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.all(Radius.circular(9)),
+            borderRadius: BorderRadius.all(Radius.circular(8)),
           ),
         ),
         child: Center(
-          child: _buildIcon(size: 17, color: fg),
+          child: _buildIcon(size: 16.5, color: fg),
         ),
       );
     }
@@ -2154,7 +2239,7 @@ class _DesignTabBarState extends State<DesignTabBar> {
             ? AppMotion.navIndicatorDuration
             : Duration.zero;
 
-        Widget buildLabel(int i, Color textColor) {
+        Widget buildLabel(int i, Color textColor, bool isSelected) {
           if (widget.tabs != null) {
             final rawTab = widget.tabs![i];
             final Widget resolvedTab;
@@ -2168,6 +2253,7 @@ class _DesignTabBarState extends State<DesignTabBar> {
                       rawTab.icon!,
                       size: 17,
                       color: textColor,
+                      selected: isSelected,
                     ),
                     const SizedBox(width: 5),
                     Flexible(
@@ -2185,6 +2271,7 @@ class _DesignTabBarState extends State<DesignTabBar> {
                   rawTab.icon!,
                   size: 19,
                   color: textColor,
+                  selected: isSelected,
                 );
               } else {
                 resolvedTab = rawTab.child ?? Text(rawTab.text ?? '');
@@ -2202,7 +2289,11 @@ class _DesignTabBarState extends State<DesignTabBar> {
                   fontWeight: FontWeight.w600,
                   color: textColor,
                 ),
-                child: DesignThemeIcon.adapt(resolvedTab, color: textColor),
+                child: DesignThemeIcon.adapt(
+                  resolvedTab,
+                  color: textColor,
+                  selected: isSelected,
+                ),
               ),
             );
           }
@@ -2245,7 +2336,7 @@ class _DesignTabBarState extends State<DesignTabBar> {
                     curve: AppMotion.popCurve,
                     child: Center(
                       widthFactor: widget.isScrollable ? 1.0 : null,
-                      child: buildLabel(i, textColor),
+                      child: buildLabel(i, textColor, i == curIdx),
                     ),
                   ),
                 ),
@@ -2278,7 +2369,7 @@ class _DesignTabBarState extends State<DesignTabBar> {
                     curve: AppMotion.popCurve,
                     child: Center(
                       widthFactor: widget.isScrollable ? 1.0 : null,
-                      child: buildLabel(i, textColor),
+                      child: buildLabel(i, textColor, i == curIdx),
                     ),
                   ),
                 ),
@@ -2299,7 +2390,7 @@ class _DesignTabBarState extends State<DesignTabBar> {
                   padding: widget.labelPadding ?? const EdgeInsets.fromLTRB(12, 6, 12, 8),
                   child: Center(
                     widthFactor: widget.isScrollable ? 1.0 : null,
-                    child: buildLabel(i, textColor),
+                    child: buildLabel(i, textColor, i == curIdx),
                   ),
                 ),
               ),
@@ -3059,6 +3150,7 @@ class DesignActionChip extends StatelessWidget {
     this.onPressed,
     this.tooltip,
     this.compact = false,
+    this.selected = false,
   });
 
   final Widget label;
@@ -3066,6 +3158,7 @@ class DesignActionChip extends StatelessWidget {
   final VoidCallback? onPressed;
   final String? tooltip;
   final bool compact;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -3074,7 +3167,7 @@ class DesignActionChip extends StatelessWidget {
     final cs = theme.colorScheme;
     final adaptedAvatar = avatar == null
         ? null
-        : DesignThemeIcon.adapt(avatar!, size: 15);
+        : DesignThemeIcon.adapt(avatar!, size: 15, selected: selected);
 
     if (tokens.isMaterial) {
       return ActionChip(
@@ -3082,6 +3175,10 @@ class DesignActionChip extends StatelessWidget {
         label: label,
         onPressed: onPressed,
         tooltip: tooltip,
+        backgroundColor: selected ? cs.secondaryContainer : null,
+        side: selected
+            ? BorderSide(color: cs.primary.withValues(alpha: 0.45))
+            : null,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.all(
             Radius.circular(tokens.controlRadius),
@@ -3095,10 +3192,17 @@ class DesignActionChip extends StatelessWidget {
     final ShapeBorder shape = tokens.useSquircle
         ? RoundedSuperellipseBorder(
             borderRadius: BorderRadius.all(Radius.circular(radius)),
+            side: selected
+                ? BorderSide(color: cs.primary.withValues(alpha: 0.5))
+                : BorderSide.none,
           )
         : RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(radius)),
-            side: BorderSide(color: tokens.hairlineColor),
+            side: BorderSide(
+              color: selected
+                  ? cs.primary.withValues(alpha: 0.55)
+                  : tokens.hairlineColor,
+            ),
           );
 
     Widget chip = Opacity(
@@ -3107,9 +3211,9 @@ class DesignActionChip extends StatelessWidget {
         onTap: onPressed,
         enablePressScale: tokens.isMiuix,
         shape: shape,
-        backgroundColor: tokens.isFluent
-            ? tokens.cardColor
-            : tokens.elevatedFillColor,
+        backgroundColor: selected
+            ? cs.primaryContainer.withValues(alpha: 0.72)
+            : (tokens.isFluent ? tokens.cardColor : tokens.elevatedFillColor),
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 10 : 12,
@@ -3120,7 +3224,10 @@ class DesignActionChip extends StatelessWidget {
             children: [
               if (adaptedAvatar != null) ...[
                 IconTheme.merge(
-                  data: IconThemeData(size: 15, color: cs.onSurfaceVariant),
+                  data: IconThemeData(
+                    size: 15,
+                    color: selected ? cs.primary : cs.onSurfaceVariant,
+                  ),
                   child: adaptedAvatar,
                 ),
                 const SizedBox(width: 6),
@@ -3132,8 +3239,8 @@ class DesignActionChip extends StatelessWidget {
                   style: (theme.textTheme.labelMedium ?? const TextStyle())
                       .copyWith(
                         fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: cs.onSurface,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        color: selected ? cs.onPrimaryContainer : cs.onSurface,
                       ),
                   child: label,
                 ),

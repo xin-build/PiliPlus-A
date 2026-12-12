@@ -12,7 +12,9 @@ import 'package:PiliPlus/grpc/im.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/msg.dart';
 import 'package:PiliPlus/pages/whisper_secondary/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -90,61 +92,80 @@ class WhisperSessionItem extends StatelessWidget {
         : null;
 
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
+    final Color rowBg = selected
+        ? (tokens.isFluent
+              ? tokens.elevatedFillColor
+              : cs.primaryContainer.withValues(alpha: tokens.isMiuix ? 0.55 : 0.45))
+        : (item.isPinned
+              ? tokens.elevatedFillColor.withValues(alpha: theme.isDark ? 0.45 : 0.7)
+              : Colors.transparent);
 
-    return ListTile(
-      safeArea: true,
-      tileColor: selected
-          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.55)
-          : (item.isPinned
-                ? theme.colorScheme.onInverseSurface.withValues(
-                    alpha: theme.isDark ? 0.4 : 0.8,
-                  )
-                : null),
-      onLongPress: () => showDialog(
-        context: context,
-        builder: (_) => SimpleDialog(
-          clipBehavior: .hardEdge,
-          contentPadding: const .symmetric(vertical: 12),
-          children: [
-            DialogOption(
-              onPressed: () {
-                Get.back();
-                onSetTop(item.isPinned, item.id);
-              },
-              child: Text(item.isPinned ? '移除置顶' : '置顶'),
-            ),
-            if (item.id.privateId.hasTalkerUid()) ...[
-              if (kDebugMode || item.hasUnread())
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    _updateAck(context);
-                  },
-                  child: const Text('标为已读'),
-                ),
-              DialogOption(
-                onPressed: () {
-                  Get.back();
-                  onSetMute(item.isMuted, item.id.privateId.talkerUid);
-                },
-                child: Text('${item.isMuted ? '关闭' : '开启'}免打扰'),
-              ),
-              DialogOption(
-                onPressed: () {
-                  Get.back();
-                  showConfirmDialog(
-                    context: context,
-                    title: const Text('确定删除该对话？'),
-                    onConfirm: () =>
-                        onRemove(item.id.privateId.talkerUid.toInt()),
-                  );
-                },
-                child: const Text('删除'),
-              ),
-            ],
-          ],
-        ),
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.isMaterial ? 4 : 6,
+        vertical: 1.5,
       ),
+      child: Stack(
+        children: [
+          Material(
+            color: rowBg,
+            borderRadius: BorderRadius.circular(tokens.navRadius),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              safeArea: true,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.navRadius),
+              ),
+              tileColor: Colors.transparent,
+              onLongPress: () => showDesignDialog(
+                context: context,
+                builder: (_) => DesignAlertDialog(
+                  contentPadding: const .symmetric(vertical: 12),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DialogOption(
+                        onPressed: () {
+                          Get.back();
+                          onSetTop(item.isPinned, item.id);
+                        },
+                        child: Text(item.isPinned ? '移除置顶' : '置顶'),
+                      ),
+                      if (item.id.privateId.hasTalkerUid()) ...[
+                        if (kDebugMode || item.hasUnread())
+                          DialogOption(
+                            onPressed: () {
+                              Get.back();
+                              _updateAck(context);
+                            },
+                            child: const Text('标为已读'),
+                          ),
+                        DialogOption(
+                          onPressed: () {
+                            Get.back();
+                            onSetMute(item.isMuted, item.id.privateId.talkerUid);
+                          },
+                          child: Text('${item.isMuted ? '关闭' : '开启'}免打扰'),
+                        ),
+                        DialogOption(
+                          onPressed: () {
+                            Get.back();
+                            showConfirmDialog(
+                              context: context,
+                              title: const Text('确定删除该对话？'),
+                              onConfirm: () =>
+                                  onRemove(item.id.privateId.talkerUid.toInt()),
+                            );
+                          },
+                          child: const Text('删除'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
       onSecondaryTapUp: PlatformUtils.isDesktop
           ? (details) => showMenu(
               context: context,
@@ -372,9 +393,9 @@ class WhisperSessionItem extends StatelessWidget {
             ),
           ),
           if (item.isMuted)
-            Icon(
-              size: 16,
-              Icons.notifications_off,
+            DesignThemeIcon(
+              role: AppIconRole.notificationsOff,
+              size: 15,
               color: theme.colorScheme.outline,
             )
           else if (item.hasUnread() && item.unread.style != .UNREAD_STYLE_NONE)
@@ -382,6 +403,23 @@ class WhisperSessionItem extends StatelessWidget {
               label: item.unread.style == .UNREAD_STYLE_NUMBER
                   ? Text(item.unread.number.toString())
                   : null,
+            ),
+        ],
+      ),
+            ),
+          ),
+          if (tokens.isFluent && selected)
+            Positioned(
+              left: 0,
+              top: 12,
+              bottom: 12,
+              child: Container(
+                width: 3,
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  borderRadius: const BorderRadius.all(Radius.circular(2)),
+                ),
+              ),
             ),
         ],
       ),

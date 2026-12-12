@@ -131,8 +131,8 @@
 
 ### 8. 精细化分组设置、版本比对与多平台发布体系
 - **精细化分组设置与全局搜索**：将设置体系梳理为「外观、播放、音画、弹幕、推荐、动态、评论、隐私、其它、**实验设置**」，支持即时关键词搜索及账号/配置全量导入导出。
-- **PC 端消息工作台分栏布局与宽屏优化**：`WhisperPage`（`lib/pages/whisper/view.dart`）在 PC / 宽屏下采用「左侧分类宫格+筛选搜索+私信会话列表、右侧内嵌实时会话与通知详情」的 Master-Detail 布局；「回复我的 / @我 / 收到的赞 / 系统通知」独立与内嵌视图均自动居中收敛阅读宽度。
-- **B 站 Web 端 AI 账号官方标识适配**：调研并适配 B 站 `/x/space/wbi/acc/info` 返回的 `sys_notice`（`id: 78`「此账号疑为AI账号，请注意甄别内容真实性」）与 `space_tag`，通过 `AiAccountFlagService` 缓存并在 UP 主个人空间、视频详情 UP 名片、评论区与动态流中展示官方警告横幅与 `[AI账号]` / `[AI]` 角标（支持设置开关）。
+- **PC 端消息工作台分栏布局与宽屏优化**：`WhisperPage`（`lib/pages/whisper/view.dart`）在 PC / 宽屏下采用「左侧分类宫格+筛选搜索+私信会话列表、右侧内嵌实时会话与通知详情」的 Master-Detail 布局；聊天面板支持 5 分钟时间分组胶囊、桌面悬停操作、Enter 发送 / Shift+Enter 换行；「回复我的 / @我 / 收到的赞 / 系统通知」独立与内嵌视图均自动居中收敛阅读宽度。
+- **B 站 Web / App 双端 AI 账号官方标识适配**：适配 B 站 `/x/space/wbi/acc/info` `sys_notice`（`id: 78`）、`/x/v2/space` `card.prInfo` 与 `space_tag`，通过 `AiAccountFlagService` 分离官方核验时间戳与持久化缓存，并内置 FIFO 并发队列探测，主页去重展示单条警告横幅、评论区与子楼层无需先跳转空间即可就地解析并渲染 `[AI]` / `[自述AI]` 角标。
 - **单调版本号校验与共存签名**：采用独立应用标识（`com.example.piliplus.a`）与固定发布密钥；`Update.isSameOrNewer` 结合多段 SemVer 与单调递增 `buildCode`，避免三段式 `pubspec.yaml` 构建与四段式热修复标签之间产生误报弹窗（详见 [BUILD.md](./BUILD.md)）。
 
 ---

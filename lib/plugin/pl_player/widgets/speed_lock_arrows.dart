@@ -7,10 +7,12 @@ class SpeedLockOverlay extends StatefulWidget {
     super.key,
     required this.state,
     this.onUnlock,
+    this.compact = false,
   });
 
   final SpeedLockHintState state;
   final VoidCallback? onUnlock;
+  final bool compact;
 
   @override
   State<SpeedLockOverlay> createState() => _SpeedLockOverlayState();
@@ -44,6 +46,7 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
     }
     final cs = Theme.of(context).colorScheme;
     final speedLabel = _formatSpeed(state.speed);
+    final c = widget.compact;
 
     if (state.isLocked) {
       return Material(
@@ -52,14 +55,17 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
           onTap: widget.onUnlock,
           borderRadius: BorderRadius.circular(999),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: EdgeInsets.symmetric(
+              horizontal: c ? 9 : 12,
+              vertical: c ? 3.5 : 6,
+            ),
             decoration: BoxDecoration(
               color: cs.primary.withValues(alpha: 0.9),
               borderRadius: BorderRadius.circular(999),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.25),
-                  blurRadius: 8,
+                  blurRadius: c ? 5 : 8,
                   offset: const Offset(0, 2),
                 ),
               ],
@@ -67,13 +73,15 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.lock_rounded, size: 14, color: cs.onPrimary),
-                const SizedBox(width: 5),
+                Icon(Icons.lock_rounded, size: c ? 12 : 14, color: cs.onPrimary),
+                SizedBox(width: c ? 4 : 5),
                 Text(
-                  '${speedLabel}X 已锁定 · 点击恢复',
+                  c
+                      ? '${speedLabel}X 已锁定 · 点按恢复'
+                      : '${speedLabel}X 已锁定 · 点击恢复',
                   style: TextStyle(
                     color: cs.onPrimary,
-                    fontSize: 12,
+                    fontSize: c ? 10.5 : 12,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -86,16 +94,20 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
 
     final ready = state.isReadyToLock;
     final progress = state.progress.clamp(0.0, 1.0);
+    final arrowCount = c ? 2 : 3;
 
     return IgnorePointer(
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: EdgeInsets.symmetric(
+          horizontal: c ? 9 : 12,
+          vertical: c ? 3.5 : 6,
+        ),
         decoration: BoxDecoration(
           color: ready
               ? cs.primary.withValues(alpha: 0.9)
               : const Color(0x96000000),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(c ? 14 : 20),
           border: Border.all(
             color: ready
                 ? cs.onPrimary.withValues(alpha: 0.45)
@@ -111,7 +123,7 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (int i = 0; i < 3; i++)
+                    for (int i = 0; i < arrowCount; i++)
                       Padding(
                         padding: const EdgeInsets.only(right: 1),
                         child: Opacity(
@@ -123,7 +135,7 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
                                             .clamp(0.0, 1.0))),
                           child: Icon(
                             Icons.keyboard_arrow_up_rounded,
-                            size: 16,
+                            size: c ? 13 : 16,
                             color: ready ? cs.onPrimary : Colors.white,
                           ),
                         ),
@@ -132,23 +144,25 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
                 );
               },
             ),
-            const SizedBox(width: 4),
+            SizedBox(width: c ? 3 : 4),
             Text(
-              ready ? '松手锁定 ${speedLabel}X 倍速' : '上滑锁定 ${speedLabel}X',
+              ready
+                  ? (c ? '松手锁定 ${speedLabel}X' : '松手锁定 ${speedLabel}X 倍速')
+                  : (c ? '上滑锁定 $speedLabel' : '上滑锁定 ${speedLabel}X'),
               style: TextStyle(
                 color: ready ? cs.onPrimary : Colors.white,
-                fontSize: 12.5,
+                fontSize: c ? 10.5 : 12.5,
                 fontWeight: ready ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
             if (!ready && progress > 0.05) ...[
-              const SizedBox(width: 6),
+              SizedBox(width: c ? 4 : 6),
               SizedBox(
-                width: 12,
-                height: 12,
+                width: c ? 10 : 12,
+                height: c ? 10 : 12,
                 child: CircularProgressIndicator(
                   value: progress,
-                  strokeWidth: 2,
+                  strokeWidth: c ? 1.8 : 2,
                   color: cs.primary,
                   backgroundColor: Colors.white24,
                 ),

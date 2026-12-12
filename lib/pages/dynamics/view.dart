@@ -241,6 +241,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
               open ? Icons.filter_alt : Icons.filter_alt_outlined,
               size: 20,
             ),
+            selected: open || count > 0,
           ),
         ),
       );
@@ -636,6 +637,7 @@ class _DynamicFilterStripState extends State<_DynamicFilterStrip> {
                     size: 14.5,
                     color: selected ? cs.primary : cs.onSurfaceVariant,
                   ),
+                  selected: selected,
                 ),
                 const SizedBox(width: 4),
               ],

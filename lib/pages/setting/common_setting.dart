@@ -191,6 +191,7 @@ class _CommonSettingState extends State<CommonSetting> {
               ? DesignSearchBox(
                   controller: _filterController,
                   hintText: '筛选本页设置项...',
+                  iconRole: AppIconRole.filter,
                   onChanged: (value) => setState(() => _filterQuery = value),
                   onClear: () {
                     _filterController.clear();
@@ -383,14 +384,16 @@ class _CommonSettingState extends State<CommonSetting> {
                 DecoratedBox(
                   decoration: ShapeDecoration(
                     color: tokens.cardColor,
-                    shape: tokens.cardShape(radius: 6.0),
+                    shape: tokens.cardShape(radius: tokens.controlRadius),
                   ),
                   child: ClipRRect(
-                    borderRadius: const BorderRadius.all(Radius.circular(5.5)),
+                    borderRadius: BorderRadius.all(
+                      Radius.circular(tokens.controlRadius),
+                    ),
                     child: items[i].widget,
                   ),
                 ),
-                if (i != items.length - 1) const SizedBox(height: 4),
+                if (i != items.length - 1) const SizedBox(height: 3),
               ],
             ],
           )
@@ -408,11 +411,11 @@ class _CommonSettingState extends State<CommonSetting> {
                   if (i != items.length - 1)
                     Divider(
                       height: 1,
-                      indent: tokens.isMiuix ? 62 : 56,
+                      indent: tokens.isMiuix ? 56 : 52,
                       endIndent: tokens.isMiuix ? 18 : 16,
-                      color: cs.outlineVariant.withValues(
-                        alpha: tokens.isMiuix ? 0.14 : 0.22,
-                      ),
+                      color: tokens.isMiuix
+                          ? tokens.hairlineColor.withValues(alpha: 0.72)
+                          : cs.outlineVariant.withValues(alpha: 0.22),
                     ),
                 ],
               ],

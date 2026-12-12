@@ -681,8 +681,8 @@ class _ReplyItemGrpcState extends State<ReplyItemGrpc> {
         mid: replyMid,
         name: member.name,
       );
-      if (flagSvc.isAutoProbeEnabled && flagSvc.getCached(replyMid) == null) {
-        Future.microtask(() => flagSvc.ensureChecked(replyMid));
+      if (flagSvc.isAutoProbeEnabled) {
+        Future.microtask(() => flagSvc.scheduleProbe(replyMid));
       }
       aiBadge = ValueListenableBuilder<AiAccountFlagInfo?>(
         valueListenable: flagSvc.listenableFor(replyMid),
@@ -1049,21 +1049,35 @@ class _ReplyItemGrpcState extends State<ReplyItemGrpc> {
               ],
               if (AiAccountFlagService.instance.isEnabled &&
                   childReply.hasMid() &&
-                  (AiAccountFlagService.instance
-                          .getCached(childReply.mid.toInt())
-                          ?.isAnyAiFlag ==
-                      true)) ...[
-                const TextSpan(text: ' '),
+                  childReply.mid.toInt() > 0)
                 WidgetSpan(
                   alignment: .middle,
-                  child: AiAccountBadge(
-                    compact: true,
-                    flag: AiAccountFlagService.instance.getCached(
-                      childReply.mid.toInt(),
-                    )!,
+                  child: Builder(
+                    builder: (_) {
+                      final childMid = childReply.mid.toInt();
+                      final flagSvc = AiAccountFlagService.instance;
+                      flagSvc.recordProfileSnippet(
+                        mid: childMid,
+                        name: childReply.member.name,
+                      );
+                      if (flagSvc.isAutoProbeEnabled) {
+                        Future.microtask(() => flagSvc.scheduleProbe(childMid));
+                      }
+                      return ValueListenableBuilder<AiAccountFlagInfo?>(
+                        valueListenable: flagSvc.listenableFor(childMid),
+                        builder: (_, info, _) {
+                          if (info == null || !info.isAnyAiFlag) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: AiAccountBadge(compact: true, flag: info),
+                          );
+                        },
+                      );
+                    },
                   ),
                 ),
-              ],
               if (childReply.root == childReply.parent)
                 const TextSpan(text: ': ')
               else if (childReply.mid != upMid)

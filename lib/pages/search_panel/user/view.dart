@@ -5,6 +5,7 @@ import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/pages/search_panel/user/controller.dart';
 import 'package:PiliPlus/pages/search_panel/user/widgets/item.dart';
 import 'package:PiliPlus/pages/search_panel/view.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart'
@@ -50,22 +51,34 @@ class _SearchUserPanelState
     return SliverFloatingHeaderWidget(
       backgroundColor: colorScheme.surface,
       child: Padding(
-        padding: const .fromLTRB(25, 0, 12, 4),
+        padding: const .fromLTRB(16, 2, 12, 4),
         child: Row(
           children: [
-            Obx(
-              () => Text(
-                '排序: ${controller.userOrderType!.value.label}',
-                maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+            Flexible(
+              child: GestureDetector(
+                onTap: () => controller.onShowFilterDialog(context),
+                child: Obx(
+                  () => Text(
+                    '排序: ${controller.userOrderType!.value.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colorScheme.outline),
+                  ),
+                ),
               ),
             ),
-            const Spacer(),
-            Obx(
-              () => Text(
-                '用户类型: ${controller.userType!.value.label}',
-                maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+            const SizedBox(width: 14),
+            Flexible(
+              child: GestureDetector(
+                onTap: () => controller.onShowFilterDialog(context),
+                child: Obx(
+                  () => Text(
+                    '用户类型: ${controller.userType!.value.label}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colorScheme.outline),
+                  ),
+                ),
               ),
             ),
             const Spacer(),
@@ -78,8 +91,8 @@ class _SearchUserPanelState
                   padding: WidgetStatePropertyAll(EdgeInsets.zero),
                 ),
                 onPressed: () => controller.onShowFilterDialog(context),
-                icon: Icon(
-                  Icons.filter_list_outlined,
+                icon: DesignThemeIcon(
+                  role: AppIconRole.filter,
                   size: 18,
                   color: colorScheme.primary,
                 ),

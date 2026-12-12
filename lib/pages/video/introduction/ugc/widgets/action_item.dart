@@ -23,8 +23,8 @@ class ActionItem extends StatelessWidget {
   }) : assert(!selectStatus || selectIcon != null),
        _isThumbsUp = onStartTriple != null;
 
-  final Icon icon;
-  final Icon? selectIcon;
+  final Widget icon;
+  final Widget? selectIcon;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final String? text;
@@ -43,14 +43,19 @@ class ActionItem extends StatelessWidget {
     late final primary = !expand && colorScheme.isLight
         ? colorScheme.inversePrimary
         : colorScheme.primary;
+    final rawIcon = icon;
+    final Color? explicitColor = rawIcon is Icon
+        ? rawIcon.color
+        : (rawIcon is DesignThemeIcon ? rawIcon.color : null);
     Widget child = MotionIconPop(
-      child: DesignThemeIcon(
+      child: KeyedSubtree(
         key: ValueKey<bool>(selectStatus),
-        icon: selectStatus ? selectIcon!.icon! : icon.icon,
-        selected: selectStatus,
-        size: 18,
-        color: selectStatus ? primary : icon.color ?? colorScheme.outline,
-        semanticLabel: semanticsLabel,
+        child: DesignThemeIcon.adapt(
+          selectStatus ? selectIcon! : rawIcon,
+          selected: selectStatus,
+          size: 18,
+          color: selectStatus ? primary : explicitColor ?? colorScheme.outline,
+        ),
       ),
     );
 

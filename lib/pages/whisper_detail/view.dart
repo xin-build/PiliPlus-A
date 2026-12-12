@@ -15,18 +15,23 @@ import 'package:PiliPlus/grpc/bilibili/im/type.pb.dart' show Msg;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/msg.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
+import 'package:PiliPlus/common/widgets/ai_account_badge.dart';
 import 'package:PiliPlus/pages/common/publish/common_rich_text_pub_page.dart';
 import 'package:PiliPlus/pages/emote/view.dart';
 import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dart';
 import 'package:PiliPlus/pages/whisper_detail/controller.dart';
 import 'package:PiliPlus/pages/whisper_detail/widget/chat_item.dart';
 import 'package:PiliPlus/pages/whisper_link_setting/view.dart';
+import 'package:PiliPlus/services/ai_account_flag_service.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide TextField;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -67,66 +72,115 @@ class _WhisperDetailPageState
   @override
   Widget build(BuildContext context) {
     final padding = MediaQuery.viewPaddingOf(context);
-    late final containerColor = ElevationOverlay.colorWithOverlay(
-      theme.colorScheme.surface,
-      theme.hoverColor,
-      1,
-    );
-    final titleWidget = GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    final tokens = AppDesign.of(context);
+    final cs = theme.colorScheme;
+    final Color containerColor = tokens.isFluent
+        ? tokens.cardColor
+        : ElevationOverlay.colorWithOverlay(cs.surface, theme.hoverColor, 1);
+
+    final peerMid = _whisperDetailController.mid ?? _whisperDetailController.talkerId;
+    if (peerMid > 0) {
+      final flagSvc = AiAccountFlagService.instance;
+      flagSvc.recordProfileSnippet(mid: peerMid, name: _whisperDetailController.name);
+      if (flagSvc.isAutoProbeEnabled) {
+        Future.microtask(() => flagSvc.scheduleProbe(peerMid));
+      }
+    }
+
+    final titleWidget = InkWell(
+      borderRadius: BorderRadius.circular(tokens.controlRadius),
       onTap: () {
         if (_whisperDetailController.mid != null) {
           feedBack();
           Get.toNamed('/member?mid=${_whisperDetailController.mid}');
         }
       },
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          NetworkImgLayer(
-            width: 34,
-            height: 34,
-            type: ImageType.avatar,
-            src: _whisperDetailController.face,
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              _whisperDetailController.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(height: 1, fontSize: 16),
-              strutStyle: const StrutStyle(
-                leading: 0,
-                height: 1,
-                fontSize: 16,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NetworkImgLayer(
+              width: 34,
+              height: 34,
+              type: ImageType.avatar,
+              src: _whisperDetailController.face,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _whisperDetailController.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            height: 1.1,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (peerMid > 0 && AiAccountFlagService.instance.isEnabled)
+                        ValueListenableBuilder<AiAccountFlagInfo?>(
+                          valueListenable:
+                              AiAccountFlagService.instance.listenableFor(peerMid),
+                          builder: (_, info, _) {
+                            if (info == null || !info.isAnyAiFlag) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: AiAccountBadge(compact: true, flag: info),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                  if (_whisperDetailController.mid != null)
+                    Text(
+                      'UID ${_whisperDetailController.mid} · 点击查看主页',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.78),
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
-          if (_whisperDetailController.isLive) ...[
-            const SizedBox(width: 10),
-            Image.asset(
-              Assets.livingRect,
-              height: 16,
-              cacheHeight: 16.cacheSize(context),
-              filterQuality: FilterQuality.low,
-            ),
+            if (_whisperDetailController.isLive) ...[
+              const SizedBox(width: 10),
+              Image.asset(
+                Assets.livingRect,
+                height: 16,
+                cacheHeight: 16.cacheSize(context),
+                filterQuality: FilterQuality.low,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
     final actionWidgets = <Widget>[
-      IconButton(
-        tooltip: '设置',
-        onPressed: () => Get.to(
+      DesignIconTile(
+        tooltip: '消息设置',
+        onTap: () => Get.to(
           WhisperLinkSettingPage(
             talkerUid: _whisperDetailController.talkerId,
           ),
         ),
-        icon: Icon(
-          size: 20,
-          Icons.settings_outlined,
-          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+        icon: DesignThemeIcon(
+          role: AppIconRole.settings,
+          size: 19,
+          color: cs.onSurfaceVariant.withValues(alpha: 0.85),
         ),
       ),
     ];
@@ -194,9 +248,15 @@ class _WhisperDetailPageState
                   final isOwner =
                       item.senderUid.toInt() ==
                       _whisperDetailController.account.mid;
+                  final showTime = index == response.length - 1 ||
+                      (item.timestamp.toInt() -
+                                  response[index + 1].timestamp.toInt())
+                              .abs() >=
+                          300;
                   return ChatItem(
                     item: item,
                     eInfos: _whisperDetailController.eInfos,
+                    showTimeHeader: showTime,
                     onLongPress: () => onLongPress(index, item, isOwner),
                     onSecondaryTapUp: PlatformUtils.isDesktop
                         ? (e) =>
@@ -206,7 +266,7 @@ class _WhisperDetailPageState
                   );
                 },
                 separatorBuilder: (context, index) =>
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 6),
               )
             : scrollErrorWidget(onReload: _whisperDetailController.onReload),
       Error(:final errMsg) => scrollErrorWidget(
@@ -256,10 +316,10 @@ class _WhisperDetailPageState
 
   void onLongPress(int index, Msg item, bool isOwner) {
     Feedback.forLongPress(context);
-    showDialog(
+    showDesignDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        clipBehavior: Clip.hardEdge,
+      builder: (context) => DesignAlertDialog(
+        titleIconRole: AppIconRole.message,
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
         content: isOwner
             ? ListTile(
@@ -287,118 +347,182 @@ class _WhisperDetailPageState
     );
   }
 
+  Future<void> _pickAndSendImage() async {
+    try {
+      final pickedFile = await imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 100,
+        requestFullMetadata: false,
+      );
+      if (pickedFile != null) {
+        final path = pickedFile.path;
+        SmartDialog.showLoading(msg: '正在上传图片');
+        final result = await MsgHttp.uploadBfs(
+          path: path,
+          biz: 'im',
+        );
+        if (result case Success(:final response)) {
+          final mimeType =
+              lookupMimeType(path)?.split('/').elementAtOrNull(1) ?? 'jpg';
+          final picMsg = {
+            'url': response.imageUrl,
+            'height': response.imageHeight,
+            'width': response.imageWidth,
+            'imageType': mimeType,
+            'original': 1,
+            'size': response.imgSize,
+          };
+          SmartDialog.showLoading(msg: '正在发送');
+          await _whisperDetailController
+              .sendMsg(
+                picMsg: picMsg,
+                onClearText: editController.clear,
+              )
+              .whenComplete(() {
+                if (PlatformUtils.isMobile) {
+                  File(path).tryDel();
+                }
+              });
+        } else {
+          SmartDialog.dismiss();
+          result.toast();
+          return;
+        }
+      }
+    } catch (e) {
+      SmartDialog.showToast(e.toString());
+    }
+  }
+
+  void _sendCurrentText() {
+    if (!enablePublish.value) return;
+    _whisperDetailController.sendMsg(
+      message: editController.rawText,
+      onClearText: () {
+        editController.clear();
+        enablePublish.value = false;
+      },
+    );
+  }
+
   Widget _buildInputView(Color containerColor) {
+    final tokens = AppDesign.of(context);
+    final cs = theme.colorScheme;
+    final radius = tokens.isFluent ? 6.0 : (tokens.isMiuix ? 16.0 : 20.0);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      margin: EdgeInsets.fromLTRB(8, 2, 8, PlatformUtils.isDesktop ? 8 : 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       decoration: BoxDecoration(
         color: containerColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.all(Radius.circular(radius)),
+        border: Border.all(color: tokens.hairlineColor),
+        boxShadow: tokens.isFluent
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          IconButton(
-            onPressed: () =>
-                updatePanelType(panelType.value == .emoji ? .keyboard : .emoji),
-            icon: const Icon(Icons.emoji_emotions),
-            tooltip: '表情',
-          ),
-          Expanded(
-            child: RichTextField(
-              key: key,
-              focusNode: focusNode,
-              controller: editController,
-              minLines: 1,
-              maxLines: 4,
-              onChanged: onChanged,
-              onSubmitted: onSubmitted,
-              textInputAction: TextInputAction.newline,
-              decoration: InputDecoration(
-                filled: true,
-                hintText: '发个消息聊聊呗~',
-                fillColor: theme.colorScheme.surface,
-                border: const OutlineInputBorder(
-                  borderSide: BorderSide.none,
-                  borderRadius: BorderRadius.all(Radius.circular(6)),
-                  gapPadding: 0,
-                ),
-                contentPadding: const EdgeInsets.all(10),
+          Obx(() {
+            final emojiOpen = panelType.value == .emoji;
+            return DesignIconTile(
+              tooltip: '表情',
+              filled: emojiOpen,
+              onTap: () => updatePanelType(emojiOpen ? .keyboard : .emoji),
+              icon: DesignThemeIcon(
+                role: AppIconRole.emoji,
+                selected: emojiOpen,
+                size: 20,
+                color: emojiOpen ? cs.primary : cs.onSurfaceVariant,
               ),
-              // inputFormatters: [LengthLimitingTextInputFormatter(500)],
+            );
+          }),
+          DesignIconTile(
+            tooltip: '发送图片',
+            onTap: _pickAndSendImage,
+            icon: DesignThemeIcon(
+              role: AppIconRole.image,
+              size: 20,
+              color: cs.onSurfaceVariant,
             ),
           ),
-          Obx(
-            () {
-              final enablePublish = this.enablePublish.value;
-              return IconButton(
-                onPressed: () async {
-                  if (enablePublish) {
-                    _whisperDetailController.sendMsg(
-                      message: editController.rawText,
-                      onClearText: () {
-                        editController.clear();
-                        this.enablePublish.value = false;
-                      },
-                    );
-                  } else {
-                    try {
-                      final pickedFile = await imagePicker.pickImage(
-                        source: ImageSource.gallery,
-                        imageQuality: 100,
-                        requestFullMetadata: false,
-                      );
-                      if (pickedFile != null) {
-                        final path = pickedFile.path;
-                        SmartDialog.showLoading(msg: '正在上传图片');
-                        final result = await MsgHttp.uploadBfs(
-                          path: path,
-                          biz: 'im',
-                        );
-                        if (result case Success(:final response)) {
-                          final mimeType =
-                              lookupMimeType(
-                                path,
-                              )?.split('/').elementAtOrNull(1) ??
-                              'jpg';
-                          final picMsg = {
-                            'url': response.imageUrl,
-                            'height': response.imageHeight,
-                            'width': response.imageWidth,
-                            'imageType': mimeType,
-                            'original': 1,
-                            'size': response.imgSize,
-                          };
-                          SmartDialog.showLoading(msg: '正在发送');
-                          await _whisperDetailController
-                              .sendMsg(
-                                picMsg: picMsg,
-                                onClearText: editController.clear,
-                              )
-                              .whenComplete(() {
-                                if (PlatformUtils.isMobile) {
-                                  File(path).tryDel();
-                                }
-                              });
-                        } else {
-                          SmartDialog.dismiss();
-                          result.toast();
-                          return;
+          const SizedBox(width: 4),
+          Expanded(
+            child: Focus(
+              onKeyEvent: PlatformUtils.isDesktop
+                  ? (_, event) {
+                      if (event is KeyDownEvent &&
+                          (event.logicalKey == LogicalKeyboardKey.enter ||
+                              event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+                        final shift = HardwareKeyboard.instance.isShiftPressed;
+                        final ctrl = HardwareKeyboard.instance.isControlPressed;
+                        if (!shift && !ctrl) {
+                          _sendCurrentText();
+                          return KeyEventResult.handled;
                         }
                       }
-                    } catch (e) {
-                      SmartDialog.showToast(e.toString());
+                      return KeyEventResult.ignored;
                     }
-                  }
-                },
-                icon: Icon(
-                  enablePublish
-                      ? Icons.send
-                      : Icons.add_photo_alternate_outlined,
+                  : null,
+              child: RichTextField(
+                key: key,
+                focusNode: focusNode,
+                controller: editController,
+                minLines: 1,
+                maxLines: 5,
+                onChanged: onChanged,
+                onSubmitted: onSubmitted,
+                textInputAction: PlatformUtils.isDesktop
+                    ? TextInputAction.send
+                    : TextInputAction.newline,
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  hintText: PlatformUtils.isDesktop
+                      ? '发个消息聊聊呗 (Enter 发送 · Shift+Enter 换行)...'
+                      : '发个消息聊聊呗~',
+                  fillColor: tokens.elevatedFillColor.withValues(alpha: 0.65),
+                  border: OutlineInputBorder(
+                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.all(
+                      Radius.circular(tokens.controlRadius),
+                    ),
+                    gapPadding: 0,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
                 ),
-                tooltip: enablePublish ? '发送' : '图片',
-              );
-            },
+              ),
+            ),
           ),
+          const SizedBox(width: 6),
+          Obx(() {
+            final ready = enablePublish.value;
+            return FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                backgroundColor: ready ? cs.primary : null,
+                foregroundColor: ready ? cs.onPrimary : cs.outline,
+              ),
+              onPressed: ready ? _sendCurrentText : null,
+              icon: DesignThemeIcon(
+                role: AppIconRole.send,
+                selected: ready,
+                size: 16,
+                color: ready ? cs.onPrimary : cs.outline,
+              ),
+              label: const Text('发送', style: TextStyle(fontSize: 13)),
+            );
+          }),
         ],
       ),
     );

@@ -123,6 +123,7 @@ class ContainerConfig {
     this.stripDocsOnExtract = true,
     this.installedAtMs = 0,
     this.wslDistroName = 'PiliPlus-Debian',
+    this.wslInstallPath = '',
   });
 
   final bool enabled;
@@ -144,6 +145,7 @@ class ContainerConfig {
   final bool stripDocsOnExtract;
   final int installedAtMs;
   final String wslDistroName;
+  final String wslInstallPath;
 
   ContainerArch get effectiveArch => arch ?? ContainerArch.detectHostArch();
 
@@ -220,6 +222,7 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
     bool? stripDocsOnExtract,
     int? installedAtMs,
     String? wslDistroName,
+    String? wslInstallPath,
   }) {
     return ContainerConfig(
       enabled: enabled ?? this.enabled,
@@ -241,6 +244,7 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
       stripDocsOnExtract: stripDocsOnExtract ?? this.stripDocsOnExtract,
       installedAtMs: installedAtMs ?? this.installedAtMs,
       wslDistroName: wslDistroName ?? this.wslDistroName,
+      wslInstallPath: wslInstallPath ?? this.wslInstallPath,
     );
   }
 
@@ -264,6 +268,7 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
     'stripDocsOnExtract': stripDocsOnExtract,
     'installedAtMs': installedAtMs,
     'wslDistroName': wslDistroName,
+    'wslInstallPath': wslInstallPath,
   };
 
   String toJsonString() => jsonEncode(toJson());
@@ -296,6 +301,7 @@ deb https://$host/debian-security $c-security main contrib non-free-firmware
       stripDocsOnExtract: json['stripDocsOnExtract'] as bool? ?? true,
       installedAtMs: (json['installedAtMs'] as num?)?.toInt() ?? 0,
       wslDistroName: json['wslDistroName']?.toString() ?? 'PiliPlus-Debian',
+      wslInstallPath: json['wslInstallPath']?.toString() ?? '',
     );
   }
 }

@@ -1227,30 +1227,32 @@ class _AiAgentPageState extends State<AiAgentPage> {
               if (w >= 960)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
-                  child: DesignActionChip(
-                    label: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 5,
-                      children: [
-                        DesignThemeIcon.adapt(
-                          Icon(
-                            FileManagerService.bridgeServer.isRunning
-                                ? Icons.wifi_tethering
-                                : Icons.folder_open_rounded,
-                            size: 15,
-                            color: FileManagerService.bridgeServer.isRunning
-                                ? Colors.green
-                                : cs.primary,
-                          ),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable:
+                        FileManagerService.bridgeServer.runningNotifier,
+                    builder: (_, running, _) {
+                      return DesignActionChip(
+                        selected: running,
+                        label: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 5,
+                          children: [
+                            DesignThemeIcon.adapt(
+                              Icon(
+                                running
+                                    ? Icons.wifi_tethering
+                                    : Icons.folder_open_rounded,
+                                size: 15,
+                                color: running ? Colors.green : cs.primary,
+                              ),
+                              selected: running,
+                            ),
+                            Text(running ? '外部桥运行中' : '文件管家'),
+                          ],
                         ),
-                        Text(
-                          FileManagerService.bridgeServer.isRunning
-                              ? '外部桥运行中'
-                              : '文件管家',
-                        ),
-                      ],
-                    ),
-                    onPressed: () => _selectSection(6),
+                        onPressed: () => _selectSection(6),
+                      );
+                    },
                   ),
                 ),
               if (!isCompactMobile) ...[

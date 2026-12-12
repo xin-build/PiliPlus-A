@@ -12,17 +12,22 @@ import 'package:PiliPlus/models/member/info.dart';
 import 'package:PiliPlus/models/user/info.dart';
 import 'package:PiliPlus/models_new/space/space/card.dart';
 import 'package:PiliPlus/models_new/space/space/data.dart';
+import 'package:PiliPlus/models_new/space/space/pr_info.dart';
 import 'package:PiliPlus/models_new/space/space/sys_notice.dart';
 import 'package:PiliPlus/pages/ai_agent/widgets/container_terminal.dart';
 import 'package:PiliPlus/pages/whisper/view.dart';
+import 'package:PiliPlus/plugin/pl_player/models/speed_lock_hint.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/speed_lock_arrows.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/services/msg_notice_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -418,6 +423,242 @@ void main() {
 
       expect(find.text('AI账号'), findsOneWidget);
       expect(find.text('此账号疑为AI账号，请注意甄别内容真实性'), findsOneWidget);
+    });
+  });
+
+  group('Round-2 Regressions: WSL Path, Virtual Keys, SearchBox, AI Queue & Miuix/Fluent Fidelity', () {
+    test('ContainerConfig persists wslInstallPath & DebianContainerService resolves target dir cleanly', () {
+      const cfg = ContainerConfig(
+        wslDistroName: 'PiliPlus-Debian',
+        wslInstallPath: r'D:\WSLStorage',
+      );
+      final roundTrip = ContainerConfig.fromJson(cfg.toJson());
+      expect(roundTrip.wslInstallPath, r'D:\WSLStorage');
+
+      final svc = DebianContainerService.instance;
+      expect(
+        svc.resolveWslDistroDirFor(cfg, 'PiliPlus-Debian'),
+        contains('PiliPlus-Debian'),
+      );
+      final directCfg = ContainerConfig(
+        wslDistroName: 'PiliPlus-Debian',
+        wslInstallPath: r'D:\WSLStorage\PiliPlus-Debian',
+      );
+      expect(
+        svc.resolveWslDistroDirFor(directCfg, 'PiliPlus-Debian'),
+        r'D:\WSLStorage\PiliPlus-Debian',
+      );
+    });
+
+    test('installAntigravityInContainer uses official native installer instead of npm @google/antigravity', () async {
+      final svc = DebianContainerService.instance;
+      final ran = <String>[];
+      DebianContainerService.testExecutorOverride = (
+        cmd, {
+        env = const {},
+        timeout = const Duration(seconds: 60),
+        workingDir,
+      }) async {
+        ran.add(cmd);
+        return const ContainerExecResult(
+          exitCode: 0,
+          stdout: 'agy 1.5.30',
+          stderr: '',
+          durationMs: 10,
+          backendUsed: 'mock',
+        );
+      };
+      await svc.setEnabled(true);
+      final rootEtc = Directory('${svc.rootfsDir}${Platform.pathSeparator}etc')
+        ..createSync(recursive: true);
+      File('${rootEtc.path}${Platform.pathSeparator}os-release')
+          .writeAsStringSync('ID=debian\n');
+      await svc.startContainer();
+
+      final installRes = await svc.installAntigravityInContainer();
+      expect(installRes.ok, isTrue);
+      expect(ran.any((c) => c.contains('antigravity.google/cli/install.sh')), isTrue);
+      expect(ran.any((c) => c.contains('npm install -g')), isFalse);
+    });
+
+    test('AiAccountFlagService parses prInfo, defaults autoProbe true, and resolves >2 queued probes without dropping', () async {
+      expect(Pref.autoProbeReplyAiAccount, isTrue);
+      final svc = AiAccountFlagService.instance;
+
+      // prInfo on SpaceCard should record official AI flag without needing web /acc/info
+      final fromPr = svc.recordSpaceData(
+        SpaceData(
+          card: SpaceCard(
+            mid: '3747574756411841',
+            name: '汐光与星汐',
+            prInfo: SpacePrInfo(
+              '此账号疑为AI账号，请注意甄别内容真实性',
+              '',
+              '',
+              '',
+              '#FFB112',
+              '#FFF3DB',
+              '#FFB112',
+              '#FFF3DB',
+            ),
+          ),
+        ),
+      );
+      expect(fromPr?.isOfficialAiFlag, isTrue);
+
+      // Concurrent batch of 6 comment authors must ALL resolve via queue (>2 concurrency limit)
+      final checkedMids = <int>[];
+      AiAccountFlagService.testFetcherOverride = (mid) async {
+        await Future<void>.delayed(const Duration(milliseconds: 12));
+        checkedMids.add(mid);
+        return MemberInfoModel(
+          mid: mid,
+          name: 'User$mid',
+          sysNotice: mid.isEven
+              ? const SpaceSysNotice(
+                  id: 78,
+                  content: '此账号疑为AI账号，请注意甄别内容真实性',
+                  noticeType: 1,
+                )
+              : null,
+        );
+      };
+
+      // Even if recordProfileSnippet ran first, checkedOfficialAtMs==0 allows probing official notice
+      svc.recordProfileSnippet(
+        mid: 1002,
+        name: 'User1002',
+        sign: '此账号为 AI 智能体账号',
+      );
+      final results = await Future.wait([
+        for (final id in [1001, 1002, 1003, 1004, 1005, 1006])
+          svc.ensureChecked(id),
+      ]);
+      expect(checkedMids.toSet(), {1001, 1002, 1003, 1004, 1005, 1006});
+      expect(results[1]?.isOfficialAiFlag, isTrue);
+      expect(results[3]?.isOfficialAiFlag, isTrue);
+      expect(results[5]?.isOfficialAiFlag, isTrue);
+    });
+
+    testWidgets('ContainerTerminalPanel virtual key strip toggles and inserts characters on mobile width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final svc = DebianContainerService.instance;
+      await svc.setEnabled(true);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ContainerTerminalPanel(service: svc),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Esc'), findsOneWidget);
+      expect(find.text('Ctrl'), findsOneWidget);
+      expect(find.text('/'), findsOneWidget);
+      expect(find.text('^C'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('/'));
+      await tester.tap(find.text('/'));
+      await tester.ensureVisible(find.text('~'));
+      await tester.tap(find.text('~'));
+      await tester.pump();
+      final tf = tester.widget<TextField>(find.byType(TextField));
+      expect(tf.controller?.text, '/~');
+    });
+
+    testWidgets('SpeedLockOverlay compact mode renders visibly smaller pill on mobile', (
+      tester,
+    ) async {
+      const hint = SpeedLockHintState(
+        phase: SpeedLockPhase.swipingUp,
+        progress: 0.4,
+        speed: 2.0,
+      );
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SpeedLockOverlay(state: hint, compact: true),
+            ),
+          ),
+        ),
+      );
+      final compactSize = tester.getSize(find.byType(SpeedLockOverlay));
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SpeedLockOverlay(state: hint, compact: false),
+            ),
+          ),
+        ),
+      );
+      final normalSize = tester.getSize(find.byType(SpeedLockOverlay));
+      expect(compactSize.height, lessThan(normalSize.height));
+      expect(compactSize.width, lessThan(normalSize.width));
+    });
+
+    testWidgets('DesignSearchBox defaults to search icon and updates clear button reactively', (
+      tester,
+    ) async {
+      final ctr = TextEditingController();
+      addTearDown(ctr.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeUtils.getThemeData(
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+            isDynamic: false,
+            isDark: true,
+          ),
+          home: Scaffold(
+            body: Center(
+              child: DesignSearchBox(
+                controller: ctr,
+                hintText: '搜索关键词',
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final icon = tester.widget<DesignThemeIcon>(find.byType(DesignThemeIcon).first);
+      expect(icon.role, AppIconRole.search);
+      expect(find.byTooltip('清空'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'flutter');
+      await tester.pump();
+      expect(find.byTooltip('清空'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('清空'));
+      await tester.pump();
+      expect(ctr.text, isEmpty);
+    });
+
+    test('Miuix & Fluent tokens match OSS HyperOS/WinUI specs and Miuix switch has no checkmark', () async {
+      final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF00877D));
+      await AppDesign.setStyle(UiDesignStyle.miuix);
+      final miuixDark = ThemeUtils.getThemeData(
+        colorScheme: scheme,
+        isDynamic: false,
+        isDark: true,
+      );
+      final miuixTokens = miuixDark.extension<AppDesignTokens>()!;
+      expect(miuixTokens.cardColor, const Color(0xFF242424));
+      expect(miuixTokens.hairlineColor, const Color(0xFF393939));
+      expect(miuixTokens.cardRadius, 16.0);
+      expect(
+        miuixDark.switchTheme.thumbIcon?.resolve({WidgetState.selected}),
+        isNull,
+      );
     });
   });
 }

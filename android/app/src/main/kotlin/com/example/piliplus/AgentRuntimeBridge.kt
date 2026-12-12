@@ -838,7 +838,9 @@ class AgentRuntimeBridge(private val activity: Activity) {
                         ),
                     )
                 } finally {
-                    sessionProcesses.remove(sessionId, proc)
+                    if (sessionProcesses[sessionId] === proc) {
+                        sessionProcesses.remove(sessionId)
+                    }
                     activeContainerProcesses.remove(proc)
                 }
             }

@@ -989,7 +989,7 @@ class _SettingPageState extends State<SettingPage> {
     showDialog(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
+        return DesignAlertDialog(
           title: const Text('提示'),
           content: Text(
             "确认要退出以下账号登录吗\n\n${result.map((i) => i.mid).join('\n')}",
@@ -1012,7 +1012,7 @@ class _SettingPageState extends State<SettingPage> {
                 style: TextStyle(color: theme.colorScheme.error),
               ),
             ),
-            TextButton(
+            FilledButton(
               onPressed: () async {
                 SmartDialog.showLoading();
                 final res = await Future.wait(result.map(_logoutWrapper));

@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/models/common/enum_with_label.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
@@ -52,6 +54,7 @@ class PopupListTile<T> extends StatefulWidget {
 
 class _PopupListTileState<T> extends State<PopupListTile<T>> {
   final _key = PlatformUtils.isDesktop ? null : GlobalKey();
+  TapUpDetails? _lastTapUp;
 
   void _showButtonMenu(TapUpDetails details, T value) {
     final thisOffset = details.globalPosition - details.localPosition;
@@ -134,19 +137,102 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
     final leadingIcon = widget.leading == null
         ? null
         : (leadingData != null
-              ? DesignSettingIconBadge(icon: leadingData)
+              ? DesignSettingIconBadge(
+                  icon: leadingData,
+                  boxed: false,
+                )
               : SizedBox(
-                  width: tokens.isMiuix ? 30 : 28,
+                  width: 24,
                   child: Center(
                     child: IconTheme(
                       data: IconThemeData(
-                        size: tokens.isFluent ? 18 : 21,
+                        size: tokens.isFluent ? 18 : 20,
                         color: cs.onSurfaceVariant,
                       ),
                       child: DesignThemeIcon.adapt(widget.leading!),
                     ),
                   ),
                 ));
+    if (!tokens.isMaterial) {
+      return Builder(
+        builder: (itemCtx) => GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTapUp: widget.enabled ? (d) => _lastTapUp = d : null,
+          child: DesignInteractive(
+            borderRadius: BorderRadius.all(Radius.circular(tokens.controlRadius)),
+            enablePressScale: true,
+            onTap: widget.enabled
+                ? () {
+                    final details = _lastTapUp ??
+                        (() {
+                          final box = itemCtx.findRenderObject() as RenderBox?;
+                          final gp = box != null
+                              ? box.localToGlobal(
+                                  Offset(box.size.width * 0.5, box.size.height),
+                                )
+                              : Offset.zero;
+                          return TapUpDetails(
+                            kind: PointerDeviceKind.touch,
+                            globalPosition: gp,
+                            localPosition: Offset.zero,
+                          );
+                        })();
+                    _lastTapUp = null;
+                    _showButtonMenu(details, value);
+                  }
+                : null,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.isMiuix ? 18 : 16,
+                vertical: tokens.isMiuix ? 13 : 11,
+              ),
+              child: Row(
+                children: [
+                  if (leadingIcon != null) ...[
+                    leadingIcon,
+                    SizedBox(width: tokens.isMiuix ? 14 : 12),
+                  ],
+                  Expanded(
+                    child: widget.descPosType == DescPosType.subtitle &&
+                            subtitle != null
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              DefaultTextStyle(
+                                style:
+                                    widget.titleStyle ??
+                                    theme.textTheme.titleMedium!.copyWith(
+                                      fontSize: tokens.isMiuix ? 15.5 : 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                child: title,
+                              ),
+                              const SizedBox(height: 2),
+                              subtitle,
+                            ],
+                          )
+                        : DefaultTextStyle(
+                            style:
+                                widget.titleStyle ??
+                                theme.textTheme.titleMedium!.copyWith(
+                                  fontSize: tokens.isMiuix ? 15.5 : 14,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                            child: title,
+                          ),
+                  ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: 10),
+                    trailing,
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return ListTile(
       dense: widget.dense,
       safeArea: widget.safeArea,

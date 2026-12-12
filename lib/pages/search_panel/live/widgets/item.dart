@@ -88,8 +88,9 @@ class LiveItem extends StatelessWidget {
             ),
           ),
           Text(
-            liveItem.uname!,
+            liveItem.uname ?? '',
             maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: theme.textTheme.labelMedium!.fontSize,
               color: theme.colorScheme.outline,
@@ -118,10 +119,15 @@ class LiveItem extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            cateName!,
-            style: const TextStyle(fontSize: 11, color: Colors.white),
+          Flexible(
+            child: Text(
+              cateName ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.white),
+            ),
           ),
+          const SizedBox(width: 6),
           Text(
             '${NumUtils.numFormat(online)}围观',
             style: const TextStyle(fontSize: 11, color: Colors.white),

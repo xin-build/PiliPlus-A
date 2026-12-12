@@ -62,6 +62,8 @@ class SearchPgcItem extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text.rich(
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       TextSpan(
                         children: item.title
                             .map(
@@ -77,9 +79,17 @@ class SearchPgcItem extends StatelessWidget {
                             .toList(),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Text('评分:${item.mediaScore?['score']}', style: style),
+                    const SizedBox(height: 8),
+                    if (item.mediaScore?['score'] != null)
+                      Text(
+                        '评分: ${item.mediaScore!['score']}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: style,
+                      ),
                     Text.rich(
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: style,
                       TextSpan(
                         children: [
@@ -92,6 +102,8 @@ class SearchPgcItem extends StatelessWidget {
                       ),
                     ),
                     Text.rich(
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: style,
                       TextSpan(
                         children: [

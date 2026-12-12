@@ -12,6 +12,7 @@ import 'package:PiliPlus/pages/search/controller.dart';
 import 'package:PiliPlus/pages/search/widgets/hot_keyword.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/em.dart' show Em;
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -103,51 +104,47 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  PreferredSizeWidget get _buildAppBar => AppBar(
-    shape: Border(
-      bottom: BorderSide(
-        color: theme.dividerColor.withValues(alpha: 0.08),
-        width: 1,
+  PreferredSizeWidget get _buildAppBar {
+    final tokens = AppDesign.of(context);
+    return AppBar(
+      titleSpacing: 6,
+      shape: Border(
+        bottom: BorderSide(
+          color: theme.dividerColor.withValues(alpha: 0.08),
+          width: 1,
+        ),
       ),
-    ),
-    actions: [
-      Obx(
-        () => _searchController.showUidBtn.value
-            ? IconButton(
-                tooltip: 'UID搜索用户',
-                icon: const DesignThemeIcon(role: AppIconRole.mine, size: 22),
-                onPressed: () => Get.toNamed(
-                  '/member?mid=${_searchController.controller.text}',
-                ),
-              )
-            : const SizedBox.shrink(),
+      actions: [
+        Obx(
+          () => _searchController.showUidBtn.value
+              ? IconButton(
+                  tooltip: 'UID搜索用户',
+                  icon: const DesignThemeIcon(role: AppIconRole.mine, size: 20),
+                  onPressed: () => Get.toNamed(
+                    '/member?mid=${_searchController.controller.text}',
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+        IconButton(
+          tooltip: '搜索',
+          onPressed: _searchController.submit,
+          icon: const DesignThemeIcon(role: AppIconRole.search, size: 20),
+        ),
+        const SizedBox(width: 6),
+      ],
+      title: DesignSearchBox(
+        height: tokens.isFluent ? 36 : 40,
+        autofocus: true,
+        focusNode: _searchController.searchFocusNode,
+        controller: _searchController.controller,
+        hintText: _searchController.hintText ?? '搜索视频、番剧、UP主或专栏...',
+        onChanged: _searchController.onChange,
+        onSubmitted: (_) => _searchController.submit(),
+        onClear: _searchController.onClear,
       ),
-      IconButton(
-        tooltip: '清空',
-        icon: const DesignThemeIcon(role: AppIconRole.close, size: 22),
-        onPressed: _searchController.onClear,
-      ),
-      IconButton(
-        tooltip: '搜索',
-        onPressed: _searchController.submit,
-        icon: const DesignThemeIcon(role: AppIconRole.search, size: 22),
-      ),
-      const SizedBox(width: 10),
-    ],
-    title: TextField(
-      autofocus: true,
-      focusNode: _searchController.searchFocusNode,
-      controller: _searchController.controller,
-      textInputAction: TextInputAction.search,
-      onChanged: _searchController.onChange,
-      decoration: InputDecoration(
-        visualDensity: .standard,
-        hintText: _searchController.hintText ?? '搜索',
-        border: InputBorder.none,
-      ),
-      onSubmitted: (value) => _searchController.submit(),
-    ),
-  );
+    );
+  }
 
   Widget _buildSearchSuggest() {
     return Obx(() {
@@ -227,42 +224,46 @@ class _SearchPageState extends State<SearchPage> {
               child: Row(
                 mainAxisAlignment: .spaceBetween,
                 children: [
-                  isTrending
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            text,
-                            const SizedBox(width: 14),
-                            TextButton(
-                              style: const ButtonStyle(
-                                visualDensity: .compact,
-                                tapTargetSize: .shrinkWrap,
-                                padding: WidgetStatePropertyAll(
-                                  .symmetric(horizontal: 10),
+                  Expanded(
+                    child: isTrending
+                        ? Wrap(
+                            spacing: 10,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              text,
+                              TextButton(
+                                style: const ButtonStyle(
+                                  visualDensity: .compact,
+                                  tapTargetSize: .shrinkWrap,
+                                  padding: WidgetStatePropertyAll(
+                                    .symmetric(horizontal: 10),
+                                  ),
+                                ),
+                                onPressed: () => Get.toNamed('/searchTrending'),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '完整榜单',
+                                      strutStyle: const StrutStyle(
+                                        leading: 0,
+                                        height: 1,
+                                      ),
+                                      style: style,
+                                    ),
+                                    DesignThemeIcon(
+                                      size: 18,
+                                      role: AppIconRole.chevronRight,
+                                      color: outline,
+                                    ),
+                                  ],
                                 ),
                               ),
-                              onPressed: () => Get.toNamed('/searchTrending'),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    '完整榜单',
-                                    strutStyle: const StrutStyle(
-                                      leading: 0,
-                                      height: 1,
-                                    ),
-                                    style: style,
-                                  ),
-                                  DesignThemeIcon(
-                                    size: 18,
-                                    role: AppIconRole.chevronRight,
-                                    color: outline,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        )
-                      : text,
+                            ],
+                          )
+                        : text,
+                  ),
                   TextButton.icon(
                     style: const ButtonStyle(
                       visualDensity: .compact,
@@ -302,7 +303,7 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  late final mainAxisExtent = 16 + MediaQuery.textScalerOf(context).scale(14);
+  late final mainAxisExtent = 20 + MediaQuery.textScalerOf(context).scale(14);
   Widget get _buildHistory {
     return Obx(
       () {
@@ -329,18 +330,24 @@ class _SearchPageState extends State<SearchPage> {
                 sliver: SliverToBoxAdapter(
                   child: Row(
                     children: [
-                      Text(
-                        '搜索历史',
-                        strutStyle: const StrutStyle(leading: 0, height: 1),
-                        style: theme.textTheme.titleMedium!.copyWith(
-                          height: 1,
-                          fontWeight: .bold,
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '搜索历史',
+                              strutStyle: const StrutStyle(leading: 0, height: 1),
+                              style: theme.textTheme.titleMedium!.copyWith(
+                                height: 1,
+                                fontWeight: .bold,
+                              ),
+                            ),
+                            _recordBtn,
+                            _exportBtn,
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      _recordBtn,
-                      _exportBtn,
-                      const Spacer(),
                       TextButton.icon(
                         style: const ButtonStyle(
                           visualDensity: .compact,
@@ -376,11 +383,10 @@ class _SearchPageState extends State<SearchPage> {
                     text: list[index],
                     onTap: _searchController.onClickKeyword,
                     onLongPress: _searchController.onLongSelect,
-                    height: 1,
                     maxLines: 1,
-                    fontSize: 14,
+                    fontSize: 13.5,
                     overflow: .ellipsis,
-                    padding: const .fromLTRB(11, 8, 11, 0),
+                    padding: const .symmetric(horizontal: 11, vertical: 6),
                   ),
                 ),
               ),

@@ -73,7 +73,21 @@ class _FileManagerPageState extends State<FileManagerPage> {
   bool _bridgeAllowLan = false;
   bool _bridgeReadOnly = false;
   bool _bridgeRequireToken = false;
+  int _bridgePort = 0;
   bool _safEnabled = false;
+
+  static const _kBridgeAllowLan = 'file_bridge_allow_lan';
+  static const _kBridgeReadOnly = 'file_bridge_read_only';
+  static const _kBridgeRequireToken = 'file_bridge_require_token';
+  static const _kBridgePort = 'file_bridge_port';
+
+  void _onBridgeServerChanged() {
+    if (!mounted) return;
+    final running = FileManagerService.bridgeServer.isRunning;
+    if (_bridgeRunning != running) {
+      setState(() => _bridgeRunning = running);
+    }
+  }
 
   @override
   void initState() {
@@ -89,14 +103,20 @@ class _FileManagerPageState extends State<FileManagerPage> {
     _bookmarks = FileManagerService.getSavedBookmarks();
     final bridge = FileManagerService.bridgeServer;
     _bridgeRunning = bridge.isRunning;
-    _bridgeReadOnly = bridge.readOnly;
-    _bridgeRequireToken = bridge.authToken != null;
+    _bridgeAllowLan = GStorage.setting.get(_kBridgeAllowLan) as bool? ?? bridge.allowLan;
+    _bridgeReadOnly = GStorage.setting.get(_kBridgeReadOnly) as bool? ?? bridge.readOnly;
+    _bridgeRequireToken = GStorage.setting.get(_kBridgeRequireToken) as bool? ?? (bridge.authToken != null);
+    _bridgePort = (GStorage.setting.get(_kBridgePort) as num?)?.toInt() ?? 0;
+    bridge.runningNotifier.addListener(_onBridgeServerChanged);
     _safEnabled = FileManagerService.isSafProviderEnabled;
     _reloadDirectory();
   }
 
   @override
   void dispose() {
+    FileManagerService.bridgeServer.runningNotifier.removeListener(
+      _onBridgeServerChanged,
+    );
     _searchTimer?.cancel();
     _searchCtr.dispose();
     super.dispose();
@@ -251,6 +271,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
       try {
         final url = await FileManagerService.bridgeServer.start(
           roots: _roots,
+          port: _bridgePort.clamp(0, 65535),
           allowLan: _bridgeAllowLan,
           readOnly: _bridgeReadOnly,
           requireToken: _bridgeRequireToken,
@@ -266,6 +287,56 @@ class _FileManagerPageState extends State<FileManagerPage> {
       if (!mounted) return;
       setState(() => _bridgeRunning = false);
       SmartDialog.showToast('外部访问桥已停止');
+    }
+  }
+
+  Future<void> _saveBridgePref(String key, dynamic val) async {
+    try {
+      await GStorage.setting.put(key, val);
+    } catch (_) {}
+  }
+
+  Future<void> _editBridgePortDialog() async {
+    final ctr = TextEditingController(
+      text: _bridgePort == 0 ? '' : _bridgePort.toString(),
+    );
+    final res = await showDesignDialog<int>(
+      context: context,
+      builder: (ctx) => DesignAlertDialog(
+        titleIconRole: AppIconRole.tune,
+        title: const Text('设置 HTTP / WebDAV 监听端口'),
+        content: TextField(
+          controller: ctr,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: '端口号 (0 或留空为系统自动分配)',
+            hintText: '例如 8765',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final raw = ctr.text.trim();
+              final parsed = raw.isEmpty ? 0 : (int.tryParse(raw) ?? -1);
+              if (parsed < 0 || parsed > 65535) {
+                SmartDialog.showToast('请输入 0–65535 之间的有效端口号');
+                return;
+              }
+              Navigator.of(ctx).pop(parsed);
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    ctr.dispose();
+    if (res != null && mounted) {
+      setState(() => _bridgePort = res);
+      unawaited(_saveBridgePref(_kBridgePort, res));
     }
   }
 
@@ -1172,7 +1243,10 @@ class _FileManagerPageState extends State<FileManagerPage> {
                   value: _bridgeAllowLan,
                   onChanged: _bridgeRunning
                       ? null
-                      : (v) => setState(() => _bridgeAllowLan = v),
+                      : (v) {
+                          setState(() => _bridgeAllowLan = v);
+                          unawaited(_saveBridgePref(_kBridgeAllowLan, v));
+                        },
                 ),
                 DesignSwitchListTile(
                   dense: true,
@@ -1181,7 +1255,10 @@ class _FileManagerPageState extends State<FileManagerPage> {
                   value: _bridgeReadOnly,
                   onChanged: _bridgeRunning
                       ? null
-                      : (v) => setState(() => _bridgeReadOnly = v),
+                      : (v) {
+                          setState(() => _bridgeReadOnly = v);
+                          unawaited(_saveBridgePref(_kBridgeReadOnly, v));
+                        },
                 ),
                 DesignSwitchListTile(
                   dense: true,
@@ -1190,13 +1267,50 @@ class _FileManagerPageState extends State<FileManagerPage> {
                   value: _bridgeRequireToken,
                   onChanged: _bridgeRunning
                       ? null
-                      : (v) => setState(() => _bridgeRequireToken = v),
+                      : (v) {
+                          setState(() => _bridgeRequireToken = v);
+                          unawaited(_saveBridgePref(_kBridgeRequireToken, v));
+                        },
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(tokens.controlRadius),
+                  onTap: _bridgeRunning ? null : _editBridgePortDialog,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '监听端口',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: _bridgeRunning
+                                  ? cs.outline
+                                  : cs.onSurface,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          _bridgePort == 0 ? '随机端口' : ':$_bridgePort',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            color: _bridgeRunning
+                                ? cs.outline
+                                : cs.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
                 if (_bridgeRunning) ...[
                   const SizedBox(height: 6),
                   SelectableText(
-                    'Web: ${bridge.httpUrl}\nDAV: ${bridge.webDavUrl}'
-                    '${bridge.authToken != null ? '\nToken: ${bridge.authToken}' : ''}',
+                    '本机 Web: ${bridge.httpUrl}\n本机 DAV: ${bridge.webDavUrl}'
+                    '${bridge.lanWebDavUrls.isNotEmpty ? '\n局域网 DAV: ${bridge.lanWebDavUrls.join(', ')}' : ''}'
+                    '${bridge.authToken != null ? '\nToken (WebDAV 用户名任意，密码填 Token): ${bridge.authToken}' : ''}',
                     style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 10.5,
@@ -1491,13 +1605,22 @@ class _FileManagerPageState extends State<FileManagerPage> {
                               context: context,
                               isScrollControlled: true,
                               useSafeArea: true,
-                              builder: (sheetCtx) => DraggableScrollableSheet(
-                                expand: false,
-                                initialChildSize: 0.72,
-                                maxChildSize: 0.92,
-                                builder: (_, _) => SafeArea(
-                                  child: _buildSidebar(theme, cs),
-                                ),
+                              builder: (sheetCtx) => StatefulBuilder(
+                                builder: (_, setSheetState) {
+                                  return DraggableScrollableSheet(
+                                    expand: false,
+                                    initialChildSize: 0.72,
+                                    maxChildSize: 0.92,
+                                    builder: (_, _) => SafeArea(
+                                      child: ValueListenableBuilder<bool>(
+                                        valueListenable: FileManagerService
+                                            .bridgeServer
+                                            .runningNotifier,
+                                        builder: (_, _, _) => _buildSidebar(theme, cs),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             );
                           },
@@ -1509,6 +1632,7 @@ class _FileManagerPageState extends State<FileManagerPage> {
                               size: 19,
                               color: _bridgeRunning ? cs.primary : null,
                             ),
+                            selected: _bridgeRunning,
                           ),
                         ),
                       ],
@@ -1971,9 +2095,10 @@ class _FileManagerPageState extends State<FileManagerPage> {
 
     return LayoutBuilder(
       builder: (context, box) {
-        final wide = box.maxWidth >= 820;
+        // embedded: true 时外层已有 AI 智能体侧边栏，避免再出现双侧边栏嵌套挤压视图
+        final wide = !widget.embedded && box.maxWidth >= 820;
         final tokens = AppDesign.of(context);
-        final body = buildBody(showRootPicker: widget.embedded && !wide);
+        final body = buildBody(showRootPicker: widget.embedded || !wide);
         final scaffoldBody = wide
             ? Row(
                 children: [
@@ -1988,7 +2113,85 @@ class _FileManagerPageState extends State<FileManagerPage> {
                   Expanded(child: body),
                 ],
               )
-            : body;
+            : (widget.embedded
+                  ? Column(
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.sidebarColor.withValues(alpha: 0.6),
+                            border: Border(
+                              bottom: BorderSide(color: tokens.hairlineColor),
+                            ),
+                          ),
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final r in _roots)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: DesignChoiceChip(
+                                      selected: r.id == _activeRoot.id,
+                                      label: Text(r.label),
+                                      onSelected: (_) => _switchRoot(r),
+                                    ),
+                                  ),
+                                const SizedBox(width: 6),
+                                DesignActionChip(
+                                  compact: true,
+                                  selected: _bridgeRunning,
+                                  avatar: DesignThemeIcon.adapt(
+                                    Icon(
+                                      _bridgeRunning
+                                          ? Icons.wifi_tethering
+                                          : Icons.wifi_tethering_off,
+                                      size: 15,
+                                      color: _bridgeRunning
+                                          ? cs.primary
+                                          : cs.onSurfaceVariant,
+                                    ),
+                                    selected: _bridgeRunning,
+                                  ),
+                                  label: Text(
+                                    _bridgeRunning
+                                        ? '外部桥 :${FileManagerService.bridgeServer.port}'
+                                        : '外部访问桥',
+                                  ),
+                                  onPressed: () {
+                                    showDesignBottomSheet<void>(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      useSafeArea: true,
+                                      builder: (_) => DraggableScrollableSheet(
+                                        expand: false,
+                                        initialChildSize: 0.72,
+                                        maxChildSize: 0.92,
+                                        builder: (_, _) => SafeArea(
+                                          child: ValueListenableBuilder<bool>(
+                                            valueListenable: FileManagerService
+                                                .bridgeServer
+                                                .runningNotifier,
+                                            builder: (_, _, _) =>
+                                                _buildSidebar(theme, cs),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Expanded(child: body),
+                      ],
+                    )
+                  : body);
 
         if (widget.embedded) {
           return SafeArea(top: false, child: scaffoldBody);

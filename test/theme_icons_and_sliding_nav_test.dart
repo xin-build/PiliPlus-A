@@ -347,10 +347,10 @@ void main() {
       expect(materialIcon.size, 19);
       expect(materialIcon.color, Colors.teal);
 
-      // Miuix -> CupertinoIcons for mapped standard glyphs without custom painter
+      // Miuix -> continuous vector painter for all roles (avoids CupertinoIcons □ fallback)
       await tester.pumpWidget(
         MaterialApp(
-          key: const ValueKey('icon_miuix_cupertino'),
+          key: const ValueKey('icon_miuix_vector'),
           theme: _themedFor(UiDesignStyle.miuix),
           home: const Scaffold(
             body: Center(
@@ -362,9 +362,18 @@ void main() {
           ),
         ),
       );
-      final miuixIcon = tester.widget<Icon>(find.byType(Icon));
-      expect(miuixIcon.icon, AppThemeIcons.cupertinoFor(AppIconRole.link, selected: true));
-      expect(miuixIcon.size, 21);
+      expect(find.byType(Icon), findsNothing);
+      expect(find.byType(CustomPaint), findsWidgets);
+      final miuixVectorBox = tester.widget<SizedBox>(
+        find
+            .descendant(
+              of: find.byType(DesignThemeIcon),
+              matching: find.byType(SizedBox),
+            )
+            .first,
+      );
+      expect(miuixVectorBox.width, 21);
+      expect(miuixVectorBox.height, 21);
 
       // Miuix custom continuous squircle glyph (e.g. home & dynamics) uses CustomPaint
       await tester.pumpWidget(

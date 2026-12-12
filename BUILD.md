@@ -15,8 +15,10 @@
   - [4. macOS 桌面版编译](#4-macos-桌面版编译)
   - [5. iOS 移动端编译](#5-ios-移动端编译)
 - [四、GitHub Actions 自动化编译与发布 Releases](#四github-actions-自动化编译与发布-releases)
-  - [1. 自动打标签发布](#1-自动打标签发布)
-  - [2. 手动在 GitHub 触发构建](#2-手动在-github-触发构建)
+  - [1. 推送 `main` 分支触发测试编译](#1-推送-main-分支触发测试编译仅-artifacts不发-releases)
+  - [2. 自动打标签发布正式版本](#2-自动打标签发布正式版本)
+  - [3. 手动在 GitHub 触发构建](#3-手动在-github-触发构建)
+  - [4. GitHub Actions 失败构建记录排查与清理](#4-github-actions-失败构建记录排查与清理)
 - [五、共存特性与标识说明](#五共存特性与标识说明)
 - [六、常见问题与注意事项](#六常见问题与注意事项)
 
@@ -32,7 +34,7 @@
 | **Dart SDK** | 3.13.0+ (内置于 Flutter) | 全平台通用 |
 | **PowerShell** | 7.0+ (pwsh) 或 Windows PowerShell 5.1 | 执行 build.ps1 / patch.ps1 脚本 |
 | **JDK (Java)** | 17 (推荐 Zulu JDK 或 Temurin) | Android |
-| **Android SDK / NDK** | compileSdk 37, NDK 26+ | Android |
+| **Android SDK / NDK** | compileSdk 37, **AGP 9.1.0**, targetSdk 28 (含 `ExpiredTargetSdkVersion` lint 豁免), NDK 26+ | Android |
 | **Visual Studio** | 2022 (勾选「使用 C++ 的桌面开发」) | Windows |
 | **Inno Setup** | 6.x (安装并在 Languages 放入中文文件) | Windows 安装包打包 |
 | **fastforge** | 最新版 (`dart pub global activate fastforge`) | Windows 打包向导 |
@@ -63,6 +65,12 @@
    pwsh lib/scripts/build.ps1 android
    ```
 
+4. **Windows 本地开发盘符与缓存隔离（可选，C 盘空间受限时推荐）**：
+   ```powershell
+   # 将 PUB_CACHE / GRADLE_USER_HOME / TEMP 定向至项目目录 .cache/，并配置国内 Pub 镜像
+   . .\tool\env_f_cache.ps1
+   ```
+
 ---
 
 ## 三、本地多平台编译指南
@@ -79,6 +87,9 @@ pwsh lib/scripts/patch.ps1 android
 flutter build apk --release --split-per-abi --dart-define-from-file=pili_release.json --no-pub
 ```
 构建产物路径：`build/app/outputs/flutter-apk/app-*-release.apk`
+
+> **Android `targetSdk = 28` 与 AGP 9.1.0 Lint 说明**：
+> 本项目为了在不依赖 Root 的 Android 10–16 设备上继续允许从 `app_data_file` 目录通过 `execve()` 运行 PRoot / Mihomo / Sing-box 等静态可执行二进制，`android/app/build.gradle.kts` 将 `targetSdk` 刻意固定为 `28`，并在 `android.lint` 中关闭了 `ExpiredTargetSdkVersion` 与 `OldTargetApi` 的致命拦截（`checkReleaseBuilds = false` / `abortOnError = false`），同时保证所有自定义 Kotlin 桥接代码兼容 `minSdk`（避免高版本 Java 8 Map API 在低版本报错）。请勿随意删改此配置或盲目升至 30+，否则 `lintVitalAnalyzeRelease` 或非 Root 容器执行将失败。
 
 ---
 
@@ -207,6 +218,19 @@ GitHub Actions 将自动执行：
 3. 选择分支（`main` 或 `master`）
 4. 仅需测试编译时将 `tag` 留空即可（只产 Artifacts 不发 Release）；若要发布才填入标签名，勾选目标平台点击运行。
 
+### 4. GitHub Actions 失败构建记录排查与清理
+
+若某次测试构建在云端失败并希望清理失败记录，可在本地登录 GitHub CLI (`gh auth login`) 后批量删除失败运行（切勿将凭据写入代码仓库）：
+
+```powershell
+# 查看最近 20 条失败的 Workflow Run ID
+gh run list --repo xin-build/PiliPlus-A --status failure --limit 20
+
+# 批量清理失败的运行记录
+gh run list --repo xin-build/PiliPlus-A --status failure --limit 50 --json databaseId --jq ".[].databaseId" |
+  ForEach-Object { gh run delete $_ --repo xin-build/PiliPlus-A }
+```
+
 ---
 
 ## 五、共存特性与标识说明
@@ -232,10 +256,11 @@ GitHub Actions 将自动执行：
 
 ## 六、常见问题与注意事项
 
-1. **`flutter-action` 版本检查**：
+1. **`flutter-action` 与原生容器 / 代理环境依赖**：
    - `.github/workflows/` 中统一固定使用 `flutter-version: 3.47.7`，需与 `pubspec.yaml` 中 `environment` SDK/Flutter 下限保持兼容。
+   - 虚拟 Debian 容器内的 Antigravity CLI (`agy`) 通过官方原生安装器 `https://antigravity.google/cli/install.sh`（及直连 Manifest 回退）安装至 `/usr/local/bin/agy`，不再依赖已下线的 `npm @google/antigravity`；Windows WSL 支持创建时指定或迁移 `ext4.vhdx` 存储目录。
 2. **`pubspec.yaml` 版本规范、构建注入与防误报更新检测**：
-   - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（如当前 `2.2.1+41`），切勿使用非标准四段式（如 `2.2.1.1+41`）。
+   - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（如当前 `2.2.1+48`），切勿使用非标准四段式（如 `2.2.1.1+41`）。
    - `lib/scripts/build.ps1` 在显式标签触发时提取 `$env:tag` / `$env:GITHUB_REF_NAME` / 精确 Git 标签；在 `main` 分支测试构建时还会自动回查前缀相匹配的四段式祖先标签（`git describe --tags --abbrev=0 HEAD`），将其版本名与单调递增构建号注入 `pili_release.json`、`BuildConfig` 与多端打包参数。
    - 应用内更新器 `Update.isSameOrNewer`（`lib/utils/update.dart`）结合 SemVer 比较与单调递增 `buildCode`（`versionCode`），确保三段式 `pubspec.yaml` 构建（如 `2.2.1+40` / `2.2.1+41`）与四段式热修复标签（如 `v2.2.1.1+40`）对比时不产生错误更新提示。
 3. **`patch.ps1` 提示找不到 cupertino_ui**：

@@ -145,13 +145,14 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
                   ? DesignSettingIconBadge(
                       icon: leadingData,
                       active: val,
+                      boxed: false,
                     )
                   : SizedBox(
-                      width: tokens.isMiuix ? 30 : 24,
+                      width: 24,
                       child: Center(
                         child: IconTheme(
                           data: IconThemeData(
-                            size: tokens.isFluent ? 18 : 20,
+                            size: tokens.isFluent ? 18 : 19,
                             color: val ? cs.primary : cs.onSurfaceVariant,
                           ),
                           child: DesignThemeIcon.adapt(

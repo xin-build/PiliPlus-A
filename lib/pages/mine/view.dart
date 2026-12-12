@@ -8,6 +8,7 @@ import 'package:PiliPlus/common/widgets/player_bar.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/mine_tab_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/login/controller.dart';
@@ -223,16 +224,19 @@ class _MediaPageState extends CommonPageState<MinePage>
             onTap: () => LoginPageController.switchAccountDialog(context),
             icon: const Icon(Icons.switch_account_outlined, size: iconSize),
           ),
-          Obx(
-            () => DesignIconTile(
+          Obx(() {
+            final t = controller.themeType.value;
+            return DesignIconTile(
               tooltip: '切换至${controller.nextThemeType.label}主题',
+              filled: !tokens.isMaterial && t != ThemeType.system,
               onTap: controller.onChangeTheme,
               icon: DesignThemeIcon(
-                role: controller.themeType.value.iconRole,
+                role: t.iconRole,
+                selected: t != ThemeType.system,
                 size: iconSize,
               ),
-            ),
-          ),
+            );
+          }),
           DesignIconTile(
             tooltip: '设置',
             onTap: () => Get.toNamed('/setting', preventDuplicates: false),

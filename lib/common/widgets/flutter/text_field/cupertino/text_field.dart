@@ -29,6 +29,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
         TextSelectionOverlay;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
@@ -1398,7 +1399,7 @@ class _CupertinoRichTextFieldState extends State<CupertinoRichTextField>
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6.0),
           child: Icon(
-            CupertinoIcons.clear_thick_circled,
+            Icons.cancel,
             size: 18.0,
             color: CupertinoDynamicColor.resolve(_kClearButtonColor, context),
           ),

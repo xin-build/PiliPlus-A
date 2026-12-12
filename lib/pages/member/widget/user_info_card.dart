@@ -161,9 +161,19 @@ class UserInfoCard extends StatelessWidget {
     bool isPortrait,
   ) {
     final effectiveNotice = sysNotice ?? card.sysNotice;
+    final prText = card.prInfo?.content?.trim() ?? '';
+    final noticeText = effectiveNotice?.content?.trim() ?? '';
+    final duplicatesPrInfo = prText.isNotEmpty &&
+        noticeText.isNotEmpty &&
+        (prText == noticeText ||
+            (effectiveNotice!.isAiAccountNotice && prText.contains('AI')));
     return [
       _buildName(context, colorScheme),
-      if (effectiveNotice != null && effectiveNotice.isValid)
+      if (effectiveNotice != null &&
+          effectiveNotice.isValid &&
+          !duplicatesPrInfo &&
+          (!effectiveNotice.isAiAccountNotice ||
+              AiAccountFlagService.instance.isEnabled))
         SpaceNoticeBanner(notice: effectiveNotice),
       if (card.officialVerify?.desc?.isNotEmpty ?? false)
         _buildVerify(colorScheme),
@@ -381,7 +391,13 @@ class UserInfoCard extends StatelessWidget {
               strutStyle: strutStyle,
             ),
           ),
-          ...?card.spaceTag?.map(
+          ...?card.spaceTag
+              ?.where(
+                (item) =>
+                    !(AiAccountFlagService.instance.isEnabled &&
+                        item.title?.trim() == 'AI账号'),
+              )
+              .map(
             (item) {
               final hasUri = item.uri?.isNotEmpty ?? false;
               final child = Text(
@@ -892,7 +908,9 @@ class UserInfoCard extends StatelessWidget {
               const SizedBox(width: 20),
             ],
           ),
-          if (card.prInfo?.content?.isNotEmpty ?? false)
+          if ((card.prInfo?.content?.isNotEmpty ?? false) &&
+              (AiAccountFlagService.instance.isEnabled ||
+                  !card.prInfo!.content!.contains('AI')))
             buildPrInfo(context, scheme, isLight, card.prInfo!),
         ],
       );

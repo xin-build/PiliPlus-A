@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as p;
 
@@ -22,13 +23,29 @@ class FileBridgeRoot {
 class FileBridgeServer {
   HttpServer? _server;
   List<FileBridgeRoot> _roots = const [];
+  bool _allowLan = false;
   bool _readOnly = false;
   String? _authToken;
+  List<String> _lanIps = const [];
+
+  final ValueNotifier<bool> runningNotifier = ValueNotifier<bool>(false);
 
   bool get isRunning => _server != null;
   int get port => _server?.port ?? 0;
+  bool get allowLan => _allowLan;
   bool get readOnly => _readOnly;
   String? get authToken => _authToken;
+
+  List<String> get lanHttpUrls {
+    if (_server == null) return const [];
+    final tokenQ = _authToken != null ? '?token=$_authToken' : '';
+    return _lanIps.map((ip) => 'http://$ip:${_server!.port}/$tokenQ').toList();
+  }
+
+  List<String> get lanWebDavUrls {
+    if (_server == null) return const [];
+    return _lanIps.map((ip) => 'http://$ip:${_server!.port}/dav/').toList();
+  }
 
   String get httpUrl {
     if (_server == null) return '';
@@ -56,6 +73,7 @@ class FileBridgeServer {
   }) async {
     await stop();
     _roots = List.unmodifiable(roots);
+    _allowLan = allowLan;
     _readOnly = readOnly;
     _authToken = requireToken
         ? md5
@@ -65,10 +83,28 @@ class FileBridgeServer {
             .toString()
             .substring(0, 12)
         : null;
+    if (allowLan) {
+      try {
+        final ifaces = await NetworkInterface.list(
+          type: InternetAddressType.IPv4,
+        );
+        _lanIps = ifaces
+            .expand((e) => e.addresses)
+            .map((a) => a.address)
+            .where((a) => !a.startsWith('127.'))
+            .toSet()
+            .toList();
+      } catch (_) {
+        _lanIps = const [];
+      }
+    } else {
+      _lanIps = const [];
+    }
     final bindAddr = allowLan
         ? InternetAddress.anyIPv4
         : InternetAddress.loopbackIPv4;
     _server = await HttpServer.bind(bindAddr, port);
+    runningNotifier.value = true;
     unawaited(_serveLoop(_server!));
     return httpUrl;
   }
@@ -76,6 +112,8 @@ class FileBridgeServer {
   Future<void> stop() async {
     final s = _server;
     _server = null;
+    _lanIps = const [];
+    runningNotifier.value = false;
     if (s != null) {
       await s.close(force: true);
     }

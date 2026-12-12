@@ -119,6 +119,7 @@ class ActionPanel extends StatelessWidget {
                     color: color,
                     semanticLabel: label,
                   ),
+                  selected: like.status ?? false,
                 ),
               );
               return TextButton.icon(

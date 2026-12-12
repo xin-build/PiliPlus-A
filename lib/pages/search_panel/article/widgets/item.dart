@@ -38,7 +38,7 @@ class SearchArticleItem extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              if (item.imageUrls?.isNotEmpty == true)
+              if (item.imageUrls?.isNotEmpty == true) ...[
                 AspectRatio(
                   aspectRatio: Style.aspectRatio,
                   child: LayoutBuilder(
@@ -53,14 +53,16 @@ class SearchArticleItem extends StatelessWidget {
                     },
                   ),
                 ),
-              const SizedBox(width: 10),
+                const SizedBox(width: 10),
+              ],
               Expanded(
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text.rich(
                       maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       TextSpan(
                         children: item.title
                             .map(
@@ -76,16 +78,22 @@ class SearchArticleItem extends StatelessWidget {
                             .toList(),
                       ),
                     ),
-                    const Spacer(),
-                    Text(
-                      DateFormatUtils.dateFormat(item.pubTime),
-                      style: textStyle,
-                    ),
-                    Row(
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('${item.view}浏览', style: textStyle),
-                        Text(' • ', style: textStyle),
-                        Text('${item.reply}评论', style: textStyle),
+                        Text(
+                          DateFormatUtils.dateFormat(item.pubTime),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textStyle,
+                        ),
+                        Text(
+                          '${item.view}浏览 • ${item.reply}评论',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textStyle,
+                        ),
                       ],
                     ),
                   ],

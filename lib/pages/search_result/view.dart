@@ -88,35 +88,34 @@ class _SearchResultPageState extends State<SearchResultPage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppDesign.of(context);
+    void openSearchEditor() {
+      if (_isFromSearch) {
+        Get.back(result: true);
+      } else {
+        Get.offNamed(
+          '/search',
+          parameters: {'text': _searchResultController.keyword},
+        );
+      }
+    }
     return SimpleScaffold(
       appBar: AppBar(
+        titleSpacing: 6,
         shape: Border(
           bottom: BorderSide(
             color: theme.dividerColor.withValues(alpha: 0.08),
             width: 1,
           ),
         ),
-        title: GestureDetector(
-          onTap: () {
-            if (_isFromSearch) {
-              Get.back(result: true);
-            } else {
-              Get.offNamed(
-                '/search',
-                parameters: {'text': _searchResultController.keyword},
-              );
-            }
-          },
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: double.infinity,
-            child: Text(
-              _searchResultController.keyword,
-              style: theme.textTheme.titleMedium,
-              maxLines: 1,
-            ),
-          ),
+        title: DesignSearchBox(
+          height: tokens.isFluent ? 36 : 40,
+          hintText: _searchResultController.keyword,
+          onTap: openSearchEditor,
         ),
+        actions: const [
+          SizedBox(width: 6),
+        ],
       ),
       body: ViewSafeArea(
         child: Column(

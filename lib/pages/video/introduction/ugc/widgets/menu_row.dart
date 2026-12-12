@@ -52,10 +52,11 @@ class ActionRowLineItem extends StatelessWidget {
                         ? colorScheme.onSecondaryContainer
                         : colorScheme.outline,
                   ),
+                  selected: selectStatus,
                 ),
                 const SizedBox(width: 3),
-              ] else
-                ?icon,
+              ] else if (icon != null)
+                DesignThemeIcon.adapt(icon!, selected: selectStatus),
               Text(
                 text!,
                 style: TextStyle(

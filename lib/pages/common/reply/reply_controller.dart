@@ -10,6 +10,7 @@ import 'package:PiliPlus/models_new/dynamic/dyn_mention/item.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/pages/common/publish/publish_route.dart';
 import 'package:PiliPlus/pages/video/reply_new/view.dart';
+import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/reply_utils.dart';
@@ -183,6 +184,32 @@ abstract class ReplyController<R> extends CommonListController<R, ReplyInfo> {
     );
 
     _removeIntro(data);
+
+    final flagSvc = AiAccountFlagService.instance;
+    if (flagSvc.isEnabled) {
+      final probeMids = <int>[];
+      for (final reply in data.replies) {
+        if (reply.hasMid()) {
+          final m = reply.mid.toInt();
+          if (m > 0) {
+            flagSvc.recordProfileSnippet(mid: m, name: reply.member.name);
+            probeMids.add(m);
+          }
+        }
+        for (final sub in reply.replies) {
+          if (sub.hasMid()) {
+            final sm = sub.mid.toInt();
+            if (sm > 0) {
+              flagSvc.recordProfileSnippet(mid: sm, name: sub.member.name);
+              probeMids.add(sm);
+            }
+          }
+        }
+      }
+      if (flagSvc.isAutoProbeEnabled && probeMids.isNotEmpty) {
+        flagSvc.scheduleBatch(probeMids.take(24));
+      }
+    }
 
     return false;
   }
