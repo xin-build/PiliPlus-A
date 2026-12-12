@@ -146,12 +146,17 @@ class DebianContainerService {
       statusMessage.value = '容器已关闭（释放全部后台占用）';
       return;
     }
-    await probeHostCapabilities();
-    if (_hasRootfsFiles()) {
+    final cap = await probeHostCapabilities();
+    if (cap.rootfsInstalled) {
+      if (lifecycle.value == ContainerLifecycleState.uninstalled) {
+        lifecycle.value = ContainerLifecycleState.stopped;
+      }
       statusMessage.value = '容器已启用 · 可随时启动 Debian';
     } else {
       lifecycle.value = ContainerLifecycleState.uninstalled;
-      statusMessage.value = '容器已启用 · 请按需下载轻量 Debian 根文件系统';
+      statusMessage.value = Platform.isWindows && cap.backendKind == 'windows_wsl_unimported'
+          ? '容器已启用 · 请点击「下载并导入 WSL Debian」完成初始化'
+          : '容器已启用 · 请按需下载轻量 Debian 根文件系统';
     }
   }
 
@@ -333,6 +338,9 @@ class DebianContainerService {
       }
       final activeDistro = _resolveEffectiveWslDistro(config.value, distros);
       final wslUsable = wslReady && activeDistro != null;
+      final diskBytes =
+          _measureDirBytes(Directory(rootfsDir)) +
+          _measureDirBytes(Directory(_wslStorageDir));
       final cap = ContainerCapabilities(
         platformName: 'Windows',
         arch: arch.debArch,
@@ -341,16 +349,36 @@ class DebianContainerService {
             : (wslReady ? 'windows_wsl_unimported' : 'windows_sandbox'),
         canExecuteShell: wslUsable,
         prootAvailable: false,
-        rootfsPath: rootfsDir,
-        rootfsInstalled: hasRootfs || activeDistro != null,
-        diskUsageBytes: _measureDirBytes(Directory(rootfsDir)),
+        rootfsPath: wslUsable ? _wslStorageDir : rootfsDir,
+        rootfsInstalled: activeDistro != null,
+        diskUsageBytes: diskBytes,
         wslDistros: distros,
         note: wslUsable
             ? 'WSL2 发行版「$activeDistro」已就绪，可直接运行 Debian 与 AGY ACP'
             : (wslReady
-                  ? '检测到 WSL2 服务，请点击「下载 Debian RootFS」自动导入注册 ${config.value.wslDistroName}'
+                  ? (hasRootfs
+                        ? '检测到 WSL2 就绪，但本机仅为旧版未导入目录缓存；请点击「下载并导入 WSL Debian」完成注册'
+                        : '检测到 WSL2 服务，请点击「下载并导入 WSL Debian」自动导入注册 ${config.value.wslDistroName}')
                   : '未检测到可用的 WSL2 服务，请先在系统启用 WSL2'),
       );
+      if (testExecutorOverride == null &&
+          !Platform.environment.containsKey('FLUTTER_TEST') &&
+          lifecycle.value != ContainerLifecycleState.downloading &&
+          lifecycle.value != ContainerLifecycleState.extracting) {
+        if (!wslUsable) {
+          lifecycle.value = ContainerLifecycleState.uninstalled;
+          if (config.value.enabled) {
+            statusMessage.value = wslReady
+                ? '尚未导入 WSL2 Debian 发行版 · 请点击下载并导入'
+                : '未检测到可用的 WSL2 服务';
+          }
+        } else if (lifecycle.value == ContainerLifecycleState.uninstalled) {
+          lifecycle.value = ContainerLifecycleState.stopped;
+          if (config.value.enabled) {
+            statusMessage.value = 'WSL2 发行版「$activeDistro」已就绪 · 待启动';
+          }
+        }
+      }
       capabilities.value = cap;
       rootfsSizeBytes.value = cap.diskUsageBytes;
       return cap;
@@ -464,7 +492,13 @@ class DebianContainerService {
       if (Platform.isWindows) {
         statusMessage.value = '正在解包并自动导入注册 WSL2 发行版...';
         await _importWindowsWslArchive(File(archivePath), cfg);
-        await _writeContainerDefaults(cfg);
+        // WSL 导入成功后清理历史遗留的解压目录，避免占用双倍磁盘空间与状态误判
+        final legacyRootfs = Directory(rootfsDir);
+        if (legacyRootfs.existsSync()) {
+          try {
+            legacyRootfs.deleteSync(recursive: true);
+          } catch (_) {}
+        }
       } else {
         statusMessage.value = '正在解压并保留符号链接与可执行权限...';
         await _extractRootfsArchive(
@@ -503,7 +537,10 @@ class DebianContainerService {
       _appendConsole(statusMessage.value);
       return (ok: true, message: statusMessage.value);
     } catch (e) {
-      lifecycle.value = _hasRootfsFiles()
+      final hasReadyHost = Platform.isWindows
+          ? (capabilities.value?.rootfsInstalled ?? false)
+          : _hasRootfsFiles();
+      lifecycle.value = hasReadyHost
           ? ContainerLifecycleState.stopped
           : ContainerLifecycleState.error;
       final concise = _formatContainerError(e);
@@ -958,12 +995,18 @@ class DebianContainerService {
     }
   }
 
-  Future<void> _syncWslContainerDefaults(ContainerConfig cfg) async {
+  Future<ContainerExecResult> _syncWslContainerDefaults(
+    ContainerConfig cfg,
+  ) {
+    final wsDir = Directory(workspaceBindDir);
+    if (!wsDir.existsSync()) {
+      wsDir.createSync(recursive: true);
+    }
     final sourcesB64 = base64Encode(utf8.encode(cfg.buildAptSourcesList()));
     const resolv = 'nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\n';
     final resolvB64 = base64Encode(utf8.encode(resolv));
     final wslWorkspace = _toWslPath(workspaceBindDir);
-    await exec(
+    return exec(
       'mkdir -p /etc /root/.config/agy && '
       'echo "$sourcesB64" | base64 -d > /etc/sources.list && '
       'echo "$sourcesB64" | base64 -d > /etc/apt/sources.list && '
@@ -971,7 +1014,25 @@ class DebianContainerService {
       'rm -rf /root/workspace && ln -s "$wslWorkspace" /root/workspace',
       workingDir: '/',
       timeout: const Duration(seconds: 20),
+      recordToConsole: false,
     );
+  }
+
+  File? _findCachedRootfsArchive() {
+    for (final name in const [
+      'rootfs.tar.xz',
+      'rootfs.txz',
+      'rootfs.tar.gz',
+      'rootfs.tgz',
+      'rootfs.tar',
+      'rootfs.zip',
+    ]) {
+      final f = File(p.join(tmpDir, name));
+      if (f.existsSync() && f.lengthSync() > 1024 * 1024) {
+        return f;
+      }
+    }
+    return null;
   }
 
   static String _toWslPath(String winPath) {
@@ -1123,13 +1184,58 @@ class DebianContainerService {
     if (!config.value.enabled) {
       await setEnabled(true);
     }
-    if (!_hasRootfsFiles() &&
-        !(Platform.isWindows &&
-            (capabilities.value?.canExecuteShell ?? false))) {
+
+    if (Platform.isWindows &&
+        testExecutorOverride == null &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
+      var cap = await probeHostCapabilities();
+      if (cap.backendKind == 'windows_sandbox') {
+        lifecycle.value = ContainerLifecycleState.error;
+        statusMessage.value = '未检测到可用的 WSL2 服务，请先在系统启用 WSL2';
+        return (ok: false, message: statusMessage.value);
+      }
+      if (!cap.rootfsInstalled) {
+        final cachedArchive = _findCachedRootfsArchive();
+        if (cachedArchive != null) {
+          try {
+            lifecycle.value = ContainerLifecycleState.extracting;
+            statusMessage.value = '正在从本地缓存自动导入 WSL2 Debian 发行版...';
+            await _importWindowsWslArchive(cachedArchive, config.value);
+            cap = await probeHostCapabilities();
+          } catch (e) {
+            lifecycle.value = ContainerLifecycleState.uninstalled;
+            statusMessage.value = '自动导入 WSL2 失败: ${_formatContainerError(e)}';
+            _appendConsole(statusMessage.value, isError: true);
+            return (ok: false, message: statusMessage.value);
+          }
+        }
+      }
+      if (!cap.rootfsInstalled || !cap.canExecuteShell) {
+        lifecycle.value = ContainerLifecycleState.uninstalled;
+        statusMessage.value = '未检测到已导入的 WSL Debian 发行版，请点击「下载并导入 WSL Debian」';
+        _appendConsole(statusMessage.value, isError: true);
+        return (ok: false, message: statusMessage.value);
+      }
+      lifecycle.value = ContainerLifecycleState.starting;
+      final syncRes = await _syncWslContainerDefaults(config.value);
+      if (!syncRes.ok) {
+        lifecycle.value = ContainerLifecycleState.error;
+        final err = syncRes.combinedOutput.isNotEmpty
+            ? syncRes.combinedOutput
+            : 'exitCode=${syncRes.exitCode}';
+        statusMessage.value = 'WSL 容器工作区挂载失败: $err';
+        _appendConsole(statusMessage.value, isError: true);
+        return (ok: false, message: statusMessage.value);
+      }
+      lifecycle.value = ContainerLifecycleState.running;
+      statusMessage.value = 'Debian ${config.value.suite.label} 运行中（工作区已挂载）';
+      _appendConsole('Debian WSL 容器已就绪 -> ${config.value.workingDir}');
+      return (ok: true, message: statusMessage.value);
+    }
+
+    if (!_hasRootfsFiles() && testExecutorOverride == null) {
       await probeHostCapabilities();
-      if (!_hasRootfsFiles() &&
-          !(Platform.isWindows &&
-              (capabilities.value?.canExecuteShell ?? false))) {
+      if (!_hasRootfsFiles()) {
         lifecycle.value = ContainerLifecycleState.uninstalled;
         statusMessage.value = '尚未安装 Debian 根文件系统，请先点击下载';
         return (ok: false, message: statusMessage.value);
@@ -1137,9 +1243,6 @@ class DebianContainerService {
     }
     lifecycle.value = ContainerLifecycleState.starting;
     await _writeContainerDefaults(config.value);
-    if (Platform.isWindows) {
-      await _syncWslContainerDefaults(config.value);
-    }
     lifecycle.value = ContainerLifecycleState.running;
     statusMessage.value = 'Debian ${config.value.suite.label} 运行中（工作区已挂载）';
     _appendConsole('Debian 容器已启动 -> ${config.value.workingDir}');
@@ -1152,7 +1255,10 @@ class DebianContainerService {
         await _channel.invokeMethod<bool>('stopAll');
       } catch (_) {}
     }
-    lifecycle.value = _hasRootfsFiles()
+    final ready = Platform.isWindows && testExecutorOverride == null
+        ? (capabilities.value?.rootfsInstalled ?? false)
+        : _hasRootfsFiles();
+    lifecycle.value = ready
         ? ContainerLifecycleState.stopped
         : ContainerLifecycleState.uninstalled;
     statusMessage.value = config.value.enabled ? '容器已停止' : '容器未开启（默认关闭）';
@@ -1237,6 +1343,7 @@ class DebianContainerService {
     Map<String, String>? extraEnv,
     Duration timeout = const Duration(seconds: 60),
     String? workingDir,
+    bool recordToConsole = true,
   }) async {
     final trimmed = command.trim();
     if (trimmed.isEmpty) {
@@ -1247,7 +1354,9 @@ class DebianContainerService {
         durationMs: 0,
       );
     }
-    _appendConsole('\$ $trimmed', isCommand: true);
+    if (recordToConsole) {
+      _appendConsole('\$ $trimmed', isCommand: true);
+    }
 
     final cfg = config.value;
     if (!cfg.enabled) {
@@ -1271,7 +1380,7 @@ class DebianContainerService {
         timeout: timeout,
         workingDir: effectiveCwd,
       );
-      if (res.combinedOutput.isNotEmpty) {
+      if (res.combinedOutput.isNotEmpty && (recordToConsole || !res.ok)) {
         _appendConsole(res.combinedOutput, isError: !res.ok);
       }
       return res;
@@ -1306,7 +1415,8 @@ class DebianContainerService {
           durationMs: sw.elapsedMilliseconds,
           backendUsed: backendUsed,
         );
-        if (result.combinedOutput.isNotEmpty) {
+        if (result.combinedOutput.isNotEmpty &&
+            (recordToConsole || !result.ok)) {
           _appendConsole(result.combinedOutput, isError: !result.ok);
         }
         return result;
@@ -1317,7 +1427,7 @@ class DebianContainerService {
         final activeDistro = _resolveEffectiveWslDistro(cfg, distros);
         if (activeDistro == null) {
           sw.stop();
-          const msg = '未检测到已导入的 WSL Debian 发行版，请点击「下载 Debian RootFS」自动导入注册后重试。';
+          const msg = '未检测到已导入的 WSL Debian 发行版，请点击「下载并导入 WSL Debian」完成注册后重试。';
           _appendConsole(msg, isError: true);
           return ContainerExecResult(
             exitCode: 127,
@@ -1350,7 +1460,8 @@ class DebianContainerService {
           durationMs: sw.elapsedMilliseconds,
           backendUsed: 'windows_wsl',
         );
-        if (result.combinedOutput.isNotEmpty) {
+        if (result.combinedOutput.isNotEmpty &&
+            (recordToConsole || !result.ok)) {
           _appendConsole(result.combinedOutput, isError: !result.ok);
         }
         return result;
@@ -1385,7 +1496,8 @@ class DebianContainerService {
           durationMs: sw.elapsedMilliseconds,
           backendUsed: hasProot ? 'linux_proot' : 'linux_shell',
         );
-        if (result.combinedOutput.isNotEmpty) {
+        if (result.combinedOutput.isNotEmpty &&
+            (recordToConsole || !result.ok)) {
           _appendConsole(result.combinedOutput, isError: !result.ok);
         }
         return result;
@@ -1404,7 +1516,8 @@ class DebianContainerService {
         durationMs: sw.elapsedMilliseconds,
         backendUsed: PlatformUtils.isDesktop ? 'desktop_posix' : 'fallback',
       );
-      if (result.combinedOutput.isNotEmpty) {
+      if (result.combinedOutput.isNotEmpty &&
+          (recordToConsole || !result.ok)) {
         _appendConsole(result.combinedOutput, isError: !result.ok);
       }
       return result;

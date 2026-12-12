@@ -66,6 +66,12 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
     }
   }
 
+  String _conciseToast(String raw) {
+    final firstLine = raw.split('\n').first.trim();
+    if (firstLine.length <= 92) return firstLine;
+    return '${firstLine.substring(0, 89)}...';
+  }
+
   String _formatBytes(int bytes) {
     if (bytes <= 0) return '0 B';
     if (bytes >= 1024 * 1024 * 1024) {
@@ -782,13 +788,17 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                    color: (statusMsg.contains('失败') || statusMsg.contains('不兼容'))
+                        ? cs.errorContainer.withValues(alpha: 0.45)
+                        : cs.surfaceContainerHighest.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
                     statusMsg,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.primary,
+                      color: (statusMsg.contains('失败') || statusMsg.contains('不兼容'))
+                          ? cs.onErrorContainer
+                          : cs.primary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -811,7 +821,7 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                             ? null
                             : () async {
                                 final r = await _svc.startProxy();
-                                SmartDialog.showToast(r.message);
+                                SmartDialog.showToast(_conciseToast(r.message));
                               },
                         icon: const DesignThemeIcon(
                           role: AppIconRole.play,
@@ -1121,6 +1131,8 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                           rec != null &&
                           release.tagName.isNotEmpty &&
                           rec.version != release.tagName;
+                      final binaryError =
+                          rec != null ? _svc.hostBinaryErrorFor(core) : null;
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(12),
@@ -1130,9 +1142,11 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                               : cs.surfaceContainerHigh,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: isSelected
-                                ? cs.primary.withValues(alpha: 0.55)
-                                : cs.outlineVariant.withValues(alpha: 0.3),
+                            color: binaryError != null
+                                ? cs.error.withValues(alpha: 0.6)
+                                : (isSelected
+                                      ? cs.primary.withValues(alpha: 0.55)
+                                      : cs.outlineVariant.withValues(alpha: 0.3)),
                           ),
                         ),
                         child: Column(
@@ -1148,7 +1162,20 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                                     ),
                                   ),
                                 ),
-                                if (rec != null)
+                                if (binaryError != null)
+                                  Chip(
+                                    backgroundColor: cs.errorContainer.withValues(
+                                      alpha: 0.7,
+                                    ),
+                                    label: Text(
+                                      '非本机格式 · 需重下',
+                                      style: TextStyle(
+                                        color: cs.onErrorContainer,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  )
+                                else if (rec != null)
                                   Chip(
                                     label: Text(
                                       hasUpdate
@@ -1162,9 +1189,11 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              core.desc,
+                              binaryError ?? core.desc,
                               style: theme.textTheme.bodySmall?.copyWith(
-                                color: cs.onSurfaceVariant,
+                                color: binaryError != null
+                                    ? cs.error
+                                    : cs.onSurfaceVariant,
                               ),
                             ),
                             if (release != null) ...[
@@ -1239,13 +1268,19 @@ class _AgentProxyTabState extends State<AgentProxyTab> {
                                       ? null
                                       : () async {
                                           final r = await _svc.downloadCore(core);
-                                          SmartDialog.showToast(r.message);
+                                          SmartDialog.showToast(
+                                            _conciseToast(r.message),
+                                          );
                                         },
                                   icon: const DesignThemeIcon(
                                     role: AppIconRole.download,
                                     size: 16,
                                   ),
-                                  label: Text(rec == null ? '从 GitHub 下载' : '更新内核'),
+                                  label: Text(
+                                    binaryError != null
+                                        ? '修复重下内核'
+                                        : (rec == null ? '从 GitHub 下载' : '更新内核'),
+                                  ),
                                 ),
                               ],
                             ),

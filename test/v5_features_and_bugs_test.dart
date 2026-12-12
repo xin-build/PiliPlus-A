@@ -1904,5 +1904,97 @@ proxies:
         expect(PosterThemeStyle.values.first, PosterThemeStyle.followApp);
       },
     );
+
+    test(
+      'Round-7: Reject darwin asset for Windows win substring collision, binary magic validation & quiet container exec',
+      () async {
+        // Ensure 'darWIN' does NOT match Windows 'win' alias in any core
+        final mihomoAssets = [
+          {
+            'name': 'mihomo-darwin-amd64-v1-v1.19.34.gz',
+            'browser_download_url':
+                'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-darwin-amd64-v1-v1.19.34.gz',
+          },
+          {
+            'name': 'mihomo-windows-amd64-v1-v1.19.34.zip',
+            'browser_download_url':
+                'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-v1-v1.19.34.zip',
+          },
+        ];
+        final pickedWin = AgentProxyService.selectBestReleaseAsset(
+          ProxyCoreKind.mihomo,
+          mihomoAssets,
+          osOverride: 'windows',
+          archOverride: 'amd64',
+        );
+        expect(pickedWin?['name'], 'mihomo-windows-amd64-v1-v1.19.34.zip');
+
+        // Darwin-only list must return null for Windows instead of matching 'win' inside 'darwin'
+        expect(
+          AgentProxyService.selectBestReleaseAsset(
+            ProxyCoreKind.mihomo,
+            [mihomoAssets.first],
+            osOverride: 'windows',
+            archOverride: 'amd64',
+          ),
+          isNull,
+        );
+
+        // Similarly darwin selection must still prefer darwin and ignore windows
+        final pickedMac = AgentProxyService.selectBestReleaseAsset(
+          ProxyCoreKind.mihomo,
+          mihomoAssets,
+          osOverride: 'darwin',
+          archOverride: 'amd64',
+        );
+        expect(pickedMac?['name'], 'mihomo-darwin-amd64-v1-v1.19.34.gz');
+
+        // Binary magic header validation detects foreign executables
+        final tmpBinDir = await Directory.systemTemp.createTemp('pili_bin_magic_');
+        addTearDown(() => tmpBinDir.deleteSync(recursive: true));
+        final sep = Platform.pathSeparator;
+        final machOFile = File('${tmpBinDir.path}${sep}fake_macho.exe')
+          ..writeAsBytesSync([0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00, 0x00, 0x01]);
+        final elfFile = File('${tmpBinDir.path}${sep}fake_elf.exe')
+          ..writeAsBytesSync([0x7F, 0x45, 0x4C, 0x46, 0x02, 0x01, 0x01, 0x00]);
+        final peFile = File('${tmpBinDir.path}${sep}fake_pe.exe')
+          ..writeAsBytesSync([0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00]);
+
+        if (Platform.isWindows) {
+          expect(AgentProxyService.validateHostBinaryFile(machOFile), isNotNull);
+          expect(AgentProxyService.validateHostBinaryFile(elfFile), isNotNull);
+          expect(AgentProxyService.validateHostBinaryFile(peFile), isNull);
+        }
+
+        // Container internal exec(..., recordToConsole: false) does not spam shell logs
+        final container = DebianContainerService.instance;
+        final prevCfg = container.config.value;
+        final prevExec = DebianContainerService.testExecutorOverride;
+        addTearDown(() async {
+          DebianContainerService.testExecutorOverride = prevExec;
+          await container.updateConfig((_) => prevCfg);
+        });
+        await container.updateConfig((c) => c.copyWith(enabled: true));
+        DebianContainerService.testExecutorOverride = (
+          cmd, {
+          env = const {},
+          timeout = const Duration(seconds: 60),
+          workingDir,
+        }) async =>
+            const ContainerExecResult(
+              exitCode: 0,
+              stdout: 'ok',
+              stderr: '',
+              durationMs: 1,
+            );
+        final beforeCount = container.consoleLogs.length;
+        final quietRes = await container.exec(
+          'echo internal_secret_bootstrap',
+          recordToConsole: false,
+        );
+        expect(quietRes.ok, isTrue);
+        expect(container.consoleLogs.length, beforeCount);
+      },
+    );
   });
 }

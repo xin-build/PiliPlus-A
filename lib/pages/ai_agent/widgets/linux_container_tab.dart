@@ -447,11 +447,16 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                     children: [
                       FilledButton.icon(
                         onPressed: isBusy ? null : _downloadRootfs,
-                        icon: const Icon(Icons.cloud_download_outlined, size: 18),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.download,
+                          size: 18,
+                        ),
                         label: Text(
-                          state == ContainerLifecycleState.uninstalled
-                              ? '下载 Debian RootFS'
-                              : '重新下载/修复镜像',
+                          cap?.backendKind == 'windows_wsl_unimported'
+                              ? '下载并导入 WSL Debian'
+                              : (state == ContainerLifecycleState.uninstalled
+                                    ? '下载 Debian RootFS'
+                                    : '重新下载/修复镜像'),
                         ),
                       ),
                       if (state != ContainerLifecycleState.running)
@@ -462,7 +467,10 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                                   final r = await _svc.startContainer();
                                   SmartDialog.showToast(r.message);
                                 },
-                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                          icon: const DesignThemeIcon(
+                            role: AppIconRole.play,
+                            size: 18,
+                          ),
                           label: const Text('启动容器'),
                         )
                       else
@@ -471,12 +479,18 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                             await _svc.stopContainer();
                             SmartDialog.showToast('容器已停止，后台零占用');
                           },
-                          icon: const Icon(Icons.stop_rounded, size: 18),
+                          icon: const DesignThemeIcon(
+                            role: AppIconRole.stop,
+                            size: 18,
+                          ),
                           label: const Text('停止容器'),
                         ),
                       OutlinedButton.icon(
                         onPressed: isBusy ? null : _confirmDeleteRootfs,
-                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.delete,
+                          size: 18,
+                        ),
                         label: const Text('清理镜像释放空间'),
                       ),
                     ],
@@ -511,7 +525,10 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                       const Spacer(),
                       TextButton.icon(
                         onPressed: _showAdvancedUrlsDialog,
-                        icon: const Icon(Icons.tune_rounded, size: 16),
+                        icon: const DesignThemeIcon(
+                          role: AppIconRole.settings,
+                          size: 16,
+                        ),
                         label: const Text('自定义 URL/WSL'),
                       ),
                     ],
@@ -801,6 +818,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                                 ),
                               )
                             : const DesignThemeIcon(
+                                role: AppIconRole.download,
                                 icon: Icons.download_for_offline_outlined,
                                 size: 18,
                               ),
@@ -811,6 +829,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                       FilledButton.tonalIcon(
                         onPressed: !cfg.enabled ? null : _probeAcp,
                         icon: const DesignThemeIcon(
+                          role: AppIconRole.verified,
                           icon: Icons.health_and_safety_outlined,
                           size: 18,
                         ),
@@ -819,6 +838,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                       OutlinedButton.icon(
                         onPressed: _bindAcpChannelToAgent,
                         icon: const DesignThemeIcon(
+                          role: AppIconRole.vpn,
                           icon: Icons.hub_outlined,
                           size: 18,
                         ),

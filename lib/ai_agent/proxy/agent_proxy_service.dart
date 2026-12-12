@@ -435,16 +435,49 @@ class AgentProxyService {
       _ => [RegExp(RegExp.escape(arch))],
     };
     final forbiddenArchPatterns = switch (arch) {
-      'amd64' => [RegExp(r'(arm64|aarch64|armv|arm32|386|mips|riscv|loong|ppc|s390)')],
-      'arm64' => [RegExp(r'(amd64|x86_64|x64|armv7|armv6|armv5|arm32|386|mips|riscv|loong)')],
-      'armv7' => [RegExp(r'(arm64|aarch64|amd64|x86_64|386|mips|riscv)')],
-      '386' => [RegExp(r'(arm64|aarch64|amd64|x86_64|64|armv)')],
+      'amd64' => [
+        RegExp(
+          r'(arm64|aarch64|armv|arm32|386|win32|[-_.]32([-_.]|$)|mips|riscv|loong|ppc|s390)',
+        ),
+      ],
+      'arm64' => [
+        RegExp(r'(amd64|x86_64|x64|win64|armv7|armv6|armv5|arm32|386|mips|riscv|loong)'),
+      ],
+      'armv7' => [RegExp(r'(arm64|aarch64|amd64|x86_64|x64|386|mips|riscv)')],
+      '386' => [RegExp(r'(arm64|aarch64|amd64|x86_64|x64|win64|64|armv)')],
       _ => <RegExp>[],
     };
-    final osAliases = switch (os) {
-      'darwin' => const ['darwin', 'macos'],
-      'windows' => const ['windows', 'win'],
-      _ => [os],
+    // 使用词边界正则识别目标系统，防止 'win' 子串误匹配 'darWIN'（导致 Windows 下载到 macOS 二进制）
+    final osPositivePatterns = switch (os) {
+      'windows' => [
+        RegExp(r'(^|[-_.])(windows|win64|win32|win)([-_.]|$)'),
+      ],
+      'darwin' => [RegExp(r'(^|[-_.])(darwin|macos|osx)([-_.]|$)')],
+      'android' => [RegExp(r'(^|[-_.])android([-_.]|$)')],
+      _ => [RegExp('(^|[-_.])(${RegExp.escape(os)})([-_.]|\$)')],
+    };
+    final osForbiddenPatterns = switch (os) {
+      'windows' => [
+        RegExp(
+          r'(^|[-_.])(darwin|macos|osx|linux|android|freebsd|openbsd|netbsd|dragonfly|ios)([-_.]|$)',
+        ),
+      ],
+      'darwin' => [
+        RegExp(
+          r'(^|[-_.])(windows|win64|win32|win|linux|android|freebsd|openbsd|netbsd|ios)([-_.]|$)',
+        ),
+      ],
+      'linux' => [
+        RegExp(
+          r'(^|[-_.])(windows|win64|win32|win|darwin|macos|osx|android|freebsd|openbsd|ios)([-_.]|$)',
+        ),
+      ],
+      'android' => [
+        RegExp(
+          r'(^|[-_.])(windows|win64|win32|win|darwin|macos|osx|freebsd|openbsd|ios)([-_.]|$)',
+        ),
+      ],
+      _ => <RegExp>[],
     };
 
     int scoreAsset(String name) {
@@ -470,15 +503,18 @@ class AgentProxyService {
           lower.contains('metadata')) {
         return -1000;
       }
+      if (osForbiddenPatterns.any((r) => r.hasMatch(lower))) {
+        return -1000;
+      }
       var score = 0;
-      if (osAliases.any(lower.contains)) {
+      if (osPositivePatterns.any((r) => r.hasMatch(lower))) {
         if (lower.contains('win7') || lower.contains('legacy')) {
           score += 20;
         } else {
           score += 60;
         }
       } else if (os == 'android' &&
-          lower.contains('linux') &&
+          RegExp(r'(^|[-_.])linux([-_.]|$)').hasMatch(lower) &&
           !lower.contains('glibc') &&
           archPatterns.any((r) => r.hasMatch(lower))) {
         score += 18;
@@ -497,7 +533,10 @@ class AgentProxyService {
         return -50;
       }
 
-      if (lower.endsWith('.zip') ||
+      if (os == 'windows' &&
+          (lower.endsWith('.zip') || lower.endsWith('.exe'))) {
+        score += 22;
+      } else if (lower.endsWith('.zip') ||
           lower.endsWith('.tar.gz') ||
           lower.endsWith('.tgz') ||
           lower.endsWith('.gz')) {
@@ -793,6 +832,15 @@ class AgentProxyService {
       final size = installedBin.existsSync() ? installedBin.lengthSync() : 0;
       if (size <= 0) {
         throw StateError('解压后的内核二进制为空');
+      }
+      if (testDioOverride == null) {
+        final magicErr = validateHostBinaryFile(installedBin);
+        if (magicErr != null) {
+          try {
+            await installedBin.delete();
+          } catch (_) {}
+          throw StateError(magicErr);
+        }
       }
       final nextCores = Map<String, InstalledCoreRecord>.from(
         config.value.installedCores,
@@ -3087,9 +3135,65 @@ class AgentProxyService {
     return false;
   }
 
+  /// 校验可执行文件魔数是否匹配当前宿主系统（拦截如 Windows 误下 darwin/ELF 二进制的情况）
+  static String? validateHostBinaryFile(File file) {
+    if (!file.existsSync()) return '内核可执行文件不存在';
+    final len = file.lengthSync();
+    if (len < 4) return '内核文件过小，疑似损坏';
+    try {
+      final raf = file.openSync(mode: FileMode.read);
+      final hdr = raf.readSync(4);
+      raf.closeSync();
+      if (hdr.length < 4) return '无法读取内核文件头';
+      final isPe = hdr[0] == 0x4D && hdr[1] == 0x5A; // MZ
+      final isElf =
+          hdr[0] == 0x7F && hdr[1] == 0x45 && hdr[2] == 0x4C && hdr[3] == 0x46;
+      final isMachO =
+          (hdr[0] == 0xFE && hdr[1] == 0xED && hdr[2] == 0xFA &&
+              (hdr[3] == 0xCE || hdr[3] == 0xCF)) ||
+          (hdr[3] == 0xFE && hdr[2] == 0xED && hdr[1] == 0xFA &&
+              (hdr[0] == 0xCE || hdr[0] == 0xCF)) ||
+          (hdr[0] == 0xCA && hdr[1] == 0xFE && hdr[2] == 0xBA && hdr[3] == 0xBE) ||
+          (hdr[0] == 0xBE && hdr[1] == 0xBA && hdr[2] == 0xFE && hdr[3] == 0xCA);
+
+      if (Platform.isWindows) {
+        if (isMachO || isElf) {
+          return '检测到旧版误下载的非 Windows 可执行内核（Mach-O/ELF），请更新或重下 Windows 内核';
+        }
+        if (len > 512 * 1024 && !isPe) {
+          return '内核文件并非有效的 Windows PE 可执行程序，请重新下载';
+        }
+      } else if (Platform.isLinux || Platform.isAndroid) {
+        if (isPe || isMachO) {
+          return '检测到非 Linux/Android ELF 可执行内核，请重新下载适配版本';
+        }
+        if (len > 512 * 1024 && !isElf) {
+          return '内核文件并非有效的 ELF 可执行程序，请重新下载';
+        }
+      } else if (Platform.isMacOS) {
+        if (isPe || isElf) {
+          return '检测到非 macOS Mach-O 可执行内核，请重新下载适配版本';
+        }
+        if (len > 512 * 1024 && !isMachO) {
+          return '内核文件并非有效的 Mach-O 可执行程序，请重新下载';
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// 检查已记录内核的本地二进制是否与当前宿主系统兼容
+  String? hostBinaryErrorFor(ProxyCoreKind core) {
+    final rec = config.value.installedCores[core.name];
+    if (rec == null || rec.binaryPath.isEmpty) return null;
+    final err = validateHostBinaryFile(File(rec.binaryPath));
+    if (err == null) return null;
+    return err;
+  }
+
   /// 启动内置隔离环境代理内核
   Future<({bool ok, String message})> startProxy() async {
-    final cfg = config.value;
+    var cfg = config.value;
     if (!cfg.enabled) {
       return (ok: false, message: '代理总开关当前处于关闭状态，请先开启后再启动');
     }
@@ -3100,12 +3204,35 @@ class AgentProxyService {
       _appendLog(msg);
       return (ok: false, message: msg);
     }
-    final installed = cfg.activeInstalledCore;
+    var installed = cfg.activeInstalledCore;
     if (installed == null || installed.binaryPath.isEmpty) {
       return (ok: false, message: '尚未下载 ${cfg.activeCore.label} 内核，请先从 GitHub 下载');
     }
     if (cfg.onlyWhitelistedNodes && cfg.effectiveSelectableNodes.isEmpty) {
       return (ok: false, message: '已开启「仅白名单节点」，当前没有符合白名单条件的可用节点');
+    }
+
+    final binaryErr = validateHostBinaryFile(File(installed.binaryPath));
+    if (binaryErr != null) {
+      _appendLog('$binaryErr · 正在尝试自动重新下载修复...');
+      try {
+        final f = File(installed.binaryPath);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+      if (testDioOverride == null) {
+        final repaired = await downloadCore(cfg.activeCore);
+        if (!repaired.ok) {
+          statusMessage.value = '$binaryErr（自动修复失败: ${repaired.message}）';
+          return (ok: false, message: statusMessage.value);
+        }
+        cfg = config.value;
+        installed = cfg.activeInstalledCore;
+        if (installed == null || installed.binaryPath.isEmpty) {
+          return (ok: false, message: '内核自动修复后仍未就绪，请手动重下');
+        }
+      } else {
+        return (ok: false, message: binaryErr);
+      }
     }
 
     await stopProxy();
@@ -3253,8 +3380,11 @@ class AgentProxyService {
       return (ok: true, message: statusMessage.value);
     } catch (e) {
       isRunning.value = false;
-      statusMessage.value = '启动内核失败: $e';
-      _appendLog(statusMessage.value);
+      final concise = e is ProcessException
+          ? '无法执行内核进程 (${e.message.trim()})'
+          : '$e'.split('\n').first;
+      statusMessage.value = '启动内核失败: $concise';
+      _appendLog('启动内核失败: $e');
       return (ok: false, message: statusMessage.value);
     }
   }
