@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <strong>简体中文</strong> | <a href="./README.en.md">English</a> | <a href="./BUILD.md">构建与发布指南</a>
+    <strong>简体中文</strong> | <a href="./README.en.md">English</a> | <a href="./BUILD.md">构建与发布指南</a> | <a href="./CHANGELOG.md">更新日志</a>
   </p>
 </div>
 
@@ -100,7 +100,7 @@
 - **播放与详情页体验增强**：支持**长按倍速时上滑锁定倍速**（带滞回阈值防误触）、SponsorBlock 空降助手片段跳过、试看画质回退策略、MP4 本地合成导出与 `dlna_dart` 无线投屏；相关推荐网格支持按可用宽度自适应分列（`Grid.computeAdaptiveCrossAxisCount`），并修复跨视频封面缓存串图与侧边选项卡快速切换偶发文字重叠问题。
 
 ### 2. 多主题视觉风格、图标体系与弹性动效
-- **多主题视觉风格、图标体系与弹性动效**：通过 `AppThemeIcons`（`lib/utils/app_theme_icons.dart`）与 `design_style.dart` 为 Fluent / Cupertino / Material 等多套主题提供差异化图标与控件表现；优化各主题下操作按钮与侧边栏/底栏激活指示器圆角（移除过度圆润胶囊形），并配合 `AppMotion` 物理曲线带来顺滑轻微回弹交互。
+- **多主题视觉风格、图标体系与预测性返回动效**：通过 `AppThemeIcons`（`lib/utils/app_theme_icons.dart`）与 `design_style.dart` 为 Fluent / Miuix / Material 多套界面规范提供贴合原生的控件样式、选中态独立图标与清晰利落的圆角比例（投币按钮保留原版 `FontAwesomeIcons.b` 图标）；全端接入**预测性返回动画（Predictive Back）**及 `AppMotion` 双层平滑指示器与轻弹物理曲线，避免快速切页重叠。
 
 ### 3. 沉浸式竖屏短视频（Story Mode）
 - **交互与性能重构**：修复上下滑动衔接与自动播放竞态，加入相邻视频预加载缓冲，并在 PC 端提供鼠标滚轮切集、宽屏评论抽屉与快捷键体验。
@@ -108,9 +108,9 @@
 
 ### 4. AI 智能体工作台、Debian 虚拟容器与内置多内核代理
 - **多协议渠道引擎**：原生支持 **OpenAI Compatible**、**Anthropic Messages**、**Google Gemini** 与本地 **AGY ACP CLI** 通道，不内置任何第三方中转站地址，支持用户自主配置与故障回退。
-- **交互与工具工程化**：支持消息引用回复、回答分支对比切换（`< 1/N >`）、历史会话分支 Fork、编辑撤销、沙箱工作区与内置 `assets/agent_skills/` 技能包。
+- **交互与工具工程化**：支持消息引用回复、回答分支对比切换（`< 1/N >`）、历史会话分支 Fork、**会话回收站**（误删会话软删除持久化保留，支持检索与单条/批量还原）、编辑撤销、沙箱工作区与内置 `assets/agent_skills/` 技能包。
 - **Token 与缓存可观测性**：实时记录并统计单次与累计输入/输出 Token、`cachedTokens` 缓存命中率、请求耗时与参考费用估算，并以 `fl_chart` 图表可视化展示；同时支持多任务自主接管与未登录只读隔离保护。
-- **虚拟 Linux 容器（Debian + AGY ACP）与多会话交互终端**：面向缺失原生终端的移动端（Android / iOS）与跨平台调试需求，通过 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）与 `ContainerTerminalPanel`（`lib/pages/ai_agent/widgets/container_terminal.dart`）提供按需下载与启停的轻量虚拟 Debian 环境，**默认关闭且零后台占用**；支持多终端会话 Tab 管理（新建/切换/重命名/重置/关闭）、实时流式输出与 Stdin 交互、`cd` / `export` 工作目录与环境变量持久化、Ctrl+C 中断、ANSI 色彩渲染与 ↑↓ 历史回溯；Android 支持 **PRoot / Root chroot / Ruri** 三后端自由切换，Windows 支持 WSL 导入与纯中文 UTF-16LE 输出解码，并统一联动交互式 `AGY ACP` 与隔离代理环境变量透传。
+- **虚拟 Linux 容器（Debian + AGY ACP）与多会话交互终端**：面向缺失原生终端的移动端（Android / iOS）与跨平台调试需求，通过 `DebianContainerService`（`lib/ai_agent/container/debian_container_service.dart`）与 `ContainerTerminalPanel`（`lib/pages/ai_agent/widgets/container_terminal.dart`）提供按需下载与启停的轻量虚拟 Debian 环境，**默认关闭且零后台占用**；支持多终端会话 Tab 管理（新建/切换/重命名/重置/关闭）、实时流式输出与 Stdin 交互、`cd` / `export` 持久化、`su` 切换、可自定义移动端虚拟功能键栏、选区/高级复制、页面压缩分页、终端内容搜索、Ctrl+C 中断与 ↑↓ 历史回溯；Android 支持 **PRoot / Root chroot / Ruri** 三后端切换，Windows 支持 WSL 自定义安装目录与目录迁移及纯中文 UTF-16LE 输出解码；官方安装脚本装入 `agy` 时会自动持久化全球/局部 `PATH` 至 `/etc/profile`、`/root/.profile` 与 `/root/.bashrc` 并直接联动 AGY ACP。
 - **内置隔离环境多内核开源代理（默认关闭）**：通过 `AgentProxyService`（`lib/ai_agent/proxy/agent_proxy_service.dart`）与 `AgentProxyTab` 提供完全运行于应用内置隔离环境的代理引擎（默认非冲突高端口 `27890` / `27891` / `29090` / `21053` 并支持动态端口探测避让、IPv4/IPv6 CIDR 直连绕过、配置热重载与系统代理隔离，绝不冲突本机 Clash / FlClash；支持 `ProxyTargetArch` CPU 架构选择、GitHub API 403 HTML/`expanded_assets` 与自定义加速前缀、`sing-box 1.12+/1.14` 现代 rule_set/actions/DNS schema、Mihomo 与 Xray 完整序列化、YAML/JSON/SSR/SIP002 订阅解析与实时连接轮询，安装包**不预打包任何代理内核**），并统一接入 `McpClientManager`、容器出站、下载、上传、更新检查与分享短链解析。
 
 ### 5. 多任务暂存、后台任务挂起、自由小窗与应用内画中画
@@ -141,7 +141,7 @@
 
 - **环境要求**：`Dart >= 3.13.0`、`Flutter >= 3.47.7`
 - **构建指南**：完整的 Android APK/AppBundle 永久签名说明、Windows（含 `tool/env_f_cache.ps1` 缓存隔离说明）、Linux、macOS 与 iOS 打包命令请阅读 **[BUILD.md](./BUILD.md)**。
-- **GitHub Actions 工作流**：仓库在 `.github/workflows/` 中维护了 `build.yml`、`win_x64.yml`、`linux_x64.yml`、`mac.yml` 与 `ios.yml` 五条多架构构建流水线。直接推送至 `main` 分支仅触发测试编译并上传 **GitHub Actions Artifacts**（不会创建 Release）；仅推送 `v*` 或 `release-*` 标签才会关联发布至 Releases。
+- **GitHub Actions 工作流**：仓库在 `.github/workflows/` 中维护了 `build.yml`、`win_x64.yml`、`linux_x64.yml`、`mac.yml` 与 `ios.yml` 五条多架构构建流水线。推送至 `main` 分支仅触发测试编译并上传 **GitHub Actions Artifacts**（不会创建 Release）；推送 `v*` 或 `release-*` 标签时自动打包全平台产物，并通过 `RELEASE_NOTES.md` 自动将版本更新日志写入对应 **GitHub Release** 正文（更多历史版本变更详见 **[CHANGELOG.md](./CHANGELOG.md)**）。
 
 ---
 

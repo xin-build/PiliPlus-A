@@ -229,6 +229,7 @@ jobs:
         with:
           tag_name: ${{ inputs.tag }}
           name: ${{ inputs.tag }}
+          body_path: RELEASE_NOTES.md
           files: |
             PiliPlus_linux_*.tar.gz
             PiliPlus_linux_*.deb

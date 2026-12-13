@@ -191,16 +191,16 @@ git push origin main
 - `.github/workflows/` 中的 `build.yml`、`win_x64.yml`、`linux_x64.yml`、`mac.yml`、`ios.yml` 均配置了标签门槛（仅当 `refs/tags/...` 或手动填写 `tag` 时才执行 `softprops/action-gh-release@v2`）。
 - 推送到 `main` 会触发全平台编译，并将安装包上传至对应运行记录的 **GitHub Actions Artifacts**，**绝不会创建或污染正式 Releases 页面**。
 
-### 2. 自动打标签发布正式版本
+### 2. 自动打标签发布正式版本（含自动写入 Release 更新日志）
 
-仅当确认可以正式对外发布时，推送符合规范的版本标签（如 `v2.2.1.1`、`release-2.2.1.1`），CI 会自动触发并在编译成功后把全平台安装包一并关联至该 Release：
+在发版前请同步更新仓库根目录的 **[RELEASE_NOTES.md](./RELEASE_NOTES.md)**（本次发布摘要）、**[CHANGELOG.md](./CHANGELOG.md)**（历史归档）以及 `pubspec.yaml` 的 `version:`（递增构建号）。确认可以正式对外发布后，推送符合规范的版本标签（如 `v2.2.1.2`、`release-2.2.1.2`），CI 会自动触发并在编译成功后将全平台安装包与 `RELEASE_NOTES.md` 正文一并关联写入该 GitHub Release（供 Releases 页面与应用内更新检测弹窗直接阅读）：
 
 ```bash
 # 创建版本标签
-git tag v2.2.1.1
+git tag v2.2.1.2
 
 # 推送标签至 GitHub 仓库
-git push origin v2.2.1.1
+git push origin v2.2.1.2
 ```
 
 GitHub Actions 将自动执行：
@@ -209,7 +209,7 @@ GitHub Actions 将自动执行：
 - 编译 macOS (DMG / ZIP)
 - 编译 iOS (IPA)
 - 编译 Linux (Deb / Rpm / AppImage / Tar.gz)
-- 仅在标签触发时自动发布至 GitHub Release 页面。
+- 通过 `softprops/action-gh-release@v2`（`body_path: RELEASE_NOTES.md`）仅在标签触发时自动创建并更新对应 Release 及更新内容。
 
 ### 3. 手动在 GitHub 触发构建
 
@@ -258,11 +258,11 @@ gh run list --repo xin-build/PiliPlus-A --status failure --limit 50 --json datab
 
 1. **`flutter-action` 与原生容器 / 代理环境依赖**：
    - `.github/workflows/` 中统一固定使用 `flutter-version: 3.47.7`，需与 `pubspec.yaml` 中 `environment` SDK/Flutter 下限保持兼容。
-   - 虚拟 Debian 容器内的 Antigravity CLI (`agy`) 通过官方原生安装器 `https://antigravity.google/cli/install.sh`（及直连 Manifest 回退）安装至 `/usr/local/bin/agy`，不再依赖已下线的 `npm @google/antigravity`；Windows WSL 支持创建时指定或迁移 `ext4.vhdx` 存储目录。
+   - 虚拟 Debian 容器内的 Antigravity CLI (`agy`) 通过官方原生安装器 `https://antigravity.google/cli/install.sh`（及直连 Manifest 回退）安装至 `/usr/local/bin/agy`，并自动写入 `/etc/profile`、`/root/.profile`、`/root/.bashrc` 持久化全局 `PATH`，不再依赖已下线的 `npm @google/antigravity`；Windows WSL 支持创建时指定或迁移 `ext4.vhdx` 存储目录。
 2. **`pubspec.yaml` 版本规范、构建注入与防误报更新检测**：
-   - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（如当前 `2.2.1+48`），切勿使用非标准四段式（如 `2.2.1.1+41`）。
+   - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（如当前 `2.2.1+51`），切勿使用非标准四段式（如 `2.2.1.2+51`）。
    - `lib/scripts/build.ps1` 在显式标签触发时提取 `$env:tag` / `$env:GITHUB_REF_NAME` / 精确 Git 标签；在 `main` 分支测试构建时还会自动回查前缀相匹配的四段式祖先标签（`git describe --tags --abbrev=0 HEAD`），将其版本名与单调递增构建号注入 `pili_release.json`、`BuildConfig` 与多端打包参数。
-   - 应用内更新器 `Update.isSameOrNewer`（`lib/utils/update.dart`）结合 SemVer 比较与单调递增 `buildCode`（`versionCode`），确保三段式 `pubspec.yaml` 构建（如 `2.2.1+40` / `2.2.1+41`）与四段式热修复标签（如 `v2.2.1.1+40`）对比时不产生错误更新提示。
+   - 应用内更新器 `Update.isSameOrNewer`（`lib/utils/update.dart`）结合 SemVer 比较与单调递增 `buildCode`（`versionCode`），确保三段式 `pubspec.yaml` 构建（如 `2.2.1+51`）与四段式热修复标签（如 `v2.2.1.2+51`）对比时不产生错误更新提示。
 3. **`patch.ps1` 提示找不到 cupertino_ui**：
    - 执行 patch 之前必须先执行 `flutter pub get`，确保缓存中有相关组件包。
 4. **Android 统一发布签名规范（永久一致保障）**：
@@ -276,6 +276,6 @@ gh run list --repo xin-build/PiliPlus-A --status failure --limit 50 --json datab
      - **SHA-256 指纹**：`93:B9:1A:A2:0D:CA:8E:A0:B0:EC:B0:85:4E:AA:6F:15:D9:08:77:D2:8A:67:51:B1:D2:A5:4A:40:7D:B1:E5:D5`
    - **平滑覆盖更新机制**：
      - 无论是 GitHub Actions 自动化编译还是本地构建，一律强制使用此固定发布密钥进行 V1 + V2 签名并在 CI 构建后校验 SHA-256 指纹。
-     - **从 `v2.1.6.2`、`v2.1.6.3` 起，后续所有版本（含 `v2.2.1.1`）签名永久 100% 绝对一致**，支持直接覆盖升级；仅更早期（`v2.1.3`～`v2.1.6.1`，引入固定密钥库前由 CI 临时生成的测试签名）需卸载重装一次以完成证书切换。
+     - **从 `v2.1.6.2`、`v2.1.6.3` 起，后续所有版本（含 `v2.2.1.1`、`v2.2.1.2`）签名永久 100% 绝对一致**，支持直接覆盖升级；仅更早期（`v2.1.3`～`v2.1.6.1`，引入固定密钥库前由 CI 临时生成的测试签名）需卸载重装一次以完成证书切换。
    - **私有签名覆盖**：
      - 若需使用个人的独立私有签名，在 `android/key.properties` 中填入对应证书路径与密码即可，构建系统将自动优先采用私有密钥。

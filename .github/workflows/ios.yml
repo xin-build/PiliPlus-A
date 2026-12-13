@@ -57,6 +57,7 @@ jobs:
         with:
           tag_name: ${{ inputs.tag }}
           name: ${{ inputs.tag }}
+          body_path: RELEASE_NOTES.md
           files: |
             PiliPlus_ios_*.ipa
 

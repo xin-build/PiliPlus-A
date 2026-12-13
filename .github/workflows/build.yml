@@ -158,6 +158,7 @@ jobs:
               with:
                   tag_name: ${{ github.event.inputs.tag || github.ref_name }}
                   name: ${{ github.event.inputs.tag || github.ref_name }}
+                  body_path: RELEASE_NOTES.md
                   files: PiliPlus_android_*.apk
 
             - name: 上传 arm64-v8a
