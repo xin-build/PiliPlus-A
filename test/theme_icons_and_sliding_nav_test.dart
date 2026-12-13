@@ -815,10 +815,11 @@ void main() {
           );
           await tester.pump();
           if (style == UiDesignStyle.fluent) {
-            expect(find.byType(Icon), findsNothing);
+            expect(find.byType(Icon), findsOneWidget);
+            expect(find.byIcon(FontAwesomeIcons.b), findsOneWidget);
             expect(
               find.byType(CustomPaint),
-              findsAtLeastNWidgets(AppIconRole.values.length),
+              findsAtLeastNWidgets(AppIconRole.values.length - 1),
             );
           }
           expect(tester.takeException(), isNull);

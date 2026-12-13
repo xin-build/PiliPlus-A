@@ -98,10 +98,10 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
           const SettingBannerCard(
             icon: Icons.palette_outlined,
             title: '界面设计体系、主题模式与色彩定制',
-            subtitle: '在原生 Material You、纯味澎湃 Miuix 与 WinUI 3 Fluent 之间切换整套界面架构、控件规范与排版，并支持实时交互预览。',
+            subtitle: '可在 Material Design、澎湃 Miuix 与 WinUI Fluent 之间切换整套界面架构与控件规范，并支持实时效果预览。',
           ),
           const SettingSectionHeader(
-            title: '界面设计规范（结构与布局切换）',
+            title: '界面设计规范',
             icon: Icons.design_services_outlined,
           ),
           SettingGroupCard(

@@ -728,13 +728,37 @@ class _AiAgentPageState extends State<AiAgentPage> {
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                     child: Row(
                       children: [
-                        Text(
-                          '会话管理 (${allList.length})',
-                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+                        Expanded(
+                          child: Text(
+                            '会话管理 (${allList.length})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(ctx).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                         ),
-                        const Spacer(),
+                        Obx(() {
+                          final trashCount = _ctr.trashedSessions.length;
+                          return IconButton(
+                            tooltip: trashCount > 0
+                                ? '会话回收站 ($trashCount)'
+                                : '会话回收站',
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              unawaited(_showSessionTrashDialog());
+                            },
+                            icon: Badge(
+                              isLabelVisible: trashCount > 0,
+                              label: Text('$trashCount'),
+                              child: const DesignThemeIcon(
+                                role: AppIconRole.delete,
+                                icon: Icons.delete_sweep_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          );
+                        }),
+                        const SizedBox(width: 4),
                         FilledButton.tonalIcon(
                           onPressed: () {
                             _ctr.createNewSession();
@@ -862,13 +886,285 @@ class _AiAgentPageState extends State<AiAgentPage> {
             _ctr.renameSession(s.id, next);
           }
         } else if (v == 'delete') {
-          _ctr.deleteSession(s.id);
+          final trashed = _ctr.deleteSession(s.id);
+          if (trashed != null) {
+            SmartDialog.showToast('「${trashed.title}」已移至会话回收站，可随时还原');
+          } else {
+            SmartDialog.showToast('已清空当前会话记录');
+          }
         }
       },
       itemBuilder: (_) => const [
         PopupMenuItem(value: 'rename', child: Text('重命名')),
-        PopupMenuItem(value: 'delete', child: Text('删除会话')),
+        PopupMenuItem(value: 'delete', child: Text('移至回收站')),
       ],
+    );
+  }
+
+  String _formatTrashTimestamp(int? ms) {
+    if (ms == null || ms <= 0) return '刚刚';
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+
+  Future<void> _showSessionTrashDialog() async {
+    var trashQuery = '';
+    await showDesignDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final theme = Theme.of(ctx);
+          final cs = theme.colorScheme;
+          final tokens = AppDesign.of(ctx);
+          final maxW = math.min(
+            540.0,
+            math.max(260.0, MediaQuery.sizeOf(ctx).width - 40),
+          );
+          final maxH = math.min(
+            480.0,
+            math.max(220.0, MediaQuery.sizeOf(ctx).height * 0.65),
+          );
+          return Obx(() {
+            final allTrashed = _ctr.trashedSessions.toList();
+            final q = trashQuery.trim().toLowerCase();
+            final list = q.isEmpty
+                ? allTrashed
+                : allTrashed
+                      .where(
+                        (s) =>
+                            s.title.toLowerCase().contains(q) ||
+                            s.messages.any(
+                              (m) => m.plainText.toLowerCase().contains(q),
+                            ),
+                      )
+                      .toList();
+            return DesignAlertDialog(
+              titleIconRole: AppIconRole.delete,
+              title: Text('会话回收站 (${allTrashed.length})'),
+              content: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (allTrashed.length > 3) ...[
+                      TextField(
+                        onChanged: (v) => setD(() => trashQuery = v),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: '搜索回收站会话标题或内容...',
+                          prefixIcon: const DesignThemeIcon(
+                            role: AppIconRole.search,
+                            icon: Icons.search_rounded,
+                            size: 18,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (allTrashed.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 28,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            DesignThemeIcon(
+                              role: AppIconRole.delete,
+                              icon: Icons.delete_sweep_outlined,
+                              size: 36,
+                              color: cs.outline,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              '会话回收站为空',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '删除的历史对话将暂存于此，最多保留 60 条记录供随时还原',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (list.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Text(
+                          '未找到匹配“$trashQuery”的已删除会话',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: list.length,
+                          separatorBuilder: (_, _) => Divider(
+                            height: 1,
+                            color: tokens.hairlineColor,
+                          ),
+                          itemBuilder: (_, i) {
+                            final s = list[i];
+                            final preview = s.messages.isEmpty
+                                ? '（无消息记录）'
+                                : s.messages.last.plainText
+                                      .replaceAll(RegExp(r'\s+'), ' ')
+                                      .trim();
+                            return ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              title: Text(
+                                s.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${s.messages.length} 条记录 · 删除于 ${_formatTrashTimestamp(s.deletedAtMs)}',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  if (preview.isNotEmpty)
+                                    Text(
+                                      preview,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: cs.outline),
+                                    ),
+                                ],
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      final restored = _ctr
+                                          .restoreTrashedSession(s.id);
+                                      if (restored != null) {
+                                        Navigator.of(ctx).pop();
+                                        _selectSection(0);
+                                        SmartDialog.showToast(
+                                          '已还原会话「${restored.title}」',
+                                        );
+                                      }
+                                    },
+                                    icon: const DesignThemeIcon(
+                                      role: AppIconRole.restore,
+                                      icon: Icons.restore_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text('还原'),
+                                  ),
+                                  IconButton(
+                                    tooltip: '彻底删除',
+                                    onPressed: () {
+                                      _ctr.purgeTrashedSession(s.id);
+                                      SmartDialog.showToast('已彻底删除该会话');
+                                    },
+                                    icon: Icon(
+                                      Icons.delete_forever_outlined,
+                                      size: 18,
+                                      color: cs.error,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                if (allTrashed.isNotEmpty) ...[
+                  TextButton(
+                    onPressed: () async {
+                      final confirmed = await showDesignDialog<bool>(
+                        context: ctx,
+                        builder: (confirmCtx) => DesignAlertDialog(
+                          title: const Text('确认清空回收站'),
+                          content: Text(
+                            '将永久清除回收站中的 ${allTrashed.length} 条历史会话，此操作不可恢复。',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(confirmCtx).pop(false),
+                              child: const Text('取消'),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: cs.error,
+                                foregroundColor: cs.onError,
+                              ),
+                              onPressed: () =>
+                                  Navigator.of(confirmCtx).pop(true),
+                              child: const Text('彻底清空'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed == true) {
+                        final count = _ctr.emptySessionTrash();
+                        SmartDialog.showToast('已彻底清空 $count 个回收站会话');
+                      }
+                    },
+                    child: Text(
+                      '清空回收站',
+                      style: TextStyle(color: cs.error),
+                    ),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: () {
+                      final count = _ctr.restoreAllTrashedSessions();
+                      Navigator.of(ctx).pop();
+                      if (count > 0) {
+                        _selectSection(0);
+                        SmartDialog.showToast('已还原全部 $count 个会话');
+                      }
+                    },
+                    child: const Text('全部还原'),
+                  ),
+                ],
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('关闭'),
+                ),
+              ],
+            );
+          });
+        },
+      ),
     );
   }
 
@@ -1681,6 +1977,71 @@ class _AiAgentPageState extends State<AiAgentPage> {
                   ),
                 );
               },
+            );
+          }),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+          child: Obx(() {
+            final trashCount = _ctr.trashedSessions.length;
+            return Builder(
+              builder: (trashBtnCtx) => Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    onCloseDrawer?.call(trashBtnCtx);
+                    unawaited(_showSessionTrashDialog());
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      children: [
+                        DesignThemeIcon(
+                          role: AppIconRole.delete,
+                          icon: Icons.delete_sweep_outlined,
+                          size: 17,
+                          color: trashCount > 0
+                              ? cs.primary
+                              : cs.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '会话回收站',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        if (trashCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: cs.secondaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '$trashCount',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: cs.onSecondaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             );
           }),
         ),

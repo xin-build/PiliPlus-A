@@ -153,15 +153,13 @@ void main() {
         if (Platform.isWindows) {
           expect(
             gpuSettingSearchEntries.any(
-              (e) =>
-                  e.effectiveSubtitle?.contains('d3d11FlipModel') == true,
+              (e) => e.effectiveTitle == 'Direct3D 11 Flip 翻转呈现模型',
             ),
             isTrue,
           );
           expect(
             gpuSettingSearchEntries.any(
-              (e) =>
-                  e.effectiveSubtitle?.contains('adaptiveGpuVram') == true,
+              (e) => e.effectiveTitle == '显存预算自适应 (Adaptive VRAM)',
             ),
             isTrue,
           );

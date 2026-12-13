@@ -19,20 +19,20 @@ List<SettingsModel> get gpuSettingSearchEntries => [
   if (PlatformUtils.isDesktop) ...[
     NormalModel(
       title: 'GPU 渲染调度策略',
-      subtitle: '自动调度 / 独显高性能 / 核显节能 / 手动指定渲染显卡 (renderGpuMode)',
+      subtitle: '配置自动调度、独立显卡高性能、集成显卡节能或指定渲染显卡',
       leading: const Icon(Icons.tune),
       onTap: (context, setState) => Get.toNamed('/gpuSetting'),
     ),
     if (Platform.isWindows) ...[
       NormalModel(
         title: 'Direct3D 11 Flip 翻转呈现模型',
-        subtitle: '利用 DXGI 翻转交换链递交画面，降低窗口化和双显卡切换微掉帧 (d3d11FlipModel)',
+        subtitle: '利用 DXGI 翻转交换链递交画面，降低窗口化和双显卡切换微掉帧',
         leading: const Icon(Icons.speed),
         onTap: (context, setState) => Get.toNamed('/gpuSetting'),
       ),
       NormalModel(
         title: '显存预算自适应 (Adaptive VRAM)',
-        subtitle: '核显、虚拟显卡或显存低于 2GB 时限制前向缓存 (adaptiveGpuVram)',
+        subtitle: '核显、虚拟显卡或显存低于 2GB 时自动限制前向缓存占用',
         leading: const Icon(Icons.memory),
         onTap: (context, setState) => Get.toNamed('/gpuSetting'),
       ),
@@ -565,7 +565,7 @@ class _GpuSettingPageState extends State<GpuSettingPage> {
             contentPadding: EdgeInsets.zero,
             title: const Text('显存预算自适应 (Adaptive VRAM)'),
             subtitle: const Text(
-              '仅在核显、虚拟显卡或显存低于 2GB 时限制前向缓存，避免挤占共享内存。独立显卡保持你设置的缓冲大小。下次播放时生效。',
+              '仅在集成显卡、虚拟显卡或显存低于 2GB 时适当限制前向缓存，减少共享内存占用；独立显卡保持当前设定缓冲大小，下次播放生效。',
               style: TextStyle(fontSize: 12),
             ),
             value: _adaptiveGpuVram,

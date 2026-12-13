@@ -5,16 +5,16 @@ import 'package:material_ui/material_ui.dart';
 /// 应用界面设计规范体系
 enum UiDesignStyle implements EnumWithLabel {
   material(
-    '原生 Material',
-    'Material You · 色阶容器、胶囊底栏与柔焦圆角',
+    'Material Design',
+    '遵循 Material You 动态色阶、圆角容器与胶囊导航规范',
   ),
   miuix(
-    '纯味 Miuix',
-    '澎湃 HyperOS · 20px 超椭圆卡片、大留白标题与胶囊开关',
+    '澎湃 Miuix',
+    '采用 HyperOS 澎湃视觉、连续超椭圆卡片与胶囊开关规范',
   ),
   fluent(
-    '纯味 Fluent',
-    'WinUI 3 · Mica 分层、1px 精细描边与左侧指示导航',
+    'WinUI Fluent',
+    '采用 WinUI 3 Mica 分层质感、精细描边与侧边指示导航',
   );
 
   @override

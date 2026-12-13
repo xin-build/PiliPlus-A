@@ -180,7 +180,7 @@ void main() {
       expect(sections.map((s) => s.title), containsAll([
         '多任务与小窗模式',
         'Pakku 风格弹幕智能合并',
-        'AI 与前沿功能',
+        'AI 与实验性功能',
       ]));
 
       await GStorage.setting.put(SettingBoxKey.inAppPipScale, 0.3);

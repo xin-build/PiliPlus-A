@@ -754,6 +754,7 @@ class AgentSession {
   final String? forkedFromMessageId;
   final String? forkedFromTitle;
   final List<AgentBranchGroup> branchGroups;
+  final int? deletedAtMs;
 
   const AgentSession({
     required this.id,
@@ -767,6 +768,7 @@ class AgentSession {
     this.forkedFromMessageId,
     this.forkedFromTitle,
     this.branchGroups = const [],
+    this.deletedAtMs,
   });
 
   AgentSession copyWith({
@@ -780,6 +782,8 @@ class AgentSession {
     String? forkedFromMessageId,
     String? forkedFromTitle,
     List<AgentBranchGroup>? branchGroups,
+    int? deletedAtMs,
+    bool clearDeletedAtMs = false,
   }) =>
       AgentSession(
         id: id,
@@ -794,6 +798,8 @@ class AgentSession {
         forkedFromMessageId: forkedFromMessageId ?? this.forkedFromMessageId,
         forkedFromTitle: forkedFromTitle ?? this.forkedFromTitle,
         branchGroups: branchGroups ?? this.branchGroups,
+        deletedAtMs:
+            clearDeletedAtMs ? null : (deletedAtMs ?? this.deletedAtMs),
       );
 
   Map<String, dynamic> toJson() => {
@@ -811,6 +817,7 @@ class AgentSession {
         if (forkedFromTitle != null) 'forkedFromTitle': forkedFromTitle,
         if (branchGroups.isNotEmpty)
           'branchGroups': branchGroups.map((e) => e.toJson()).toList(),
+        if (deletedAtMs != null) 'deletedAtMs': deletedAtMs,
       };
 
   factory AgentSession.fromJson(Map<String, dynamic> json) => AgentSession(
@@ -838,6 +845,7 @@ class AgentSession {
                 )
                 .toList() ??
             const [],
+        deletedAtMs: (json['deletedAtMs'] as num?)?.toInt(),
       );
 }
 

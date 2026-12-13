@@ -391,20 +391,17 @@ class DesignThemeIcon extends StatelessWidget {
     final resolvedRole =
         role ?? (icon != null ? AppThemeIcons.roleForIconData(icon!) : null);
 
+    if (resolvedRole == AppIconRole.coin) {
+      return Icon(
+        FontAwesomeIcons.b,
+        size: resolvedSize,
+        color: resolvedColor,
+        semanticLabel: semanticLabel,
+      );
+    }
+
     switch (style) {
       case UiDesignStyle.material:
-        if (resolvedRole == AppIconRole.coin &&
-            icon != CustomIcons.identifier_circle) {
-          return _VectorGlyphBox(
-            size: resolvedSize,
-            semanticLabel: semanticLabel,
-            painter: _BiliCoinPainter(
-              color: resolvedColor,
-              selected: selected,
-              style: UiDesignStyle.material,
-            ),
-          );
-        }
         final IconData data;
         if (icon != null) {
           if (resolvedRole != null) {
@@ -1648,8 +1645,7 @@ abstract final class AppThemeIcons {
       AppIconRole.badge => selected ? Icons.badge_rounded : Icons.badge_outlined,
       AppIconRole.wallet =>
         selected ? Icons.account_balance_wallet_rounded : Icons.account_balance_wallet_outlined,
-      AppIconRole.coin =>
-        selected ? Icons.toll_rounded : Icons.toll_outlined,
+      AppIconRole.coin => FontAwesomeIcons.b,
       AppIconRole.lightbulb =>
         selected ? Icons.tips_and_updates_rounded : Icons.tips_and_updates_outlined,
       AppIconRole.bug =>
@@ -1977,7 +1973,7 @@ abstract final class AppThemeIcons {
         selected ? CupertinoIcons.smiley_fill : CupertinoIcons.smiley,
       AppIconRole.badge => CupertinoIcons.rosette,
       AppIconRole.wallet => CupertinoIcons.creditcard,
-      AppIconRole.coin => CupertinoIcons.circle,
+      AppIconRole.coin => FontAwesomeIcons.b,
       AppIconRole.lightbulb =>
         selected ? CupertinoIcons.lightbulb_fill : CupertinoIcons.lightbulb,
       AppIconRole.bug =>
@@ -3058,12 +3054,7 @@ class _MiuixGlyphPainter extends CustomPainter {
         canvas.drawCircle(const Offset(15.2, 12.1), 1.15, solidFill);
 
       case AppIconRole.coin:
-        _drawBiliCoinGlyph(
-          canvas,
-          color: color,
-          selected: selected,
-          style: UiDesignStyle.miuix,
-        );
+        break;
 
       case AppIconRole.dragHandle:
         for (final dx in const [9.0, 15.0]) {
@@ -6134,12 +6125,7 @@ class _FluentGlyphPainter extends CustomPainter {
         canvas.drawCircle(const Offset(15.2, 12.0), 1.0, fill);
 
       case AppIconRole.coin:
-        _drawBiliCoinGlyph(
-          canvas,
-          color: color,
-          selected: selected,
-          style: UiDesignStyle.fluent,
-        );
+        break;
 
       case AppIconRole.lightbulb:
         canvas
@@ -6326,104 +6312,4 @@ class _FluentGlyphPainter extends CustomPainter {
       oldDelegate.role != role ||
       oldDelegate.color != color ||
       oldDelegate.selected != selected;
-}
-
-void _drawBiliCoinGlyph(
-  Canvas canvas, {
-  required Color color,
-  required bool selected,
-  required UiDesignStyle style,
-}) {
-  final outerRadius = style == UiDesignStyle.fluent ? 8.5 : 8.8;
-  final outerStroke = Paint()
-    ..color = color
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = style == UiDesignStyle.fluent
-        ? 1.45
-        : (style == UiDesignStyle.miuix ? 1.85 : 1.75)
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
-
-  final innerColor = selected
-      ? (color.computeLuminance() > 0.52 ? const Color(0xFF141414) : Colors.white)
-      : color;
-  final innerStroke = Paint()
-    ..color = innerColor
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = style == UiDesignStyle.fluent ? 1.35 : 1.55
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
-
-  if (selected) {
-    canvas.drawCircle(
-      const Offset(12, 12),
-      outerRadius,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.fill,
-    );
-    if (style != UiDesignStyle.material) {
-      canvas.drawCircle(
-        const Offset(12, 12),
-        outerRadius,
-        outerStroke,
-      );
-    }
-  } else {
-    if (style == UiDesignStyle.miuix) {
-      canvas.drawCircle(
-        const Offset(12, 12),
-        outerRadius,
-        Paint()
-          ..color = color.withValues(alpha: 0.12)
-          ..style = PaintingStyle.fill,
-      );
-    }
-    canvas.drawCircle(const Offset(12, 12), outerRadius, outerStroke);
-  }
-
-  // B站投币「币」字核心笔划：顶部短撇 + 横杠 + 竖中柱 + 下部巾字框
-  final arch = Path()
-    ..moveTo(9.0, 15.8)
-    ..lineTo(9.0, 11.5)
-    ..lineTo(15.0, 11.5)
-    ..lineTo(15.0, 15.9)
-    ..lineTo(13.9, 15.2);
-
-  canvas
-    ..drawLine(const Offset(14.3, 7.6), const Offset(9.2, 8.9), innerStroke)
-    ..drawLine(const Offset(7.7, 11.5), const Offset(16.3, 11.5), innerStroke)
-    ..drawPath(arch, innerStroke)
-    ..drawLine(const Offset(12.0, 8.8), const Offset(12.0, 17.3), innerStroke);
-}
-
-class _BiliCoinPainter extends CustomPainter {
-  const _BiliCoinPainter({
-    required this.color,
-    required this.selected,
-    required this.style,
-  });
-
-  final Color color;
-  final bool selected;
-  final UiDesignStyle style;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 24.0, size.height / 24.0);
-    _drawBiliCoinGlyph(
-      canvas,
-      color: color,
-      selected: selected,
-      style: style,
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _BiliCoinPainter oldDelegate) =>
-      oldDelegate.color != color ||
-      oldDelegate.selected != selected ||
-      oldDelegate.style != style;
 }

@@ -43,6 +43,7 @@ import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -672,10 +673,11 @@ void main() {
       );
     });
 
-    testWidgets('Coin icon never falls back to ID or linear_scale and paints custom coin glyph across all themes', (
+    testWidgets('Coin icon restores original FontAwesomeIcons.b across all themes', (
       tester,
     ) async {
-      expect(AppThemeIcons.materialFor(AppIconRole.coin), isNot(Icons.linear_scale));
+      expect(AppThemeIcons.materialFor(AppIconRole.coin), FontAwesomeIcons.b);
+      expect(AppThemeIcons.cupertinoFor(AppIconRole.coin), FontAwesomeIcons.b);
       expect(AppThemeIcons.materialFor(AppIconRole.coin), isNot(CustomIcons.identifier_circle));
 
       for (final style in UiDesignStyle.values) {
@@ -694,7 +696,7 @@ void main() {
             ),
           ),
         );
-        expect(find.byType(CustomPaint), findsAtLeastNWidgets(1));
+        expect(find.byIcon(FontAwesomeIcons.b), findsOneWidget);
       }
     });
 
@@ -885,6 +887,47 @@ void main() {
         posterBarData.bars[0].ratio,
         lessThan(posterBarData.bars[1].ratio * 0.6),
       );
+    });
+
+    test('AI Agent session recycle bin and container PATH export work cleanly', () async {
+      final svc = DebianContainerService.instance;
+      final env = svc.buildContainerEnv();
+      expect(env['PATH'], contains('/root/.local/bin'));
+      expect(env['PATH'], contains('/root/.antigravity/bin'));
+
+      final ctr = AiAgentController();
+      await ctr.ensureReady();
+      ctr.createNewSession('测试回收站会话 A');
+      final aId = ctr.activeSessionId.value;
+      ctr.createNewSession('测试回收站会话 B');
+      final bId = ctr.activeSessionId.value;
+
+      final trashedA = ctr.deleteSession(aId);
+      expect(trashedA, isNotNull);
+      expect(trashedA!.deletedAtMs, isNotNull);
+      expect(ctr.sessions.any((s) => s.id == aId), isFalse);
+      expect(ctr.trashedSessions.any((s) => s.id == aId), isTrue);
+
+      final restoredA = ctr.restoreTrashedSession(aId);
+      expect(restoredA, isNotNull);
+      expect(restoredA!.deletedAtMs, isNull);
+      expect(ctr.activeSessionId.value, aId);
+      expect(ctr.trashedSessions.any((s) => s.id == aId), isFalse);
+
+      ctr.deleteSession(aId);
+      ctr.deleteSession(bId);
+      expect(ctr.trashedSessions.length, greaterThanOrEqualTo(2));
+
+      ctr.purgeTrashedSession(aId);
+      expect(ctr.trashedSessions.any((s) => s.id == aId), isFalse);
+
+      final emptyCount = ctr.emptySessionTrash();
+      expect(emptyCount, greaterThanOrEqualTo(1));
+      expect(ctr.trashedSessions, isEmpty);
+
+      ctr.deleteSession(ctr.activeSession.id);
+      ctr.restoreAllTrashedSessions();
+      expect(ctr.sessions, isNotEmpty);
     });
   });
 }

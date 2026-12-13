@@ -523,7 +523,7 @@ List<SettingsModel> get playSettings => [
   ),
   const SwitchModel(
     title: '禁止直播间横向滑动切换面板',
-    subtitle: '防止移动端边缘侧滑返回时误触切换聊天/醒目留言抽屉',
+    subtitle: '避免边缘侧滑返回手势误触切换直播聊天与醒目留言面板',
     leading: Icon(Icons.swipe_left_outlined),
     setKey: SettingBoxKey.disableLiveRoomSwipe,
     defaultVal: false,

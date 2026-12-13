@@ -1950,7 +1950,8 @@ class DebianContainerService {
       'TERM': 'xterm-256color',
       'LANG': 'C.UTF-8',
       'DEBIAN_FRONTEND': 'noninteractive',
-      'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+      'PATH':
+          '/usr/local/sbin:/usr/local/bin:/root/.local/bin:/root/.antigravity/bin:/usr/sbin:/usr/bin:/sbin:/bin',
       'PROOT_TMP_DIR': tmpDir,
       if (cfg.autoInjectProxy)
         ...AgentProxyService.instance.envVarsForSubprocess(
@@ -2939,12 +2940,18 @@ export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
 mkdir -p /root/.local/bin /usr/local/bin /root/.config/agy
 export PATH="/usr/local/bin:/root/.local/bin:/root/.antigravity/bin:$PATH"
+for rc in /etc/profile /root/.profile /root/.bashrc; do
+  [ -f "$rc" ] || touch "$rc"
+  if ! grep -qF '/root/.local/bin' "$rc" 2>/dev/null; then
+    printf '\nexport PATH="/usr/local/bin:/root/.local/bin:/root/.antigravity/bin:$PATH"\n' >> "$rc"
+  fi
+done
 if ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
   apt-get update -qq
   apt-get install -y --no-install-recommends ca-certificates curl tar gzip python3
 fi
 for candidate in /root/.local/bin/agy /root/.antigravity/bin/agy /usr/local/bin/agy /usr/bin/agy; do
-  if [ -x "$candidate" ] && [ "$candidate" != "/usr/local/bin/agy" ] && [ ! -e /usr/local/bin/agy ]; then
+  if [ -x "$candidate" ] && [ "$candidate" != "/usr/local/bin/agy" ] && [ ! -x /usr/local/bin/agy ]; then
     ln -sf "$candidate" /usr/local/bin/agy
   fi
 done
@@ -2952,8 +2959,9 @@ if ! command -v agy >/dev/null 2>&1; then
   (curl -fsSL --connect-timeout 15 --max-time 90 https://antigravity.google/cli/install.sh | bash) || true
 fi
 for candidate in /root/.local/bin/agy /root/.antigravity/bin/agy /usr/bin/agy; do
-  if [ -x "$candidate" ] && [ ! -e /usr/local/bin/agy ]; then
+  if [ -x "$candidate" ]; then
     ln -sf "$candidate" /usr/local/bin/agy
+    break
   fi
 done
 if ! command -v agy >/dev/null 2>&1 && [ ! -x /usr/local/bin/agy ]; then

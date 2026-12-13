@@ -1377,6 +1377,7 @@ class AiAgentController extends GetxService {
   final Rx<AutonomousConfig> autonomousConfig = const AutonomousConfig().obs;
   final RxList<McpServerConfig> mcpServers = <McpServerConfig>[].obs;
   final RxList<AgentSession> sessions = <AgentSession>[].obs;
+  final RxList<AgentSession> trashedSessions = <AgentSession>[].obs;
   final RxString activeSessionId = 'default'.obs;
   final RxList<AgentAuditEntry> auditLogs = <AgentAuditEntry>[].obs;
   final RxList<AgentUsageRecord> usageRecords = <AgentUsageRecord>[].obs;
@@ -1636,6 +1637,20 @@ class AiAgentController extends GetxService {
         activeSessionId.value = sessions.first.id;
       }
 
+      final rawTrash = _box!.get('trashed_sessions');
+      if (rawTrash is String && rawTrash.isNotEmpty) {
+        final list = jsonDecode(rawTrash) as List;
+        final seenTrash = <String>{};
+        trashedSessions.assignAll(
+          list
+              .whereType<Map>()
+              .map((e) => AgentSession.fromJson(e.cast<String, dynamic>()))
+              .where((s) => seenTrash.add(s.id))
+              .take(60)
+              .toList(),
+        );
+      }
+
       final rawAudits = _box!.get('audit_logs');
       if (rawAudits is String && rawAudits.isNotEmpty) {
         final list = jsonDecode(rawAudits) as List;
@@ -1794,6 +1809,10 @@ class AiAgentController extends GetxService {
 
   void _persistSessions() {
     _box?.put('sessions', jsonEncode(sessions.map((e) => e.toJson()).toList()));
+    _box?.put(
+      'trashed_sessions',
+      jsonEncode(trashedSessions.take(60).map((e) => e.toJson()).toList()),
+    );
     _box?.put('active_session_id', activeSessionId.value);
   }
 
@@ -2438,16 +2457,97 @@ class AiAgentController extends GetxService {
     _persistSessions();
   }
 
-  void deleteSession(String id) {
+  AgentSession? deleteSession(String id) {
+    final idx = sessions.indexWhere((s) => s.id == id);
+    if (idx < 0) return null;
+    final target = sessions[idx];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final hasMeaningfulData =
+        target.messages.isNotEmpty || target.title != '主控对话台';
+
     if (sessions.length <= 1) {
-      clearActiveSessionMessages();
-      return;
+      if (!hasMeaningfulData) {
+        clearActiveSessionMessages();
+        return null;
+      }
+      final trashed = target.copyWith(deletedAtMs: now);
+      _insertTrashedSession(trashed);
+      final replacementId = 'sess_$now';
+      sessions[0] = AgentSession(
+        id: replacementId,
+        title: '主控对话台',
+        updatedAtMs: now,
+      );
+      activeSessionId.value = replacementId;
+      _persistSessions();
+      return trashed;
     }
-    sessions.removeWhere((s) => s.id == id);
-    if (activeSessionId.value == id || !sessions.any((s) => s.id == activeSessionId.value)) {
+
+    sessions.removeAt(idx);
+    final trashed = target.copyWith(deletedAtMs: now);
+    _insertTrashedSession(trashed);
+    if (activeSessionId.value == id ||
+        !sessions.any((s) => s.id == activeSessionId.value)) {
       activeSessionId.value = sessions.first.id;
     }
     _persistSessions();
+    return trashed;
+  }
+
+  void _insertTrashedSession(AgentSession trashed) {
+    trashedSessions.removeWhere((s) => s.id == trashed.id);
+    trashedSessions.insert(0, trashed);
+    if (trashedSessions.length > 60) {
+      trashedSessions.removeRange(60, trashedSessions.length);
+    }
+  }
+
+  AgentSession? restoreTrashedSession(String id) {
+    final idx = trashedSessions.indexWhere((s) => s.id == id);
+    if (idx < 0) return null;
+    final trashed = trashedSessions.removeAt(idx);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final restored = trashed.copyWith(clearDeletedAtMs: true, updatedAtMs: now);
+    sessions.removeWhere((s) => s.id == restored.id);
+    sessions.insert(0, restored);
+    activeSessionId.value = restored.id;
+    _persistSessions();
+    return restored;
+  }
+
+  void purgeTrashedSession(String id) {
+    final prevLen = trashedSessions.length;
+    trashedSessions.removeWhere((s) => s.id == id);
+    if (trashedSessions.length != prevLen) {
+      _persistSessions();
+    }
+  }
+
+  int restoreAllTrashedSessions() {
+    if (trashedSessions.isEmpty) return 0;
+    final items = List<AgentSession>.from(trashedSessions);
+    trashedSessions.clear();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    AgentSession? newest;
+    for (final t in items.reversed) {
+      final restored = t.copyWith(clearDeletedAtMs: true, updatedAtMs: now);
+      sessions.removeWhere((s) => s.id == restored.id);
+      sessions.insert(0, restored);
+      newest = restored;
+    }
+    if (newest != null) {
+      activeSessionId.value = newest.id;
+    }
+    _persistSessions();
+    return items.length;
+  }
+
+  int emptySessionTrash() {
+    final count = trashedSessions.length;
+    if (count == 0) return 0;
+    trashedSessions.clear();
+    _persistSessions();
+    return count;
   }
 
   void deleteMessageById(String msgId) {

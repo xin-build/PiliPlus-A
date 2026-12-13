@@ -38,7 +38,7 @@ List<SettingsModel> get experimentalSettings => [
   ),
   SwitchModel(
     title: '边缘多任务停靠入口',
-    subtitle: '在屏幕侧边保留微光停靠胶囊，支持随时拉出暂存页面或小窗',
+    subtitle: '在屏幕侧边保留多任务停靠入口，便于随时切回暂存页面或应用内小窗',
     leading: const Icon(Icons.dock_outlined),
     setKey: SettingBoxKey.enableMultitaskDock,
     defaultVal: true,
@@ -121,7 +121,7 @@ List<SettingsModel> get experimentalSettings => [
   ),
   const SwitchModel(
     title: '启用智能相似弹幕合并',
-    subtitle: '合并「前方高能！」「哈哈哈哈哈」等相似刷屏弹幕并在弹幕末尾显示计数',
+    subtitle: '自动识别并合并「前方高能」「哈哈」等高频重复弹幕，并在末尾标注合并计数',
     leading: Icon(Icons.auto_fix_high_outlined),
     setKey: SettingBoxKey.danmakuMergeSmart,
     defaultVal: true,
@@ -140,14 +140,14 @@ List<SettingsModel> get experimentalSettings => [
   ),
   const SwitchModel(
     title: '拼音近似音合并',
-    subtitle: '对短词开启普通话声韵母/同音近音识别，进一步抑制谐音复读弹幕',
+    subtitle: '针对短词启用普通话声韵母及近音识别，增强谐音重复弹幕聚合效果',
     leading: Icon(Icons.record_voice_over_outlined),
     setKey: SettingBoxKey.danmakuMergeEnablePinyin,
     defaultVal: true,
   ),
   const SectionModel(
-    title: 'AI 与前沿功能',
-    subtitle: '大模型摘要、Agent 实验开关与扩展能力',
+    title: 'AI 与实验性功能',
+    subtitle: '管理视频 AI 摘要、智能体服务与实验性特性',
     leading: Icon(Icons.psychology_outlined),
   ),
   const SwitchModel(
@@ -191,10 +191,10 @@ Future<void> _showDanmakuWindowDialog(
       title: '弹幕合并时间窗口',
       value: Pref.danmakuMergeWindowSec,
       values: const [
-        (10, '10 秒（紧凑聚拢）'),
-        (20, '20 秒（推荐默认）'),
-        (30, '30 秒（适度聚合）'),
-        (60, '60 秒（高密度弹幕视频）'),
+        (10, '10 秒（短窗口）'),
+        (20, '20 秒（标准窗口，推荐）'),
+        (30, '30 秒（扩展窗口）'),
+        (60, '60 秒（长窗口，适用高密度场景）'),
       ],
     ),
   );

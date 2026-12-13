@@ -853,9 +853,11 @@ class _SettingPageState extends State<SettingPage> {
                         .map(
                           (s) => DesignSegmentedOption<UiDesignStyle>(
                             value: s,
-                            label: s.label
-                                .replaceFirst('原生 ', '')
-                                .replaceFirst('纯味 ', ''),
+                            label: switch (s) {
+                              UiDesignStyle.material => 'Material',
+                              UiDesignStyle.miuix => 'Miuix',
+                              UiDesignStyle.fluent => 'Fluent',
+                            },
                             icon: s.icon,
                           ),
                         )

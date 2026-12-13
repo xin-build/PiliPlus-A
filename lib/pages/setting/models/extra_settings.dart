@@ -251,7 +251,7 @@ List<SettingsModel> get extraSettings => [
   ),
   NormalModel(
     title: '立即领取大会员卡券与经验',
-    subtitle: '一键领取当前账号待领取的大会员月度B币券/权益券与每日经验',
+    subtitle: '手动检查并领取当前账号待领的大会员月度 B 币券、权益卡券与每日经验',
     leading: const Icon(Icons.redeem_outlined),
     onTap: (_, _) async {
       SmartDialog.showLoading(msg: '正在查询并领取会员权益...');
@@ -374,19 +374,19 @@ List<SettingsModel> get extraSettings => [
     onTap: _showHkProxyDialog,
   ),
   const SectionModel(
-    title: 'B 站 Web 端 AI 账号识别适配',
+    title: 'AI 智能体账号标识识别',
     leading: Icon(Icons.smart_toy_outlined),
   ),
   SwitchModel(
     title: '显示 B 站 AI 智能体账号标识',
-    subtitle: '适配官方个人空间 sys_notice 警示横幅，并在 UP 名片、评论与动态展示 [AI账号] 标记',
+    subtitle: '适配个人空间官方警示横幅，并在用户卡片、评论区与动态流中标注 AI 账号',
     leading: const Icon(Icons.warning_amber_rounded),
     setKey: SettingBoxKey.enableAiAccountBadge,
     defaultVal: true,
   ),
   SwitchModel(
-    title: '评论区主动探测官方 AI 标识（实验中）',
-    subtitle: '关闭时仅显示主页已探测缓存与签名自述；开启后将轻量拉取 Web 接口标记评论区 AI 账号',
+    title: '评论区主动识别官方 AI 账号标识',
+    subtitle: '关闭时仅依据已访问主页缓存与简介自述展示；开启后将自动拉取接口信息以标注评论区 AI 账号',
     leading: const Icon(Icons.radar_rounded),
     setKey: SettingBoxKey.autoProbeReplyAiAccount,
     defaultVal: false,

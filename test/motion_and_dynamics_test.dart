@@ -1101,11 +1101,11 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 160));
 
-        expect(find.text('原生 Material'), findsOneWidget);
-        expect(find.text('纯味 Miuix'), findsOneWidget);
-        expect(find.text('纯味 Fluent'), findsOneWidget);
+        expect(find.text('Material Design'), findsOneWidget);
+        expect(find.text('澎湃 Miuix'), findsOneWidget);
+        expect(find.text('WinUI Fluent'), findsOneWidget);
 
-        await tester.tap(find.text('纯味 Miuix'));
+        await tester.tap(find.text('澎湃 Miuix'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 260));
         expect(Pref.uiDesignStyle, UiDesignStyle.miuix);
@@ -1119,11 +1119,11 @@ void main() {
         expect(tester.takeException(), isNull);
 
         await tester.scrollUntilVisible(
-          find.text('纯味 Fluent'),
+          find.text('WinUI Fluent'),
           -250,
           scrollable: scrollableFinder,
         );
-        await tester.tap(find.text('纯味 Fluent'));
+        await tester.tap(find.text('WinUI Fluent'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 260));
         expect(Pref.uiDesignStyle, UiDesignStyle.fluent);

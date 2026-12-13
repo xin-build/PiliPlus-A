@@ -21,11 +21,11 @@ import 'package:material_ui/material_ui.dart';
 
 /// 全局动效风格预设
 enum AppMotionPreset implements EnumWithLabel {
-  snappy('原生轻快', '默认推荐 · 瞬启缓停，跟手利落不僵硬', 1.0),
-  bouncy('灵动弹性', '细腻轻弹反馈，微交互更有触感活力', 1.08),
-  smooth('丝滑优雅', '舒缓指数减速曲线，切换柔和从容', 1.24),
-  minimal('极速直达', '极短响应时长，专注零迟滞瞬时直达', 0.65),
-  reduced('减弱动效', '抑制位移与缩放，仅保留轻柔淡入', 0.45);
+  snappy('标准轻快', '默认推荐 · 平衡即时响应与平滑减速过渡', 1.0),
+  bouncy('灵动弹性', '引入适度弹性缓冲曲线，增强交互反馈层次', 1.08),
+  smooth('平滑舒缓', '采用柔和指数减速曲线，过渡平稳自然', 1.24),
+  minimal('极速响应', '缩短动画耗时，减少页面等待延迟', 0.65),
+  reduced('减弱动效', '停用大幅位移与缩放，仅保留轻量淡入', 0.45);
 
   @override
   final String label;
@@ -35,11 +35,11 @@ enum AppMotionPreset implements EnumWithLabel {
   const AppMotionPreset(this.label, this.desc, this.durationFactor);
 }
 
-/// 原生安卓页面转场视觉模式
+/// 系统页面转场视觉模式
 enum MotionRouteStyle implements EnumWithLabel {
-  fadeForwards('原生滑入 (Fade-Forwards)', 'Android M3 风格 · 干脆水平滑入 + 轻量视差'),
-  depthZoom('原生层级缩放 (Depth Zoom)', 'Android Q+ 风格 · 轻量景深缩放揭示新界面'),
-  fadeUpwards('轻盈上浮 (Fade-Upwards)', '轻量微幅上浮 + 迅速淡入，干净利落');
+  fadeForwards('横向滑入 (Fade-Forwards)', 'Material 3 规范 · 横向推进配合轻量视差切换'),
+  depthZoom('层级缩放 (Depth Zoom)', '沿深度轴轻量缩放并揭示目标页面'),
+  fadeUpwards('垂直淡入 (Fade-Upwards)', '小幅向上位移叠加平滑淡入过渡');
 
   @override
   final String label;
@@ -50,10 +50,10 @@ enum MotionRouteStyle implements EnumWithLabel {
 
 /// 列表/卡片入场动效模式
 enum MotionListStyle implements EnumWithLabel {
-  fadeSlide('轻盈上浮', '淡入叠加微幅上移'),
-  scaleFade('柔焦缩放', '淡入叠加轻微缩放'),
-  fadeOnly('纯净淡入', '仅保留透明度平滑过渡'),
-  none('关闭列表动画', '零额外帧开销直接呈现');
+  fadeSlide('渐显上移', '淡入叠加微幅上移过渡'),
+  scaleFade('柔和缩放', '淡入叠加轻量缩放过渡'),
+  fadeOnly('平滑淡入', '仅保留透明度平滑过渡'),
+  none('停用列表动效', '不启用入场动画，直接呈现内容');
 
   @override
   final String label;
@@ -64,10 +64,10 @@ enum MotionListStyle implements EnumWithLabel {
 
 /// 弹窗与底栏弹出动效样式
 enum MotionDialogStyle implements EnumWithLabel {
-  scaleFade('缩放淡入', 'M3 中心轻缩放加瞬启淡入'),
-  slideUp('底部轻滑', '顺滑上浮进入视野'),
-  spring('弹性跃出', '带有细腻回弹感的轻快弹出'),
-  none('关闭弹窗动效', '瞬间展示无过渡动画');
+  scaleFade('缩放淡入', '由中心轻量放大并渐显'),
+  slideUp('底部滑入', '自底部平稳上滑弹出'),
+  spring('弹性弹出', '采用柔和回弹曲线显现弹窗'),
+  none('停用弹窗动效', '直接显示弹窗，不播放过渡动画');
 
   @override
   final String label;
@@ -78,10 +78,10 @@ enum MotionDialogStyle implements EnumWithLabel {
 
 /// 滚动弹簧快捷预设
 enum MotionSpringPreset implements EnumWithLabel {
-  crisp('轻快回弹', '0.24s · 紧致无多余余震', 1.0, 685.39, 52.36),
-  standard('标准顺滑', '0.30s · 原生阻尼平衡', 1.0, 438.65, 41.89),
-  elastic('灵动弹性', '0.36s · 轻微 Q 弹手感', 1.0, 304.62, 29.69),
-  damped('稳重阻尼', '0.38s · 强阻尼稳停', 1.0, 273.39, 36.41);
+  crisp('轻快回弹', '0.24s · 快速收敛并抑制多余余震', 1.0, 685.39, 52.36),
+  standard('标准顺滑', '0.30s · 均衡阻尼曲线', 1.0, 438.65, 41.89),
+  elastic('弹性曲线', '0.36s · 适度弹性回弹', 1.0, 304.62, 29.69),
+  damped('高阻尼稳定', '0.38s · 强阻尼平稳停止', 1.0, 273.39, 36.41);
 
   @override
   final String label;

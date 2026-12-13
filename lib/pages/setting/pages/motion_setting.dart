@@ -16,31 +16,31 @@ import 'package:material_ui/material_ui.dart';
 List<SettingsModel> get motionSettingSearchEntries => [
   NormalModel(
     title: '动效与过渡总控 · 高级动画配置',
-    subtitle: '全局动画开关、风格预设、倍速倍率、页面/列表/弹窗与物理弹簧参数 (motionEnabled)',
+    subtitle: '控制全局动效开关、风格预设、速率倍率、页面/列表/弹窗与物理弹簧参数',
     leading: const Icon(Icons.auto_awesome_motion_outlined),
     onTap: (context, setState) => Get.toNamed('/motionSetting'),
   ),
   NormalModel(
     title: '动效风格预设与倍速倍率',
-    subtitle: '轻快流畅 / 灵动弹性 / 丝滑优雅 / 极速极简 / 减弱动效 (motionPreset / motionScale)',
+    subtitle: '配置标准轻快 / 灵动弹性 / 平滑舒缓 / 极速响应 / 减弱动效与时长倍率',
     leading: const Icon(Icons.speed_outlined),
     onTap: (context, setState) => Get.toNamed('/motionSetting'),
   ),
   NormalModel(
-    title: '列表卡片入场与微弹交互动效',
-    subtitle: '控制信息流首现渐入样式、按压缩放与点赞弹窗轻弹效果 (motionListStyle / motionMicroInteraction)',
+    title: '列表卡片入场与交互动效',
+    subtitle: '配置信息流首次加载渐显方式、卡片按压缩放与图标状态反馈',
     leading: const Icon(Icons.view_carousel_outlined),
     onTap: (context, setState) => Get.toNamed('/motionSetting'),
   ),
   NormalModel(
     title: '弹窗过渡与共享元素 Hero 动画',
-    subtitle: '自定义弹窗进入动效、底部抽屉动画与图片查看共享元素过渡 (motionDialogStyle / motionHeroEnabled)',
+    subtitle: '配置弹窗弹出动效、底部抽屉过渡与图片查看共享元素缩放动画',
     leading: const Icon(Icons.layers_outlined),
     onTap: (context, setState) => Get.toNamed('/motionSetting'),
   ),
   NormalModel(
     title: '滚动回弹物理弹簧预设',
-    subtitle: '轻快回弹 / 标准顺滑 / 灵动弹性 / 稳重阻尼及精确 mass/stiffness/damping',
+    subtitle: '选择滚动物理阻尼预设或自定义 mass / stiffness / damping 参数',
     leading: const Icon(Icons.waves_outlined),
     onTap: (context, setState) => Get.toNamed('/motionSetting'),
   ),
@@ -148,8 +148,8 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                       title: const Text('开启界面与交互动效'),
                       subtitle: Text(
                         enabled
-                            ? '当前生效：${preset.label} · 路由 ${AppMotion.routeDuration.inMilliseconds}ms'
-                            : '已全面关闭应用内非必要动画，零延迟直达',
+                            ? '当前预设：${preset.label} · 路由时长 ${AppMotion.routeDuration.inMilliseconds}ms'
+                            : '已关闭非必要界面过渡与交互动画，优先保持即时响应',
                       ),
                       value: enabled,
                       onChanged: (v) async {
@@ -164,7 +164,7 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '动效性格预设',
+                            '动效风格预设',
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -251,7 +251,7 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                             children: [
                               for (final (label, val) in const [
                                 ('0.50x 极速', 0.5),
-                                ('0.85x 轻快推荐', 0.85),
+                                ('0.85x 轻快 (推荐)', 0.85),
                                 ('1.00x 标准', 1.0),
                                 ('1.35x 舒缓', 1.35),
                               ])
@@ -303,7 +303,7 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '原生安卓转场视觉风格',
+                              '页面转场视觉样式',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 fontWeight: FontWeight.w600,
                               ),
@@ -375,7 +375,7 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                     const Divider(height: 1),
                     DesignSwitchListTile(
                       title: const Text('导航栏与设置分栏平滑过渡'),
-                      subtitle: const Text('切换底部导航、首页/动态顶部标签或设置右侧面板时启用轻柔渐变切换'),
+                      subtitle: const Text('在切换底部导航、首页或动态标签及设置分栏时启用平滑渐变过渡'),
                       value: AppMotion.navTabTransition,
                       onChanged: enabled
                           ? (v) => _updatePref(
@@ -386,8 +386,8 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                     ),
                     const Divider(height: 1),
                     DesignSwitchListTile(
-                      title: const Text('预见式返回动画 (Android 14+ & 全端)'),
-                      subtitle: const Text('系统手势与子页返回时呈现跟手缩放圆角与底层视差透视'),
+                      title: const Text('预测性返回动画'),
+                      subtitle: const Text('执行返回手势或页面回退时展示同步缩放圆角与底层页面视差过渡'),
                       value: AppMotion.predictiveBackEnabled,
                       onChanged: enabled
                           ? (v) => _updatePref(
@@ -399,8 +399,8 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                     if (enabled && AppMotion.predictiveBackEnabled) ...[
                       const Divider(height: 1),
                       DesignSwitchListTile(
-                        title: const Text('屏幕左边缘侧滑预见返回'),
-                        subtitle: const Text('在子页面左边缘向右拖滑直接触发线性跟手缩放返回预览'),
+                        title: const Text('边缘左滑预测性返回'),
+                        subtitle: const Text('支持从二级页面左侧边缘向右滑动时触发实时缩放返回预览'),
                         value: AppMotion.edgeSwipeBackEnabled,
                         onChanged: (v) => _updatePref(
                           SettingBoxKey.motionEdgeSwipeBack,
@@ -411,7 +411,7 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                     const Divider(height: 1),
                     DesignSwitchListTile(
                       title: const Text('共享元素 Hero 动画'),
-                      subtitle: const Text('点击看图及画廊放大时平滑衔接原位置缩放过渡'),
+                      subtitle: const Text('在图片及相册预览放大时启用共享元素无缝缩放过渡'),
                       value: Pref.motionHeroEnabled,
                       onChanged: enabled
                           ? (v) => _updatePref(
@@ -427,12 +427,12 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                 _buildSectionCard(
                   theme,
                   cs,
-                  title: '控件、卡片与微交互细节',
+                  title: '控件、卡片与交互反馈',
                   icon: Icons.touch_app_outlined,
                   children: [
                     DesignSwitchListTile(
-                      title: const Text('列表与卡片首现入场动画'),
-                      subtitle: const Text('视频流/动态流首次显现时轻盈呈现，自动限制延迟上限不拖慢快滑'),
+                      title: const Text('列表与卡片入场动画'),
+                      subtitle: const Text('为首次呈现的信息流卡片启用渐入过渡，并限制阶梯延迟上限以保障滑动流畅度'),
                       value: Pref.motionListAnimation,
                       onChanged: enabled
                           ? (v) => _updatePref(
@@ -479,8 +479,8 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                     ],
                     const Divider(height: 1),
                     DesignSwitchListTile(
-                      title: const Text('控件按压回弹与图标微交互'),
-                      subtitle: const Text('卡片点击微缩放、点赞/关注图标状态轻弹切换'),
+                      title: const Text('控件按压反馈与图标交互动画'),
+                      subtitle: const Text('启用卡片按压缩放反馈与交互图标状态切换动画'),
                       value: Pref.motionMicroInteraction,
                       onChanged: enabled
                           ? (v) => _updatePref(
@@ -683,7 +683,7 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '实时动效预览舞台',
+                    '动效实时预览',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -747,7 +747,7 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '点击体验微弹反馈与切换过渡',
+                                '点击预览控件缩放与状态切换效果',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleSmall?.copyWith(
@@ -758,8 +758,8 @@ class _MotionSettingPageState extends State<MotionSettingPage> {
                               MotionSwitcher(
                                 child: Text(
                                   _previewLiked
-                                      ? '已激活弹性微交互 · 当前预设「${AppMotion.preset.label}」'
-                                      : '长按体验缩放感 · 当前列表动效「${AppMotion.listStyle.label}」',
+                                      ? '已触发状态交互 · 当前预设「${AppMotion.preset.label}」'
+                                      : '长按预览按压缩放 · 当前列表动效「${AppMotion.listStyle.label}」',
                                   key: ValueKey(_previewLiked),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

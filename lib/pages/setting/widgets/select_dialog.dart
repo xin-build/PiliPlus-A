@@ -135,6 +135,9 @@ String? formatCdnSpeedResult(int downloadedBytes, int elapsedMicroseconds) {
     final kb = (downloadedBytes / 1024).clamp(1, double.infinity);
     return '${kb.toStringAsFixed(0)}KB (耗时过短)';
   }
+  if (speed >= 100) {
+    return '${speed.toStringAsFixed(1)}MB/s';
+  }
   return '${speed.toStringAsPrecision(3)}MB/s';
 }
 
@@ -527,7 +530,9 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   }
 
   void _recordParsedSpeed(CDNService service, String result) {
-    final match = RegExp(r'^([0-9]+(?:\.[0-9]+)?)\s*MB/s').firstMatch(result);
+    final match = RegExp(
+      r'^([0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\s*MB/s',
+    ).firstMatch(result);
     if (match != null) {
       final mbps = double.tryParse(match.group(1) ?? '');
       if (mbps != null) {
@@ -538,6 +543,20 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
           _fastestLabel = '${service.desc} ($result)';
           if (mounted) setState(() {});
         }
+      }
+      return;
+    }
+    if (result.contains('耗时过短')) {
+      // Sub-microsecond completion (e.g. local cache or instantaneous response)
+      // has no finite MB/s reading; record a nominal positive score so
+      // '选用最快' still surfaces if no finite MB/s candidate finishes later.
+      const nominalSpeed = 0.0001;
+      _speedValues[service.index] ??= nominalSpeed;
+      if (_fastestService == null) {
+        _fastestSpeed = nominalSpeed;
+        _fastestService = service;
+        _fastestLabel = '${service.desc} ($result)';
+        if (mounted) setState(() {});
       }
     }
   }
