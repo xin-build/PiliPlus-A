@@ -1,6 +1,6 @@
-## PiliPlus-A v2.2.2 (Build 54)
+## PiliPlus-A v2.2.2 (Build 55)
 
-本次更新基于 **v2.2.1.2**（`pubspec: 2.2.2+54`），同步上游 PiliPlus `2.2.1..3a69534d4`（含 `2.2.2-pre` 阶段）中兼容的修复与特性，并聚焦 **短视频模式上滑物理与主题风格重构、全链路卡死/死锁修复、PC 端默认侧边栏与点击弹幕操作、SponsorBlock 多节点容灾、CDN 串行测速与零削减动画性能优化**。
+本次更新基于 **v2.2.1.2**（标签：`v2.2.2`，`Build 55`），同步上游 PiliPlus `2.2.1..3a69534d4`（含 `2.2.2-pre` 阶段）中兼容的修复与特性，并聚焦 **短视频模式上滑物理与主题风格重构、全链路卡死/死锁修复、PC 端默认侧边栏与点击弹幕操作、SponsorBlock 多节点容灾、CDN 串行测速与零削减动画性能优化**。
 
 ### 核心更新亮点
 
@@ -24,6 +24,10 @@
 - **PC 点击弹幕操作栏与列表复制**：桌面端默认开放点击弹幕操作（点赞/复制/举报/时间点跳转），修复 `_onTapDown` 漏清 `_suspendedDm` 吞点击、构建期改 Rx 与弹窗长期悬停问题，并在弹幕列表新增一键复制按钮。
 - **零视觉削减动画性能优化**：优化全局转场、加载器、滑动导航指示器、进度条与自由小窗合成层/重绘边界隔离，保持完整动效品质。
 
+#### 5. 构建与多平台发布修复
+- 修复 Linux RPM 打包时 `find` 误将 `piliplus-debuginfo-*.rpm` 覆盖为主包的问题（`%define debug_package %{nil}` + 显式排除调试包并校验非空，RPM 产物恢复为 `17.1 MB` 完整包）。
+- 修复 CI 环境下 `material_ui 1.14.0+` 与自定义 `image_viewer/loading_indicator.dart` 的 `LoadingIndicator` 符号冲突，并将 `ios.yml` 与 `mac.yml` 统一对齐至 `macos-26` runner。
+
 ### 安装与升级注意事项
 - **Android 签名一致**：沿用项目固定发布签名（`com.example.piliplus.a`，SHA-256：`93:B9:1A:A2:0D:CA:8E:A0:B0:EC:B0:85:4E:AA:6F:15:D9:08:77:D2:8A:67:51:B1:D2:A5:4A:40:7D:B1:E5:D5`），可自 `v2.1.6.2` 及之后版本直接覆盖升级。
-- **版本说明**：`pubspec.yaml` 已更新为标准三段式 SemVer `2.2.2+54`；本次推送 `main` 分支仅触发 5 平台 GitHub Actions 测试编译（Artifacts），不直接创建正式 Release。
+- **版本说明**：本正式版本标签为 `v2.2.2`（`Build 55`），由 GitHub Actions 自动编译并上传全平台安装包（Android 3 ABI / Windows 安装包与便携包 / Linux deb·rpm·AppImage·tar.gz / macOS dmg·zip / iOS ipa）。
