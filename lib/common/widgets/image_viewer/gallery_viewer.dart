@@ -24,7 +24,8 @@ import 'package:PiliPlus/common/widgets/gesture/image_double_tap_gesture_recogni
 import 'package:PiliPlus/common/widgets/gesture/image_horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/gesture/image_tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/image.dart';
-import 'package:PiliPlus/common/widgets/image_viewer/loading_indicator.dart';
+import 'package:PiliPlus/common/widgets/image_viewer/loading_indicator.dart'
+    as img_loading;
 import 'package:PiliPlus/common/widgets/image_viewer/viewer.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
@@ -666,7 +667,7 @@ class _GalleryViewerState extends State<GalleryViewer>
             loadingProgress.cumulativeBytesLoaded !=
                 loadingProgress.expectedTotalBytes)
           Center(
-            child: LoadingIndicator(
+            child: img_loading.LoadingIndicator(
               size: 39.4,
               progress:
                   loadingProgress.cumulativeBytesLoaded /

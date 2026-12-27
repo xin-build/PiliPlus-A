@@ -111,9 +111,23 @@ fastforge package --platform windows --targets exe --flutter-build-args="dart-de
 - 二进制绿色目录位于：`build/windows/x64/runner/Release/`
 
 #### 方式 B：仅生成独立可执行程序
-```bash
+```powershell
+# 推荐：切换 UTF-8 与英文编译器输出，避免中文 MSVC/MSBuild 日志触发 Dart native assets hook 解码异常
+chcp 65001 | Out-Null
+$env:VSLANG = '1033'
+$env:DOTNET_CLI_UI_LANGUAGE = 'en'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+# 可选：启用项目盘符本地缓存隔离
+. .\tool\env_f_cache.ps1
+
 flutter build windows --release --dart-define-from-file=pili_release.json --no-pub
 ```
+
+> **Windows 本地构建常见排查**：
+> - **`FormatException: Missing extension byte`（`cnativeapi` native hook）**：说明 MSBuild/MSVC 输出了 GBK 中文日志，设置上方 `chcp 65001` 与 `$env:VSLANG = '1033'` 即可解决。
+> - **`Could not start thread DartWorker: 22` 或链接期报空 `.obj` 错误**：通常是系统虚拟内存提交空间不足导致编译中断，释放内存后清理 `0` 字节 `.obj` 文件并重跑即可。
+> - **低内存环境运行测试 OOM**：使用 `flutter test --no-pub --concurrency=1 <test_file>` 串行执行测试。
 
 ---
 
@@ -231,6 +245,8 @@ gh run list --repo xin-build/PiliPlus-A --status failure --limit 50 --json datab
   ForEach-Object { gh run delete $_ --repo xin-build/PiliPlus-A }
 ```
 
+> 若本地未安装 `gh` CLI 或无 GitHub API 写权限 Token（删除操作需要 `actions:write` 权限），也可直接在仓库网页 **Actions** 列表中筛选 `is:failure`，点击对应运行右上角 **`...` → Delete workflow run** 清理。
+
 ---
 
 ## 五、共存特性与标识说明
@@ -263,8 +279,11 @@ gh run list --repo xin-build/PiliPlus-A --status failure --limit 50 --json datab
    - `pubspec.yaml` 中的 `version:` 字段受 Dart 包管理器严格约束，必须保持标准三段式 SemVer 格式（如当前 `2.2.2+52`），切勿使用非标准四段式（如 `2.2.1.2+51`）。
    - `lib/scripts/build.ps1` 在显式标签触发时提取 `$env:tag` / `$env:GITHUB_REF_NAME` / 精确 Git 标签；在 `main` 分支测试构建时还会自动回查前缀相匹配的四段式祖先标签（`git describe --tags --abbrev=0 HEAD`），将其版本名与单调递增构建号注入 `pili_release.json`、`BuildConfig` 与多端打包参数。
    - 应用内更新器 `Update.isSameOrNewer`（`lib/utils/update.dart`）结合 SemVer 比较与单调递增 `buildCode`（`versionCode`），确保三段式 `pubspec.yaml` 构建（如 `2.2.1+51`）与四段式热修复标签（如 `v2.2.1.2+51`）对比时不产生错误更新提示。
-3. **`patch.ps1` 提示找不到 cupertino_ui**：
-   - 执行 patch 之前必须先执行 `flutter pub get`，确保缓存中有相关组件包。
+3. **`patch.ps1`、`cupertino_ui` 与 Flutter 3.47.7 补丁兼容性**：
+   - 执行 patch 之前必须先执行 `flutter pub get`，确保缓存中有相关组件包；新版 `lib/scripts/patch.ps1` 会在重打补丁前自动清理缓存中的 `material_ui-*` 与 `cupertino_ui-*` 并重新拉取，避免重复应用冲突。
+   - 若上游更新了 `lib/scripts/double_tap_gesture.patch` 等 Flutter 框架补丁，须先在本地干净的 `3.47.7` 框架目录校验 `git apply --check`，避免 CI 的 `continue-on-error: true` 跳过补丁后引发编译错误。
+   - **CI `material_ui 1.14.0+` 符号冲突**：本地镜像若锁定 `material_ui 1.11.1`，而云端 `pub.dev` 自动解析至 `1.14.0+` 时会新增导出 `LoadingIndicator`；自定义 `image_viewer/loading_indicator.dart` 须保持别名导入（`as img_loading`），兼容全部 `material_ui` 版本。
+   - 上游针对 Flutter `3.50` 的补丁（如 Linux `libgcc_s` 链接顺序调整）在当前固定的 `3.47.7` 构建链下无需强行迁入，待整体升级 Flutter 版本时一并评估。
 4. **Android 统一发布签名规范（永久一致保障）**：
    - 为避免云端 GitHub Actions 每次构建随机生成不同证书导致用户无法覆盖安装的问题，本项目自 `v2.1.6.2`（`a3c518d86`）起**已永久内置统一的 Release 签名密钥库**：`android/app/piliplus_release.jks`。
    - **签名信息与证书指纹**：
