@@ -12,12 +12,15 @@ import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:path/path.dart' as p;
 
-/// AGY ACP (`agy acp --stdio`) 本地智能体 CLI JSON-RPC 2.0 后端
+/// AGY ACP (`agy acp`) 本地智能体 CLI JSON-RPC 2.0 后端
 ///
 /// 桌面端直接通过 stdio 启动官方 ACP 进程，传递多模态图帧 + 视频文件引用，
 /// 并支持通过 `<pili_tool_call>` 桥接调用 PiliPlus 内置 B 站工具与 `inspect_video_frames`。
 class AgyAcpBackend {
-  static String? resolveAgyExecutable(AgentChannel channel, AgentModelProfile model) {
+  static String? resolveAgyExecutable(
+    AgentChannel channel,
+    AgentModelProfile model,
+  ) {
     final custom = model.acpCommand?.trim();
     if (custom != null && custom.isNotEmpty) return custom;
 
@@ -29,8 +32,14 @@ class AgyAcpBackend {
       }
       final userProfile = Platform.environment['USERPROFILE'];
       if (userProfile != null && userProfile.isNotEmpty) {
-        final candidate =
-            p.join(userProfile, 'AppData', 'Local', 'agy', 'bin', 'agy.exe');
+        final candidate = p.join(
+          userProfile,
+          'AppData',
+          'Local',
+          'agy',
+          'bin',
+          'agy.exe',
+        );
         if (File(candidate).existsSync()) return candidate;
       }
       return 'agy.exe';
@@ -43,7 +52,8 @@ class AgyAcpBackend {
     final cmdHint = channel.acpWorkingDir?.trim() ?? '';
     if (cmdHint.startsWith('container://')) return true;
     return container.isEnabled &&
-        (container.isRunning || !(Platform.isWindows || Platform.isLinux || Platform.isMacOS));
+        (container.isRunning ||
+            !(Platform.isWindows || Platform.isLinux || Platform.isMacOS));
   }
 
   /// 探测本地或 Debian 虚拟容器内 `agy` 是否可用并支持 `acp`
@@ -71,11 +81,13 @@ class AgyAcpBackend {
           detail: 'Debian 容器联动就绪: ${res.detail}',
         );
       }
-      if (!(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+      if (_shouldUseContainerRuntime(effChannel) ||
+          !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
         return (
           available: false,
           executable: 'debian-container:agy',
-          detail: '容器内 ACP 尚未就绪 (${res.detail})，请在 AI Agent -> Linux 容器 中安装 Antigravity',
+          detail:
+              '容器内 ACP 尚未就绪 (${res.detail})，请在 AI Agent -> Linux 容器 中安装 Antigravity',
         );
       }
     }
@@ -99,7 +111,9 @@ class AgyAcpBackend {
       return (
         available: res.exitCode == 0 && out.contains('stdio'),
         executable: exe,
-        detail: out.isNotEmpty ? out.split('\n').first.trim() : 'exit ${res.exitCode}',
+        detail: out.isNotEmpty
+            ? out.split('\n').first.trim()
+            : 'exit ${res.exitCode}',
       );
     } catch (e) {
       return (available: false, executable: exe, detail: '$e');
@@ -132,16 +146,17 @@ class AgyAcpBackend {
     }
 
     final exe = resolveAgyExecutable(channel, model)!;
-    final cwd = (channel.acpWorkingDir?.trim().isNotEmpty == true &&
+    final cwd =
+        (channel.acpWorkingDir?.trim().isNotEmpty == true &&
             Directory(channel.acpWorkingDir!).existsSync())
         ? channel.acpWorkingDir!
         : Directory.current.path;
 
     final args = <String>[
       'acp',
-      '--stdio',
-      if (channel.acpDangerouslySkipPermissions) '--dangerously-skip-permissions',
-      ...model.acpArgs,
+      if (channel.acpDangerouslySkipPermissions)
+        '--dangerously-skip-permissions',
+      ...model.acpArgs.where((arg) => arg != 'acp' && arg != '--stdio'),
       if (model.modelId.isNotEmpty &&
           model.modelId != 'acp-default' &&
           model.modelId != 'auto' &&
@@ -158,7 +173,8 @@ class AgyAcpBackend {
         args,
         workingDirectory: cwd,
         environment: AgentProxyService.instance.envVarsForSubprocess(),
-        runInShell: Platform.isWindows && !exe.contains('\\') && !exe.contains('/'),
+        runInShell:
+            Platform.isWindows && !exe.contains('\\') && !exe.contains('/'),
       );
     } catch (e) {
       throw AgentHttpException(
@@ -195,140 +211,146 @@ class AgyAcpBackend {
         'method': method,
         'params': params,
       });
-      return comp.future.timeout(timeout, onTimeout: () {
-        pending.remove(id);
-        throw TimeoutException('ACP $method 超时');
-      });
+      return comp.future.timeout(
+        timeout,
+        onTimeout: () {
+          pending.remove(id);
+          throw TimeoutException('ACP $method 超时');
+        },
+      );
     }
 
     errSub = process.stderr
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
-      if (line.trim().isNotEmpty) {
-        stderrBuf.writeln(line);
-      }
-    });
+          if (line.trim().isNotEmpty) {
+            stderrBuf.writeln(line);
+          }
+        });
 
     outSub = process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
-      final trimmed = line.trim();
-      if (trimmed.isEmpty) return;
-      dynamic decoded;
-      try {
-        decoded = jsonDecode(trimmed);
-      } catch (_) {
-        return;
-      }
-      if (decoded is! Map) return;
-      final msg = decoded.cast<String, dynamic>();
-
-      // JSON-RPC Response
-      if (msg.containsKey('id') &&
-          !msg.containsKey('method') &&
-          msg['id'] is num) {
-        final id = (msg['id'] as num).toInt();
-        final comp = pending.remove(id);
-        if (comp != null && !comp.isCompleted) {
-          if (msg['error'] != null) {
-            comp.completeError(
-              AgentHttpException(
-                statusCode: 500,
-                body: jsonEncode(msg['error']),
-                message: 'ACP RPC 错误: ${msg['error']}',
-              ),
-            );
-          } else {
-            comp.complete(
-              (msg['result'] as Map?)?.cast<String, dynamic>() ?? const {},
-            );
+          final trimmed = line.trim();
+          if (trimmed.isEmpty) return;
+          dynamic decoded;
+          try {
+            decoded = jsonDecode(trimmed);
+          } catch (_) {
+            return;
           }
-        }
-        return;
-      }
+          if (decoded is! Map) return;
+          final msg = decoded.cast<String, dynamic>();
 
-      // JSON-RPC Request from Agent -> Client (e.g. session/request_permission)
-      final method = msg['method']?.toString();
-      if (method != null && msg.containsKey('id')) {
-        if (method == 'session/request_permission') {
-          final params =
-              (msg['params'] as Map?)?.cast<String, dynamic>() ?? const {};
-          final options = params['options'] as List? ?? const [];
-          String? pickedOptionId;
-          for (final opt in options) {
-            if (opt is Map &&
-                ('${opt['kind']}'.contains('allow') ||
-                    '${opt['optionId']}'.contains('allow'))) {
-              pickedOptionId = opt['optionId']?.toString();
-              break;
+          // JSON-RPC Response
+          if (msg.containsKey('id') &&
+              !msg.containsKey('method') &&
+              msg['id'] is num) {
+            final id = (msg['id'] as num).toInt();
+            final comp = pending.remove(id);
+            if (comp != null && !comp.isCompleted) {
+              if (msg['error'] != null) {
+                comp.completeError(
+                  AgentHttpException(
+                    statusCode: 500,
+                    body: jsonEncode(msg['error']),
+                    message: 'ACP RPC 错误: ${msg['error']}',
+                  ),
+                );
+              } else {
+                comp.complete(
+                  (msg['result'] as Map?)?.cast<String, dynamic>() ?? const {},
+                );
+              }
+            }
+            return;
+          }
+
+          // JSON-RPC Request from Agent -> Client (e.g. session/request_permission)
+          final method = msg['method']?.toString();
+          if (method != null && msg.containsKey('id')) {
+            if (method == 'session/request_permission') {
+              final params =
+                  (msg['params'] as Map?)?.cast<String, dynamic>() ?? const {};
+              final options = params['options'] as List? ?? const [];
+              String? pickedOptionId;
+              for (final opt in options) {
+                if (opt is Map &&
+                    ('${opt['kind']}'.contains('allow') ||
+                        '${opt['optionId']}'.contains('allow'))) {
+                  pickedOptionId = opt['optionId']?.toString();
+                  break;
+                }
+              }
+              sendJson({
+                'jsonrpc': '2.0',
+                'id': msg['id'],
+                'result': {
+                  'outcome': pickedOptionId != null
+                      ? {'outcome': 'selected', 'optionId': pickedOptionId}
+                      : {'outcome': 'cancelled'},
+                },
+              });
+            } else {
+              sendJson({
+                'jsonrpc': '2.0',
+                'id': msg['id'],
+                'error': {
+                  'code': -32601,
+                  'message': 'Method not handled: $method',
+                },
+              });
+            }
+            return;
+          }
+
+          // JSON-RPC Notification: session/update
+          if (method == 'session/update') {
+            final params =
+                (msg['params'] as Map?)?.cast<String, dynamic>() ?? const {};
+            final update =
+                (params['update'] as Map?)?.cast<String, dynamic>() ?? const {};
+            final kind = update['sessionUpdate']?.toString() ?? '';
+            final content = update['content'];
+            if (kind == 'agent_message_chunk' && content is Map) {
+              final txt = content['text']?.toString() ?? '';
+              if (txt.isNotEmpty) {
+                final parsed = streamParser.addChunk(txt);
+                if (parsed.reasoningDelta.isNotEmpty) {
+                  reasonBuf.write(parsed.reasoningDelta);
+                  onEvent?.call(
+                    AgentTurnEvent(
+                      kind: AgentTurnEventKind.reasoningDelta,
+                      message: parsed.reasoningDelta,
+                    ),
+                  );
+                }
+                if (parsed.textDelta.isNotEmpty) {
+                  textBuf.write(parsed.textDelta);
+                  onEvent?.call(
+                    AgentTurnEvent(
+                      kind: AgentTurnEventKind.textDelta,
+                      message: parsed.textDelta,
+                    ),
+                  );
+                }
+              }
+            } else if (kind == 'agent_thought_chunk' && content is Map) {
+              final txt = content['text']?.toString() ?? '';
+              if (txt.isNotEmpty) {
+                reasonBuf.write(txt);
+                onEvent?.call(
+                  AgentTurnEvent(
+                    kind: AgentTurnEventKind.reasoningDelta,
+                    message: txt,
+                  ),
+                );
+              }
             }
           }
-          sendJson({
-            'jsonrpc': '2.0',
-            'id': msg['id'],
-            'result': {
-              'outcome': pickedOptionId != null
-                  ? {'outcome': 'selected', 'optionId': pickedOptionId}
-                  : {'outcome': 'cancelled'},
-            },
-          });
-        } else {
-          sendJson({
-            'jsonrpc': '2.0',
-            'id': msg['id'],
-            'error': {'code': -32601, 'message': 'Method not handled: $method'},
-          });
-        }
-        return;
-      }
-
-      // JSON-RPC Notification: session/update
-      if (method == 'session/update') {
-        final params =
-            (msg['params'] as Map?)?.cast<String, dynamic>() ?? const {};
-        final update =
-            (params['update'] as Map?)?.cast<String, dynamic>() ?? const {};
-        final kind = update['sessionUpdate']?.toString() ?? '';
-        final content = update['content'];
-        if (kind == 'agent_message_chunk' && content is Map) {
-          final txt = content['text']?.toString() ?? '';
-          if (txt.isNotEmpty) {
-            final parsed = streamParser.addChunk(txt);
-            if (parsed.reasoningDelta.isNotEmpty) {
-              reasonBuf.write(parsed.reasoningDelta);
-              onEvent?.call(
-                AgentTurnEvent(
-                  kind: AgentTurnEventKind.reasoningDelta,
-                  message: parsed.reasoningDelta,
-                ),
-              );
-            }
-            if (parsed.textDelta.isNotEmpty) {
-              textBuf.write(parsed.textDelta);
-              onEvent?.call(
-                AgentTurnEvent(
-                  kind: AgentTurnEventKind.textDelta,
-                  message: parsed.textDelta,
-                ),
-              );
-            }
-          }
-        } else if (kind == 'agent_thought_chunk' && content is Map) {
-          final txt = content['text']?.toString() ?? '';
-          if (txt.isNotEmpty) {
-            reasonBuf.write(txt);
-            onEvent?.call(
-              AgentTurnEvent(
-                kind: AgentTurnEventKind.reasoningDelta,
-                message: txt,
-              ),
-            );
-          }
-        }
-      }
-    });
+        });
 
     try {
       await rpcRequest(
@@ -431,7 +453,7 @@ class AgyAcpBackend {
     }
   }
 
-  /// 通过虚拟 Debian 容器内部 `agy acp --stdio` 联动执行 JSON-RPC 2.0 对话
+  /// 通过虚拟 Debian 容器内部 `agy acp` 联动执行 JSON-RPC 2.0 对话
   Future<AgentMessage> _completeChatViaDebianContainer({
     required AgentChannel channel,
     required AgentModelProfile model,
@@ -499,8 +521,9 @@ class AgyAcpBackend {
     ];
 
     final extraArgs = <String>[
-      if (channel.acpDangerouslySkipPermissions) '--dangerously-skip-permissions',
-      ...model.acpArgs,
+      if (channel.acpDangerouslySkipPermissions)
+        '--dangerously-skip-permissions',
+      ...model.acpArgs.where((arg) => arg != 'acp' && arg != '--stdio'),
       if (model.modelId.isNotEmpty &&
           model.modelId != 'acp-default' &&
           model.modelId != 'auto' &&
@@ -519,7 +542,8 @@ class AgyAcpBackend {
       throw AgentHttpException(
         statusCode: 500,
         body: res.stderr,
-        message: '容器内 AGY ACP 调用失败 (exit=${res.exitCode}): ${res.combinedOutput}',
+        message:
+            '容器内 AGY ACP 调用失败 (exit=${res.exitCode}): ${res.combinedOutput}',
       );
     }
 
@@ -589,7 +613,8 @@ class AgyAcpBackend {
     }
 
     final flushed = streamParser.finish();
-    if (flushed.reasoningDelta.isNotEmpty) reasonBuf.write(flushed.reasoningDelta);
+    if (flushed.reasoningDelta.isNotEmpty)
+      reasonBuf.write(flushed.reasoningDelta);
     if (flushed.textDelta.isNotEmpty) textBuf.write(flushed.textDelta);
 
     final finalText = textBuf.toString().trim().isNotEmpty
@@ -718,7 +743,7 @@ class AgyAcpBackend {
   }
 
   static ({String cleanText, List<AgentMessagePart> toolCalls})
-      _extractToolBridgeCalls(String text) {
+  _extractToolBridgeCalls(String text) {
     final exp = RegExp(
       r'<pili_tool_call>\s*(\{[\s\S]*?\})\s*</pili_tool_call>',
       multiLine: true,
@@ -733,7 +758,7 @@ class AgyAcpBackend {
           final name = decoded['name']?.toString() ?? '';
           final args =
               (decoded['arguments'] as Map?)?.cast<String, dynamic>() ??
-                  const <String, dynamic>{};
+              const <String, dynamic>{};
           if (name.isNotEmpty) {
             calls.add(
               AgentMessagePart.toolCall(

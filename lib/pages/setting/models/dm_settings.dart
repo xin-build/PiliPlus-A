@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/pages/setting/common_setting.dart';
 import 'package:PiliPlus/models/common/setting_type.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -29,12 +30,19 @@ List<SettingsModel> get dmSettings => [
     setKey: SettingBoxKey.enableShowDanmaku,
     defaultVal: true,
   ),
+  const SwitchModel(
+    title: '启用点击弹幕',
+    subtitle: '点击弹幕悬停，支持点赞、复制、举报操作（移动端与 PC 端均支持）',
+    leading: Icon(Icons.touch_app_outlined),
+    setKey: SettingBoxKey.enableTapDm,
+    defaultVal: true,
+  ),
   if (PlatformUtils.isMobile)
     const SwitchModel(
-      title: '启用点击弹幕',
-      subtitle: '点击弹幕悬停，支持点赞、复制、举报操作',
-      leading: Icon(Icons.touch_app_outlined),
-      setKey: SettingBoxKey.enableTapDm,
+      title: '双指双击开关弹幕',
+      subtitle: '播放页双指双击屏幕快捷开启或关闭弹幕',
+      leading: Icon(CustomIcons.dm_settings),
+      setKey: SettingBoxKey.enableTwoFingerDoubleTapDm,
       defaultVal: true,
     ),
   const SectionModel(
@@ -69,7 +77,7 @@ List<SettingsModel> get dmSettings => [
     leading: const Icon(Icons.science_outlined),
     getSubtitle: () =>
         '${Pref.danmakuMergeSmart ? '智能合并已开启' : '仅精确相同匹配'} · 窗口 ${Pref.danmakuMergeWindowSec}s · ${Pref.danmakuMergeEnablePinyin ? '含拼音相似' : '不含拼音'}',
-    onTap: (context, setState) => Get.to(
+    onTap: (context, setState) => pushPage(
       () => const CommonSetting(settingType: SettingType.experimentalSetting),
     )?.whenComplete(setState),
   ),

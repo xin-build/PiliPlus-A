@@ -1130,10 +1130,12 @@ class HeaderControlState extends State<HeaderControl>
                         horizontal: 20,
                       ),
                       title: Text(item.quality),
-                      subtitle: Text(
-                        item.codecs!,
-                        style: subTitleStyle,
-                      ),
+                      subtitle: item.codecs == null
+                          ? null
+                          : Text(
+                              item.codecs!,
+                              style: subTitleStyle,
+                            ),
                       trailing: isCurr
                           ? DesignThemeIcon(
                               role: AppIconRole.check,
@@ -1698,6 +1700,14 @@ class HeaderControlState extends State<HeaderControl>
                         ),
                       ),
                   ],
+                ),
+              ),
+              iconButton(
+                tooltip: '复制',
+                onPressed: () => Utils.copyText(item.content.text),
+                icon: const DesignThemeIcon(
+                  role: AppIconRole.copy,
+                  size: 17,
                 ),
               ),
               if (item.content.selfSend)

@@ -25,8 +25,11 @@ class DownloadSearchController
   Rx<LoadingState<List<BiliDownloadEntryInfo>?>> get state => loadingState;
 
   @override
+  void checkIsEnd(int length) => isEnd = true;
+
+  @override
   Future<LoadingState<List<BiliDownloadEntryInfo>>> customGetData() async {
-    final text = editController.text.toLowerCase();
+    final text = editController.text.trim().toLowerCase();
     return Success(
       _downloadService.downloadList
           .where(

@@ -320,32 +320,31 @@ class _DesignInteractiveState extends State<DesignInteractive> {
                 : Colors.transparent);
     }
 
-    final Decoration boxDeco =
-        widget.shape != null
-            ? ShapeDecoration(
-                color: Color.alphaBlend(
-                  overlayColor,
-                  widget.backgroundColor ?? Colors.transparent,
-                ),
-                shape: widget.shape!,
-              )
-            : (tokens.useSquircle
-                  ? ShapeDecoration(
-                      color: Color.alphaBlend(
-                        overlayColor,
-                        widget.backgroundColor ?? Colors.transparent,
-                      ),
-                      shape: RoundedSuperellipseBorder(
-                        borderRadius: effectiveRadius,
-                      ),
-                    )
-                  : BoxDecoration(
-                      color: Color.alphaBlend(
-                        overlayColor,
-                        widget.backgroundColor ?? Colors.transparent,
-                      ),
-                      borderRadius: effectiveRadius,
-                    ));
+    final Decoration boxDeco = widget.shape != null
+        ? ShapeDecoration(
+            color: Color.alphaBlend(
+              overlayColor,
+              widget.backgroundColor ?? Colors.transparent,
+            ),
+            shape: widget.shape!,
+          )
+        : (tokens.useSquircle
+              ? ShapeDecoration(
+                  color: Color.alphaBlend(
+                    overlayColor,
+                    widget.backgroundColor ?? Colors.transparent,
+                  ),
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: effectiveRadius,
+                  ),
+                )
+              : BoxDecoration(
+                  color: Color.alphaBlend(
+                    overlayColor,
+                    widget.backgroundColor ?? Colors.transparent,
+                  ),
+                  borderRadius: effectiveRadius,
+                ));
 
     Widget surface = AnimatedContainer(
       duration: AppMotion.scaleDuration(
@@ -362,7 +361,9 @@ class _DesignInteractiveState extends State<DesignInteractive> {
       ),
     );
 
-    if (!tokens.isMaterial && widget.enablePressScale && AppMotion.microInteraction) {
+    if (!tokens.isMaterial &&
+        widget.enablePressScale &&
+        AppMotion.microInteraction) {
       surface = AnimatedScale(
         scale: _pressed ? (tokens.isFluent ? 0.986 : 0.974) : 1.0,
         duration: AppMotion.scaleDuration(
@@ -376,7 +377,9 @@ class _DesignInteractiveState extends State<DesignInteractive> {
         ),
         curve: _pressed
             ? Curves.easeOutCubic
-            : (tokens.isFluent ? AppMotion.fluentDecelerate : AppMotion.popCurve),
+            : (tokens.isFluent
+                  ? AppMotion.fluentDecelerate
+                  : AppMotion.popCurve),
         child: surface,
       );
     }
@@ -564,9 +567,7 @@ class DesignSwitch extends StatelessWidget {
               child: AnimatedAlign(
                 duration: dur,
                 curve: AppMotion.decelerateCurve,
-                alignment: value
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
+                alignment: value ? Alignment.centerRight : Alignment.centerLeft,
                 child: AnimatedContainer(
                   duration: dur,
                   curve: AppMotion.decelerateCurve,
@@ -883,7 +884,7 @@ class _MeasuredSlidingBarState<T> extends State<_MeasuredSlidingBar<T>> {
           plateLeft = selIdx * slotW;
           plateWidth = slotW;
         } else if (selIdx >= 0) {
-          final measured = _measureRect(selIdx) ?? _activeRect;
+          final measured = _activeRect;
           if (measured != null) {
             plateLeft = measured.$1;
             plateWidth = measured.$2;
@@ -948,14 +949,16 @@ class _MeasuredSlidingBarState<T> extends State<_MeasuredSlidingBar<T>> {
                       fit: canExpand ? FlexFit.loose : FlexFit.tight,
                       child: AnimatedDefaultTextStyle(
                         duration: AppMotion.shortDuration,
-                        style: (widget.compact
-                                ? theme.textTheme.labelSmall
-                                : theme.textTheme.labelMedium)!
-                            .copyWith(
-                              fontWeight:
-                                  active ? FontWeight.w700 : FontWeight.w500,
-                              color: fg,
-                            ),
+                        style:
+                            (widget.compact
+                                    ? theme.textTheme.labelSmall
+                                    : theme.textTheme.labelMedium)!
+                                .copyWith(
+                                  fontWeight: active
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: fg,
+                                ),
                         child: Text(
                           opt.label,
                           maxLines: 1,
@@ -1160,13 +1163,15 @@ class DesignChoiceChip extends StatelessWidget {
                       child: DefaultTextStyle(
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: (theme.textTheme.labelMedium ?? const TextStyle())
-                            .copyWith(
-                              fontSize: 12.5,
-                              fontWeight:
-                                  selected ? FontWeight.w700 : FontWeight.w500,
-                              color: fg,
-                            ),
+                        style:
+                            (theme.textTheme.labelMedium ?? const TextStyle())
+                                .copyWith(
+                                  fontSize: 12.5,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: fg,
+                                ),
                         child: label,
                       ),
                     ),
@@ -1242,7 +1247,8 @@ class _DesignSearchBoxState extends State<DesignSearchBox> {
   FocusNode? _ownedFocus;
   bool _focused = false;
 
-  FocusNode get _effectiveFocus => widget.focusNode ?? (_ownedFocus ??= FocusNode());
+  FocusNode get _effectiveFocus =>
+      widget.focusNode ?? (_ownedFocus ??= FocusNode());
 
   @override
   void initState() {
@@ -1279,10 +1285,10 @@ class _DesignSearchBoxState extends State<DesignSearchBox> {
     final tokens = AppDesign.of(context);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final h = widget.height ?? (tokens.isFluent ? 34.0 : (tokens.isMiuix ? 40.0 : 44.0));
-    final radius = tokens.isFluent
-        ? 4.0
-        : (tokens.isMiuix ? 20.0 : 24.0);
+    final h =
+        widget.height ??
+        (tokens.isFluent ? 34.0 : (tokens.isMiuix ? 40.0 : 44.0));
+    final radius = tokens.isFluent ? 4.0 : (tokens.isMiuix ? 20.0 : 24.0);
 
     final Widget inner;
     if (widget.controller == null) {
@@ -1359,7 +1365,8 @@ class _DesignSearchBoxState extends State<DesignSearchBox> {
                         role: AppIconRole.close,
                         size: 16,
                       ),
-                      onPressed: widget.onClear ??
+                      onPressed:
+                          widget.onClear ??
                           () {
                             widget.controller!.clear();
                             widget.onChanged?.call('');
@@ -1372,7 +1379,9 @@ class _DesignSearchBoxState extends State<DesignSearchBox> {
                               role: widget.iconRole,
                               selected: _focused,
                               size: 16,
-                              color: _focused ? cs.primary : cs.onSurfaceVariant,
+                              color: _focused
+                                  ? cs.primary
+                                  : cs.onSurfaceVariant,
                             ),
                           )
                         : null),
@@ -1553,9 +1562,11 @@ class DesignSplitContentSwitcher extends StatefulWidget {
     required this.child,
     this.direction = 1,
     this.horizontal = false,
+    this.preserveChild = false,
   });
 
   final Key childKey;
+  final bool preserveChild;
   final Widget child;
   final int direction;
   final bool horizontal;
@@ -1565,8 +1576,7 @@ class DesignSplitContentSwitcher extends StatefulWidget {
       _DesignSplitContentSwitcherState();
 }
 
-class _DesignSplitContentSwitcherState
-    extends State<DesignSplitContentSwitcher>
+class _DesignSplitContentSwitcherState extends State<DesignSplitContentSwitcher>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctr = AnimationController(
     vsync: this,
@@ -1581,7 +1591,9 @@ class _DesignSplitContentSwitcherState
     if (widget.childKey != oldWidget.childKey) {
       _dir = widget.direction >= 0 ? 1 : -1;
       final dur = AppMotion.tabDuration;
-      if (AppMotion.enabled && dur > Duration.zero) {
+      if (AppMotion.enabled &&
+          !MediaQuery.disableAnimationsOf(context) &&
+          dur > Duration.zero) {
         _ctr
           ..duration = dur
           ..forward(from: 0.0);
@@ -1599,57 +1611,21 @@ class _DesignSplitContentSwitcherState
 
   @override
   Widget build(BuildContext context) {
-    final keyed = KeyedSubtree(key: widget.childKey, child: widget.child);
-    if (!AppMotion.enabled || AppMotion.tabDuration <= Duration.zero) {
-      return keyed;
-    }
+    final keyed = widget.preserveChild
+        ? widget.child
+        : KeyedSubtree(key: widget.childKey, child: widget.child);
     final style = AppDesign.of(context).style;
+    final travel = (style == UiDesignStyle.fluent ? 12.0 : 15.0) * _dir;
     return ClipRect(
-      child: AnimatedBuilder(
+      child: PanelEntrance(
         animation: _ctr,
+        travel: AppMotion.isReduced
+            ? Offset.zero
+            : widget.horizontal
+            ? Offset(travel, 0)
+            : Offset(0, travel),
+        curve: AppMotion.panelReboundCurve(style),
         child: keyed,
-        builder: (context, child) {
-          final double raw = _ctr.value;
-          double fadeOpacity = 1.0;
-          Offset offset = Offset.zero;
-          double scale = 1.0;
-
-          if (raw < 0.999) {
-            final Curve moveCurve = AppMotion.panelReboundCurve(style);
-            final double moveT = moveCurve.transform(raw);
-            final double fadeT = Curves.easeOutCubic.transform(
-              (raw / 0.34).clamp(0.0, 1.0),
-            );
-            fadeOpacity = AppMotion.isReduced
-                ? fadeT
-                : (0.16 + 0.84 * fadeT).clamp(0.0, 1.0);
-            if (!AppMotion.isReduced) {
-              final double baseTravel = style == UiDesignStyle.fluent ? 12.0 : 15.0;
-              final double travel = (1.0 - moveT) * baseTravel;
-              offset = style == UiDesignStyle.fluent && !widget.horizontal
-                  ? Offset(0, travel)
-                  : (widget.horizontal
-                        ? Offset(travel * _dir, 0)
-                        : Offset(0, travel * _dir));
-              scale = style == UiDesignStyle.fluent
-                  ? 0.994 + 0.006 * moveT
-                  : 0.985 + 0.015 * moveT;
-            }
-          }
-
-          final Matrix4 matrix = Matrix4.identity()
-            ..translateByDouble(offset.dx, offset.dy, 0.0, 1.0)
-            ..scaleByDouble(scale, scale, 1.0, 1.0);
-
-          return Opacity(
-            opacity: fadeOpacity,
-            child: Transform(
-              alignment: Alignment.center,
-              transform: matrix,
-              child: child,
-            ),
-          );
-        },
       ),
     );
   }
@@ -1764,56 +1740,124 @@ class _DesignSlidingNavContainerState extends State<DesignSlidingNavContainer> {
       child: Stack(
         key: _stackKey,
         children: [
-          if (rect != null && rect.width > 0 && rect.height > 0) ...[
-            AnimatedPositioned(
-              duration: dur,
-              curve: AppMotion.popCurve,
-              left: rect.left,
-              top: rect.top,
-              width: rect.width,
-              height: rect.height,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: plateBg,
-                  shape: tokens.useSquircle
-                      ? RoundedSuperellipseBorder(
-                          borderRadius: BorderRadius.all(
-                            Radius.circular(radius),
-                          ),
-                        )
-                      : RoundedRectangleBorder(
-                          borderRadius: BorderRadius.all(
-                            Radius.circular(radius),
-                          ),
-                          side: tokens.isFluent
-                              ? BorderSide(color: tokens.hairlineColor)
-                              : BorderSide.none,
+          if (rect != null && rect.width > 0 && rect.height > 0)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: TweenAnimationBuilder<Rect?>(
+                    duration: dur,
+                    curve: AppMotion.popCurve,
+                    tween: RectTween(begin: rect, end: rect),
+                    builder: (context, animRect, _) {
+                      if (animRect == null ||
+                          animRect.width <= 0 ||
+                          animRect.height <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      return CustomPaint(
+                        painter: _SlidingNavPlatePainter(
+                          rect: animRect,
+                          plateColor: plateBg,
+                          borderColor: tokens.isFluent
+                              ? tokens.hairlineColor
+                              : null,
+                          accentColor: cs.primary,
+                          radius: radius,
+                          useSquircle: tokens.useSquircle,
+                          barLeftInset: tokens.isFluent
+                              ? 3
+                              : (tokens.isMiuix ? 3 : 2),
+                          barWidth: tokens.isMiuix ? 3.5 : 3.2,
+                          barHeight: barH,
                         ),
-                ),
-              ),
-            ),
-            AnimatedPositioned(
-              duration: dur,
-              curve: AppMotion.popCurve,
-              left: rect.left + (tokens.isFluent ? 3 : (tokens.isMiuix ? 3 : 2)),
-              top: rect.top + (rect.height - barH) / 2,
-              width: tokens.isMiuix ? 3.5 : 3.2,
-              height: barH,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: cs.primary,
-                  borderRadius: const BorderRadius.all(
-                    Radius.circular(999),
+                      );
+                    },
                   ),
                 ),
               ),
             ),
-          ],
-          widget.child,
+          NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: (_) {
+              _scheduleMeasure();
+              return false;
+            },
+            child: SizeChangedLayoutNotifier(child: widget.child),
+          ),
         ],
       ),
     );
   }
+}
+
+class _SlidingNavPlatePainter extends CustomPainter {
+  _SlidingNavPlatePainter({
+    required this.rect,
+    required this.plateColor,
+    required this.borderColor,
+    required this.accentColor,
+    required this.radius,
+    required this.useSquircle,
+    required this.barLeftInset,
+    required this.barWidth,
+    required this.barHeight,
+  });
+
+  final Rect rect;
+  final Color plateColor;
+  final Color? borderColor;
+  final Color accentColor;
+  final double radius;
+  final bool useSquircle;
+  final double barLeftInset;
+  final double barWidth;
+  final double barHeight;
+
+  static final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+  static final Paint _strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rr = BorderRadius.all(Radius.circular(radius)).toRRect(rect);
+    _fillPaint.color = plateColor;
+    if (useSquircle) {
+      canvas.drawRSuperellipse(
+        BorderRadius.all(Radius.circular(radius)).toRSuperellipse(rect),
+        _fillPaint,
+      );
+    } else {
+      canvas.drawRRect(rr, _fillPaint);
+      if (borderColor != null) {
+        _strokePaint.color = borderColor!;
+        canvas.drawRRect(rr.deflate(0.5), _strokePaint);
+      }
+    }
+    final barTop = rect.top + (rect.height - barHeight) / 2;
+    final barRect = Rect.fromLTWH(
+      rect.left + barLeftInset,
+      barTop,
+      barWidth,
+      barHeight,
+    );
+    _fillPaint.color = accentColor;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(barRect, const Radius.circular(999)),
+      _fillPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SlidingNavPlatePainter oldDelegate) =>
+      oldDelegate.rect != rect ||
+      oldDelegate.plateColor != plateColor ||
+      oldDelegate.borderColor != borderColor ||
+      oldDelegate.accentColor != accentColor ||
+      oldDelegate.radius != radius ||
+      oldDelegate.useSquircle != useSquircle ||
+      oldDelegate.barLeftInset != barLeftInset ||
+      oldDelegate.barWidth != barWidth ||
+      oldDelegate.barHeight != barHeight;
 }
 
 /// 跨页面的统一动画侧边导航项（自动匹配 M3 胶囊、Miuix 超椭圆高亮、Fluent 左侧竖线）
@@ -1900,7 +1944,8 @@ class _DesignAnimatedNavTileState extends State<DesignAnimatedNavTile> {
                   : Colors.transparent,
           };
 
-    final Border? border = !hasSlidingContainer && tokens.isFluent && widget.selected
+    final Border? border =
+        !hasSlidingContainer && tokens.isFluent && widget.selected
         ? Border.all(color: tokens.hairlineColor)
         : null;
 
@@ -1992,7 +2037,8 @@ class _DesignAnimatedNavTileState extends State<DesignAnimatedNavTile> {
                   ],
                 ),
               ),
-              if (!hasSlidingContainer && (tokens.isFluent || tokens.isMaterial))
+              if (!hasSlidingContainer &&
+                  (tokens.isFluent || tokens.isMaterial))
                 Positioned(
                   left: tokens.isFluent ? 3 : 0,
                   top: 0,
@@ -2094,13 +2140,32 @@ class _DesignTabBarState extends State<DesignTabBar> {
     _attachController();
   }
 
+  List<(double left, double width)?> _cachedRects = const [];
+
   void _syncKeys() {
     _itemKeys = List<GlobalKey>.generate(
       widget.itemCount,
       (_) => GlobalKey(),
       growable: false,
     );
+    _cachedRects = List<(double, double)?>.filled(widget.itemCount, null);
     _scheduleMeasureIfNeeded();
+  }
+
+  (double left, double width)? _computeLiveRect(int index) {
+    if (index < 0 || index >= _itemKeys.length) return null;
+    final stackObj = _stackKey.currentContext?.findRenderObject();
+    final itemObj = _itemKeys[index].currentContext?.findRenderObject();
+    if (stackObj is! RenderBox ||
+        itemObj is! RenderBox ||
+        !stackObj.hasSize ||
+        !itemObj.hasSize ||
+        !stackObj.attached ||
+        !itemObj.attached) {
+      return null;
+    }
+    final offset = itemObj.localToGlobal(Offset.zero, ancestor: stackObj);
+    return (offset.dx, itemObj.size.width);
   }
 
   void _scheduleMeasureIfNeeded() {
@@ -2108,8 +2173,23 @@ class _DesignTabBarState extends State<DesignTabBar> {
     _postFrameScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _postFrameScheduled = false;
-      if (mounted) {
-        setState(() {});
+      if (!mounted) return;
+      final next = List<(double, double)?>.generate(
+        _itemKeys.length,
+        _computeLiveRect,
+        growable: false,
+      );
+      var changed = next.length != _cachedRects.length;
+      if (!changed) {
+        for (int i = 0; i < next.length; i++) {
+          if (next[i] != _cachedRects[i]) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (changed) {
+        setState(() => _cachedRects = next);
       }
     });
   }
@@ -2126,7 +2206,8 @@ class _DesignTabBarState extends State<DesignTabBar> {
     }
     _lastEnsuredIndex = idx;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || idx >= _itemKeys.length || _controller?.index != idx)
+        return;
       final ctx = _itemKeys[idx].currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(
@@ -2157,22 +2238,13 @@ class _DesignTabBarState extends State<DesignTabBar> {
   }
 
   (double left, double width)? _measureRect(int index) {
-    if (index < 0 || index >= _itemKeys.length) return null;
-    final stackObj = _stackKey.currentContext?.findRenderObject();
-    final itemObj = _itemKeys[index].currentContext?.findRenderObject();
-    if (stackObj is! RenderBox ||
-        itemObj is! RenderBox ||
-        !stackObj.hasSize ||
-        !itemObj.hasSize ||
-        !stackObj.attached ||
-        !itemObj.attached) {
-      return null;
-    }
-    final offset = itemObj.localToGlobal(Offset.zero, ancestor: stackObj);
-    return (offset.dx, itemObj.size.width);
+    if (index < 0 || index >= _cachedRects.length) return null;
+    return _cachedRects[index];
   }
 
-  (double left, double width, double frac)? _interpolateTabSpan(double animPos) {
+  (double left, double width, double frac)? _interpolateTabSpan(
+    double animPos,
+  ) {
     final len = _itemKeys.length;
     if (len == 0) return null;
     final clamped = animPos.clamp(0.0, (len - 1).toDouble());
@@ -2202,6 +2274,8 @@ class _DesignTabBarState extends State<DesignTabBar> {
     final ctr = _controller;
     if (ctr == null) return const SizedBox.shrink();
 
+    final reduce =
+        AppMotion.isReduced || MediaQuery.disableAnimationsOf(context);
     final Listenable animListenable = ctr.animation ?? ctr;
 
     return AnimatedBuilder(
@@ -2214,6 +2288,7 @@ class _DesignTabBarState extends State<DesignTabBar> {
         );
         final bool useTapSpring =
             _isTapTransition &&
+            !reduce &&
             AppMotion.enabled &&
             AppMotion.navIndicatorDuration > Duration.zero;
         final span = useTapSpring
@@ -2241,7 +2316,7 @@ class _DesignTabBarState extends State<DesignTabBar> {
             _tapStartPos = animPos;
             ctr.animateTo(
               i,
-              duration: AppMotion.tabDuration,
+              duration: reduce ? Duration.zero : AppMotion.tabDuration,
               curve: AppMotion.decelerateCurve,
             );
           }
@@ -2269,7 +2344,8 @@ class _DesignTabBarState extends State<DesignTabBar> {
                     ),
                     const SizedBox(width: 5),
                     Flexible(
-                      child: rawTab.child ??
+                      child:
+                          rawTab.child ??
                           Text(
                             rawTab.text!,
                             maxLines: 1,
@@ -2312,7 +2388,9 @@ class _DesignTabBarState extends State<DesignTabBar> {
           return Text(
             widget.labels![i],
             style: TextStyle(
-              fontSize: tokens.isMiuix ? 15.0 : (tokens.isMaterial ? 14.0 : 13.5),
+              fontSize: tokens.isMiuix
+                  ? 15.0
+                  : (tokens.isMaterial ? 14.0 : 13.5),
               fontWeight: FontWeight.w600,
               color: textColor,
             ),
@@ -2339,9 +2417,13 @@ class _DesignTabBarState extends State<DesignTabBar> {
                 borderRadius: const BorderRadius.all(Radius.circular(12)),
                 onTap: () => handleTap(i),
                 child: Padding(
-                  padding: widget.labelPadding ?? const EdgeInsets.fromLTRB(11, 5, 11, 9),
+                  padding:
+                      widget.labelPadding ??
+                      const EdgeInsets.fromLTRB(11, 5, 11, 9),
                   child: AnimatedScale(
-                    scale: 1.0 + 0.068 * AppMotion.popCurve.transform(proximity),
+                    scale: reduce
+                        ? 1
+                        : 1.0 + 0.068 * AppMotion.popCurve.transform(proximity),
                     duration: useTapSpring
                         ? AppMotion.shortDuration
                         : Duration.zero,
@@ -2374,9 +2456,13 @@ class _DesignTabBarState extends State<DesignTabBar> {
                 enablePressScale: false,
                 onTap: () => handleTap(i),
                 child: Padding(
-                  padding: widget.labelPadding ?? const EdgeInsets.fromLTRB(12, 6, 12, 9),
+                  padding:
+                      widget.labelPadding ??
+                      const EdgeInsets.fromLTRB(12, 6, 12, 9),
                   child: AnimatedScale(
-                    scale: 1.0 + 0.045 * AppMotion.popCurve.transform(proximity),
+                    scale: reduce
+                        ? 1
+                        : 1.0 + 0.045 * AppMotion.popCurve.transform(proximity),
                     duration: useTapSpring
                         ? AppMotion.shortDuration
                         : Duration.zero,
@@ -2403,7 +2489,9 @@ class _DesignTabBarState extends State<DesignTabBar> {
                 enablePressScale: false,
                 onTap: () => handleTap(i),
                 child: Padding(
-                  padding: widget.labelPadding ?? const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                  padding:
+                      widget.labelPadding ??
+                      const EdgeInsets.fromLTRB(12, 6, 12, 8),
                   child: Center(
                     widthFactor: widget.isScrollable ? 1.0 : null,
                     child: SizeChangedLayoutNotifier(
@@ -2437,26 +2525,28 @@ class _DesignTabBarState extends State<DesignTabBar> {
                   top: tokens.isFluent ? 1 : 2,
                   bottom: tokens.isFluent ? 1 : 2,
                   width: math.max(12.0, span.$2 - 4),
-                  child: DecoratedBox(
-                    decoration: tokens.isFluent
-                        ? _activePlateDecoration(tokens, cs, radius: 4)
-                        : (tokens.isMiuix
-                              ? ShapeDecoration(
-                                  color: cs.primary.withValues(alpha: 0.08),
-                                  shape: const RoundedSuperellipseBorder(
-                                    borderRadius: BorderRadius.all(
-                                      Radius.circular(12),
+                  child: RepaintBoundary(
+                    child: DecoratedBox(
+                      decoration: tokens.isFluent
+                          ? _activePlateDecoration(tokens, cs, radius: 4)
+                          : (tokens.isMiuix
+                                ? ShapeDecoration(
+                                    color: cs.primary.withValues(alpha: 0.08),
+                                    shape: const RoundedSuperellipseBorder(
+                                      borderRadius: BorderRadius.all(
+                                        Radius.circular(12),
+                                      ),
                                     ),
-                                  ),
-                                )
-                              : BoxDecoration(
-                                  color: cs.secondaryContainer.withValues(
-                                    alpha: 0.42,
-                                  ),
-                                  borderRadius: BorderRadius.all(
-                                    Radius.circular(tokens.controlRadius),
-                                  ),
-                                )),
+                                  )
+                                : BoxDecoration(
+                                    color: cs.secondaryContainer.withValues(
+                                      alpha: 0.42,
+                                    ),
+                                    borderRadius: BorderRadius.all(
+                                      Radius.circular(tokens.controlRadius),
+                                    ),
+                                  )),
+                    ),
                   ),
                 ),
               NotificationListener<SizeChangedLayoutNotification>(
@@ -2465,11 +2555,13 @@ class _DesignTabBarState extends State<DesignTabBar> {
                   return false;
                 },
                 child: SizeChangedLayoutNotifier(
-                  child: Row(
-                    mainAxisSize: widget.isScrollable
-                        ? MainAxisSize.min
-                        : MainAxisSize.max,
-                    children: items,
+                  child: RepaintBoundary(
+                    child: Row(
+                      mainAxisSize: widget.isScrollable
+                          ? MainAxisSize.min
+                          : MainAxisSize.max,
+                      children: items,
+                    ),
                   ),
                 ),
               ),
@@ -2480,16 +2572,22 @@ class _DesignTabBarState extends State<DesignTabBar> {
                   bottom: tokens.isFluent ? 3 : 2,
                   left: span.$1,
                   width: math.max(18.0, span.$2),
-                  height: tokens.isMiuix ? 3.5 : (tokens.isMaterial ? 3.0 : 2.5),
-                  child: Align(
-                    alignment: Alignment.center,
-                    child: Container(
-                      width: math.min(math.max(18.0, span.$2), elasticW),
-                      height: tokens.isMiuix ? 3.5 : (tokens.isMaterial ? 3.0 : 2.5),
-                      decoration: BoxDecoration(
-                        color: cs.primary,
-                        borderRadius: BorderRadius.all(
-                          Radius.circular(tokens.isFluent ? 1.5 : 999),
+                  height: tokens.isMiuix
+                      ? 3.5
+                      : (tokens.isMaterial ? 3.0 : 2.5),
+                  child: RepaintBoundary(
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: math.min(math.max(18.0, span.$2), elasticW),
+                        height: tokens.isMiuix
+                            ? 3.5
+                            : (tokens.isMaterial ? 3.0 : 2.5),
+                        decoration: BoxDecoration(
+                          color: cs.primary,
+                          borderRadius: BorderRadius.all(
+                            Radius.circular(tokens.isFluent ? 1.5 : 999),
+                          ),
                         ),
                       ),
                     ),
@@ -2648,7 +2746,9 @@ class DesignIconMenuButton<T> extends StatelessWidget {
         style: filled
             ? ButtonStyle(
                 backgroundColor: WidgetStatePropertyAll(cs.secondaryContainer),
-                foregroundColor: WidgetStatePropertyAll(cs.onSecondaryContainer),
+                foregroundColor: WidgetStatePropertyAll(
+                  cs.onSecondaryContainer,
+                ),
               )
             : null,
         icon: adaptedIcon,
@@ -2966,7 +3066,8 @@ class DesignAlertDialog extends StatelessWidget {
           );
 
     return AlertDialog(
-      insetPadding: insetPadding ??
+      insetPadding:
+          insetPadding ??
           const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.all(Radius.circular(22)),
@@ -2976,7 +3077,8 @@ class DesignAlertDialog extends StatelessWidget {
         maxWidth: boundedMaxW,
       ),
       titlePadding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
-      contentPadding: contentPadding ?? const EdgeInsets.fromLTRB(22, 4, 22, 14),
+      contentPadding:
+          contentPadding ?? const EdgeInsets.fromLTRB(22, 4, 22, 14),
       actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
       actionsOverflowButtonSpacing: 8,
       title: resolvedTitle,
@@ -3031,8 +3133,7 @@ class DesignSurfaceCard extends StatelessWidget {
         ? RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(r)),
             side: BorderSide(
-              color:
-                  borderColor ?? cs.outlineVariant.withValues(alpha: 0.24),
+              color: borderColor ?? cs.outlineVariant.withValues(alpha: 0.24),
             ),
           )
         : tokens.cardShape(radius: r, borderColor: borderColor);
@@ -3265,7 +3366,9 @@ class DesignActionChip extends StatelessWidget {
                   style: (theme.textTheme.labelMedium ?? const TextStyle())
                       .copyWith(
                         fontSize: 12.5,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                         color: selected ? cs.onPrimaryContainer : cs.onSurface,
                       ),
                   child: label,
@@ -3528,27 +3631,22 @@ class DesignBottomSheet extends StatelessWidget {
                   if (tokens.isFluent && (title != null || trailing != null))
                     Divider(height: 1, color: tokens.hairlineColor),
                   Flexible(
-                    child: (!AppMotion.enabled ||
+                    child:
+                        (!AppMotion.enabled ||
                             AppMotion.isReduced ||
                             tokens.isMaterial)
                         ? child
-                        : TweenAnimationBuilder<double>(
-                            tween: Tween<double>(begin: 0, end: 1),
+                        : _SheetContentEntrance(
                             duration: AppMotion.scaleDuration(
-                              Duration(milliseconds: tokens.isFluent ? 115 : 150),
+                              Duration(
+                                milliseconds: tokens.isFluent ? 115 : 150,
+                              ),
                               minMs: 35,
                               maxMs: 220,
                             ),
                             curve: tokens.isFluent
                                 ? AppMotion.fluentDecelerate
                                 : AppMotion.hyperDecelerate,
-                            builder: (context, t, inner) => Opacity(
-                              opacity: (0.76 + 0.24 * t).clamp(0.0, 1.0),
-                              child: Transform.translate(
-                                offset: Offset(0, 6.0 * (1.0 - t)),
-                                child: inner,
-                              ),
-                            ),
                             child: child,
                           ),
                   ),
@@ -3560,6 +3658,69 @@ class DesignBottomSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SheetContentEntrance extends StatefulWidget {
+  const _SheetContentEntrance({
+    required this.duration,
+    required this.curve,
+    required this.child,
+  });
+
+  final Duration duration;
+  final Curve curve;
+  final Widget child;
+
+  @override
+  State<_SheetContentEntrance> createState() => _SheetContentEntranceState();
+}
+
+class _SheetContentEntranceState extends State<_SheetContentEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _curved;
+  late final Animation<double> _fadeAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: widget.duration);
+    _curved = _controller.drive(CurveTween(curve: widget.curve));
+    _fadeAnim = _SheetFadeAnim(_curved);
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _fadeAnim,
+      child: AnimatedBuilder(
+        animation: _curved,
+        child: RepaintBoundary(child: widget.child),
+        builder: (context, inner) => Transform.translate(
+          offset: Offset(0, 6.0 * (1.0 - _curved.value)),
+          child: inner,
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetFadeAnim extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  _SheetFadeAnim(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value => (0.76 + 0.24 * parent.value).clamp(0.0, 1.0);
 }
 
 /// 统一自带设计体系底部外壳、动画时长与风格语义的 ModalBottomSheet 入口

@@ -4,6 +4,23 @@
 
 ---
 
+## v2.2.2 (2026-12-27 · Build 52)
+
+> 提交范围：`v2.2.1.2..HEAD`（`pubspec: 2.2.2+52`）
+
+### 新增与同步 (Features & Upstream Sync)
+- 同步上游 PiliPlus `217fb54f5..3a69534d4` 范围内 30 项兼容提交（含 `2.2.2-pre` 阶段）：双指双击弹幕开关、多 P 缓存、直播弹幕 16 字节固定头边界守卫（`lib/tcp/live.dart`）、视频播放器更多按钮尺寸对齐（`_moreBtn` `42×34`）、动态详情/音频/会员/下载面板多项修复。
+- **PC 默认侧边栏与 SponsorBlock `bsb-mesh` 容灾**：桌面端默认开启侧边栏；自动迁移停服域名 `bsbsb.top`，内置 `bsb-mesh01/02/03.mumudada.xyz` 与 `bsb.prts.cc` 节点预设与网状节点发现。
+- **CDN 串行测速默认开启**：小带宽环境下默认单线程串行测速，支持弹窗内一键切换串行/并发，并加入单节点 6s 候选超时预算与可取消兜底请求。
+- **PC 点击弹幕操作栏与列表复制**：桌面端开放点击弹幕操作（点赞/复制/举报/时间点跳转），弹幕列表新增复制按钮。
+
+### 修复与优化 (Fixes & Performance)
+- **短视频模式逐帧重修与风格对齐**：修复过半翻页反向回弹、视频/弹幕不随 `PageView` 同步位移、滚动期封面闪烁重影及中途二次重载；外层桌面 UI 对齐 Material / Miuix / Fluent 浅深色 `AppDesignTokens`。
+- **卡死/死锁专项修复**：为 `StoryController._playerSwapLock` 切流/起播增加超时保护；修复单曲循环 EOF 无限重播微任务风暴；`media_kit` `dispose()` 立即失败挂起请求并为 `command()` 增加 8s 超时；修复 `RenderVideoHeader` `NaN` 回调死循环、桌面误触发侧滑预测性返回重挂载、`enableTapDm` 吞点击/构建期改 Rx、`PlayerFocus` 失焦定时器泄露，以及 `RetryInterceptor` `noRetry` + SponsorBlock 3s 快失败。
+- **零视觉削减动画性能优化**：对 14 个核心动效/导航/小窗文件补充 `RepaintBoundary`、合成层隔离与 `ClipRRect` 优化，避免缩放与拖拽期间逐帧重算超椭圆路径裁剪。
+
+---
+
 ## v2.2.1.2 (2026-12-13 · Build 51)
 
 > 提交范围：`v2.2.1.1..v2.2.1.2`（`pubspec: 2.2.1+51`）

@@ -8,6 +8,8 @@ import 'package:PiliPlus/models/common/video/cdn_type.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/utils/design_style.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:dio/dio.dart';
@@ -253,7 +255,9 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   late final List<double?> _speedValues;
   late final List<CancelToken?> _tokens;
   late final List<StreamSubscription<List<int>>?> _subscriptions;
+  CancelToken? _sampleCancelToken;
   bool _cdnSpeedTest = true;
+  bool _serialMode = true;
   bool _isTesting = false;
   int _testEpoch = 0;
   int _completedCount = 0;
@@ -268,6 +272,7 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   void initState() {
     super.initState();
     _cdnSpeedTest = Pref.cdnSpeedTest;
+    _serialMode = Pref.cdnSpeedTestSerial;
     _dio =
         widget.dioBuilder?.call() ??
         (Dio(
@@ -297,6 +302,8 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
 
   void _cancelActiveTests() {
     _testEpoch++;
+    _sampleCancelToken?.cancel('restarted');
+    _sampleCancelToken = null;
     for (int i = 0; i < _subscriptions.length; i++) {
       _subscriptions[i]?.cancel();
       _subscriptions[i] = null;
@@ -351,9 +358,11 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
 
     // 若账号态/代理导致 VideoHttp.videoUrl 未取到有效 Web 镜像流，兜底直连匿名 Web try_look 接口
     if (collected.isEmpty) {
+      final sampleToken = _sampleCancelToken ??= CancelToken();
       try {
         final rawRes = await _dio.get<Map<String, dynamic>>(
           'https://api.bilibili.com/x/player/playurl',
+          cancelToken: sampleToken,
           queryParameters: const {
             'bvid': 'BV1fK4y1t7hj',
             'cid': 196018899,
@@ -513,7 +522,7 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
   }) async {
     final activeEpoch = epoch ?? _testEpoch;
     final queue = List<CDNService>.from(services ?? CDNService.values);
-    const maxWorkers = 4;
+    final maxWorkers = _serialMode ? 1 : 4;
     int cursor = 0;
 
     Future<void> runWorker() async {
@@ -584,8 +593,12 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
       }
       String? result;
       Object? lastError;
+      final cdnWatch = Stopwatch()..start();
       for (int idx = 0; idx < cdnUrls.length; idx++) {
         if (!mounted || activeEpoch != _testEpoch) return;
+        if (idx > 0 && cdnWatch.elapsedMilliseconds >= 6000) {
+          break;
+        }
         final cdnUrl = cdnUrls[idx];
         final hasMore = idx < cdnUrls.length - 1;
         try {
@@ -745,12 +758,46 @@ class _CdnSelectDialogState extends State<CdnSelectDialog> {
                   Expanded(
                     child: Text(
                       _isTesting
-                          ? '并发测速中 ($_completedCount/$total)'
-                          : (_cdnSpeedTest ? '测速完成 ($_completedCount/$total)' : '测速已关闭'),
+                          ? (_serialMode
+                                ? '串行测速中 ($_completedCount/$total)'
+                                : '并发测速中 ($_completedCount/$total)')
+                          : (_cdnSpeedTest
+                                ? '${_serialMode ? '串行' : '并发'}测速完成 ($_completedCount/$total)'
+                                : '测速已关闭'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: _serialMode
+                        ? '当前：串行测速（低带宽更严谨），点击切换并发'
+                        : '当前：并发测速（4路并行更快），点击切换串行',
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(0, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () {
+                        final next = !_serialMode;
+                        setState(() => _serialMode = next);
+                        GStorage.setting.put(
+                          SettingBoxKey.cdnSpeedTestSerial,
+                          next,
+                        );
+                        if (_cdnSpeedTest || _isTesting) {
+                          _startSpeedTest();
+                        }
+                      },
+                      child: Text(
+                        _serialMode ? '串行' : '并发',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _serialMode ? cs.primary : cs.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ),

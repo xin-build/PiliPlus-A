@@ -38,7 +38,8 @@ class PlayerFocus extends StatefulWidget {
   State<PlayerFocus> createState() => _PlayerFocusState();
 }
 
-class _PlayerFocusState extends State<PlayerFocus> {
+class _PlayerFocusState extends State<PlayerFocus>
+    with WidgetsBindingObserver {
   PlPlayerController get plPlayerController => widget.plPlayerController;
   CommonIntroController? get introController => widget.introController;
 
@@ -86,7 +87,22 @@ class _PlayerFocusState extends State<PlayerFocus> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _cancelAllKeyHolds();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _cancelAllKeyHolds();
     super.dispose();
   }

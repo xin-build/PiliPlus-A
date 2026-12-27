@@ -11,7 +11,11 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
-    extends State<S> {
+    extends State<S>
+    with AutomaticKeepAliveClientMixin<S> {
+  @override
+  bool get wantKeepAlive => false;
+
   CommonSearchController<R, T> get controller;
 
   List<Widget>? get extraActions => null;
@@ -20,6 +24,7 @@ abstract class CommonSearchPageState<S extends StatefulWidget, R, T>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     if (controller case final MultiSelectBase multiCtr) {
       return Obx(() {
         final enableMultiSelect = multiCtr.enableMultiSelect.value;

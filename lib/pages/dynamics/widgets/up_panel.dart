@@ -5,6 +5,7 @@ import 'package:PiliPlus/models/common/dynamic/up_panel_position.dart';
 import 'package:PiliPlus/models/dynamics/up.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
 import 'package:PiliPlus/pages/live_follow/view.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
@@ -36,7 +37,7 @@ class _UpPanelState extends State<UpPanel> {
   late final controller = widget.dynamicsController;
   bool get isTop => controller.upPanelPosition == UpPanelPosition.top;
 
-  void toFollowPage() => Get.to(const LiveFollowPage());
+  void toFollowPage() => pushPage(const LiveFollowPage());
 
   @override
   Widget build(BuildContext context) {

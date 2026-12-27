@@ -1,6 +1,7 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <algorithm>
 
 #include "app_links/app_links_plugin_c_api.h"
 #include "flutter_window.h"
@@ -14,13 +15,19 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  if (SendAppLinkToInstance()) {
+  // Ordinary launches keep the single-instance behavior. A video opened from
+  // the desktop context menu must bypass it so the new Flutter engine owns an
+  // independent native window and player.
+  auto command_line_arguments = GetCommandLineArguments();
+  const bool is_video_window = std::find(command_line_arguments.begin(),
+      command_line_arguments.end(), "--pili-video") != command_line_arguments.end();
+  if (!is_video_window && SendAppLinkToInstance()) {
     return EXIT_SUCCESS;
   }
 
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
-  if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
+  if (!is_video_window && !::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
 
@@ -34,9 +41,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // https://github.com/flutter/flutter/issues/191050
   // https://github.com/flutter/flutter/issues/191069
   project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 

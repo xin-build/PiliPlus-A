@@ -115,11 +115,16 @@ class RenderProgressBar extends BaseRenderProgressBar<Segment> {
     required super.segments,
   });
 
+  final Paint _paint = Paint()..style = PaintingStyle.fill;
+
+  @override
+  bool get isRepaintBoundary => true;
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final size = this.size;
     final canvas = context.canvas;
-    final paint = Paint()..style = PaintingStyle.fill;
+    final paint = _paint;
 
     for (final segment in segments) {
       paint.color = segment.color;
@@ -187,6 +192,11 @@ class RenderViewPointProgressBar
     }
   }
 
+  final Paint _paint = Paint()..style = PaintingStyle.fill;
+
+  @override
+  bool get isRepaintBoundary => true;
+
   @override
   void performLayout() {
     size = constraints.constrainDimensions(constraints.maxWidth, _barHeight);
@@ -217,7 +227,7 @@ class RenderViewPointProgressBar
   void paint(PaintingContext context, Offset offset) {
     final size = this.size;
     final canvas = context.canvas;
-    final paint = Paint()..style = PaintingStyle.fill;
+    final paint = _paint;
 
     if (offset != .zero) {
       canvas

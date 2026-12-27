@@ -447,9 +447,7 @@ class VideoDetailController extends GetxController
     seasonId = args['seasonId'];
     pgcType = args['pgcType'];
     heroTag =
-        args['heroTag']?.toString() ??
-        RouteScope.scopeTagOf() ??
-        'video_$bvid';
+        args['heroTag']?.toString() ?? RouteScope.scopeTagOf() ?? 'video_$bvid';
     cover = RxString(args['cover'] ?? '');
     _coverOwnerBvid = bvid;
     isVertical = RxBool(args['isVertical'] ?? false);
@@ -845,8 +843,9 @@ class VideoDetailController extends GetxController
         currLang.value = data.curLanguage;
         volume = data.volume;
 
-        final bool hasTarget =
-            videoList.any((e) => e.quality.code == newQa.code);
+        final bool hasTarget = videoList.any(
+          (e) => e.quality.code == newQa.code,
+        );
         if (hasTarget) {
           plPlayerController.cacheVideoQa = newQa.code;
           currentVideoQa.value = newQa;
@@ -920,7 +919,8 @@ class VideoDetailController extends GetxController
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
-    final curLiveMs = plPlayerController.videoPlayerController != null &&
+    final curLiveMs =
+        plPlayerController.videoPlayerController != null &&
             !plPlayerController.isLive &&
             plPlayerController.cid == cid.value &&
             plPlayerController.bvidOrNull == bvid
@@ -1101,14 +1101,20 @@ class VideoDetailController extends GetxController
     }
 
     final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
-    if (isClosed || epoch != _queryEpoch || bvid != reqBvid || cid.value != reqCid) {
+    if (isClosed ||
+        epoch != _queryEpoch ||
+        bvid != reqBvid ||
+        cid.value != reqCid) {
       return;
     }
 
     if (result case Success(:final response)) {
       data = response;
       if (data.dash != null) await _supplementVideoQualities(epoch);
-      if (isClosed || epoch != _queryEpoch || bvid != reqBvid || cid.value != reqCid) {
+      if (isClosed ||
+          epoch != _queryEpoch ||
+          bvid != reqBvid ||
+          cid.value != reqCid) {
         return;
       }
 
@@ -1148,7 +1154,9 @@ class VideoDetailController extends GetxController
             final sb = StringBuffer('edl://!no_chapters;');
             for (var i in durl) {
               final video = VideoUtils.getCdnUrl(i.playUrls);
-              sb.write('%${utf8.encode(video).length}%$video,length=${i.length! / 1000};');
+              sb.write(
+                '%${utf8.encode(video).length}%$video,length=${i.length! / 1000};',
+              );
             }
             videoUrl = sb.toString();
           } else {
@@ -1802,7 +1810,9 @@ class VideoDetailController extends GetxController
           .followedBy(downloadService.waitDownloadQueue)
           .map((e) => e.cid)
           .toSet();
-      final targetCid = isUgc ? ugcIntroCtr.seasonCid ?? cid.value : cid.value;
+      final targetCid = isUgc && videoDetail?.hasSeason == true
+          ? ugcIntroCtr.seasonCid ?? cid.value
+          : cid.value;
       final index = episodes.indexWhere((e) => e.cid == targetCid);
 
       showDesignBottomSheet(

@@ -57,7 +57,18 @@ class AgentProxyService {
   StreamSubscription<String>? _stdoutSub;
   StreamSubscription<String>? _stderrSub;
   Timer? _overviewTimer;
-  bool _reloadingCore = false;
+  Future<void> _lifecycle = Future.value();
+
+  // Serialize start, stop and configuration writes. A failed update must not
+  // poison subsequent requests, including an explicit stop during startup.
+  Future<T> _serialize<T>(Future<T> Function() operation) {
+    final result = _lifecycle.then((_) => operation());
+    _lifecycle = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return result;
+  }
 
   String get _baseDir {
     final support = appSupportDirPath.isNotEmpty
@@ -75,20 +86,19 @@ class AgentProxyService {
       isRunning.value ? runtimeMixedPort.value : config.value.mixedPort;
   int get effectiveSocksPort =>
       isRunning.value ? runtimeSocksPort.value : config.value.socksPort;
-  int get effectiveControllerPort =>
-      isRunning.value ? runtimeControllerPort.value : config.value.controllerPort;
+  int get effectiveControllerPort => isRunning.value
+      ? runtimeControllerPort.value
+      : config.value.controllerPort;
   int get effectiveDnsPort =>
       isRunning.value ? runtimeDnsPort.value : config.value.dns.listenPort;
 
-  String? get activeHttpProxyUrl =>
-      (isEnabled && isRunning.value)
-          ? 'http://127.0.0.1:$effectiveMixedPort'
-          : null;
+  String? get activeHttpProxyUrl => (isEnabled && isRunning.value)
+      ? 'http://127.0.0.1:$effectiveMixedPort'
+      : null;
 
-  String? get activeSocksProxyUrl =>
-      (isEnabled && isRunning.value)
-          ? 'socks5://127.0.0.1:$effectiveSocksPort'
-          : null;
+  String? get activeSocksProxyUrl => (isEnabled && isRunning.value)
+      ? 'socks5://127.0.0.1:$effectiveSocksPort'
+      : null;
 
   Map<String, String> envVarsForSubprocess({
     bool forLinuxContainer = false,
@@ -133,10 +143,10 @@ class AgentProxyService {
         ? host.substring(1, host.length - 1)
         : host;
     final hostAddr = InternetAddress.tryParse(cleanHost);
-    final netAddr = InternetAddress.tryParse(cidr.substring(0, slashIdx).trim());
-    if (hostAddr == null ||
-        netAddr == null ||
-        hostAddr.type != netAddr.type) {
+    final netAddr = InternetAddress.tryParse(
+      cidr.substring(0, slashIdx).trim(),
+    );
+    if (hostAddr == null || netAddr == null || hostAddr.type != netAddr.type) {
       return false;
     }
     final hBytes = hostAddr.rawAddress;
@@ -163,10 +173,11 @@ class AgentProxyService {
   ) => _matchesBypassHost(rawHost, bypassDomains);
 
   static bool _matchesBypassHost(String rawHost, List<String> bypassDomains) {
-    final host = rawHost.toLowerCase().trim();
+    final host = rawHost.toLowerCase().trim().replaceFirst(RegExp(r'\.$'), '');
     if (host.isEmpty ||
         host == 'localhost' ||
-        host == '127.0.0.1' ||
+        host.endsWith('.localhost') ||
+        InternetAddress.tryParse(host)?.isLoopback == true ||
         host == '::1') {
       return true;
     }
@@ -212,7 +223,8 @@ class AgentProxyService {
         !_matchesBypassHost(uri.host, cfg.bypassDomains)) {
       return 'PROXY ${Pref.systemProxyHost}:${Pref.systemProxyPort}';
     }
-    if (cfg.advanced.bypassHostSystemProxy || (cfg.enabled && isRunning.value)) {
+    if (cfg.advanced.bypassHostSystemProxy ||
+        (cfg.enabled && isRunning.value)) {
       return 'DIRECT';
     }
     return 'DIRECT';
@@ -249,20 +261,11 @@ class AgentProxyService {
     bool forLinuxContainer = false,
     bool forMcp = false,
   }) {
-    final dio = Dio(options);
-    final cfg = config.value;
-    final scopeEnabled = forLinuxContainer
-        ? cfg.applyToLinuxContainer
-        : (forMcp ? cfg.applyToMcp : cfg.applyToAiAgent);
-    if ((cfg.enabled && isRunning.value && scopeEnabled) ||
-        cfg.advanced.bypassHostSystemProxy) {
-      return attachDynamicProxyAdapter(
-        dio,
-        forLinuxContainer: forLinuxContainer,
-        forMcp: forMcp,
-      );
-    }
-    return dio;
+    return attachDynamicProxyAdapter(
+      Dio(options),
+      forLinuxContainer: forLinuxContainer,
+      forMcp: forMcp,
+    );
   }
 
   void _loadFromStorage() {
@@ -315,48 +318,46 @@ class AgentProxyService {
   }
 
   Future<void> setEnabled(bool enabled) async {
-    if (!enabled && isRunning.value) {
+    if (!enabled) {
       await stopProxy();
     }
     final next = config.value.copyWith(enabled: enabled);
     await _saveConfig(next);
     statusMessage.value = enabled
-        ? (next.activeInstalledCore != null ? '已就绪 · 可点击启动代理' : '已启用 · 需先下载代理内核')
+        ? (next.activeInstalledCore != null
+              ? '已就绪 · 可点击启动代理'
+              : '已启用 · 需先下载代理内核')
         : '未启用（默认关闭）';
   }
 
-  Future<void> _reloadRunningCore({bool allowRestart = true}) async {
-    if (!isRunning.value || _reloadingCore) return;
-    final confFile = await _writeRuntimeConfigFile(
-      mixedPort: runtimeMixedPort.value,
-      socksPort: runtimeSocksPort.value,
-      controllerPort: runtimeControllerPort.value,
-      dnsPort: runtimeDnsPort.value,
-    );
-    final cfg = config.value;
-    if (cfg.activeCore.usesMihomoEngine) {
-      try {
-        final resp = await _controllerDio().put<dynamic>(
-          '/configs',
-          queryParameters: {'force': true},
-          data: {'path': confFile.path, 'payload': ''},
+  Future<void> _reloadRunningCore({bool allowRestart = true}) =>
+      _serialize(() async {
+        if (!isRunning.value) return;
+        final confFile = await _writeRuntimeConfigFile(
+          mixedPort: runtimeMixedPort.value,
+          socksPort: runtimeSocksPort.value,
+          controllerPort: runtimeControllerPort.value,
+          dnsPort: runtimeDnsPort.value,
         );
-        if ((resp.statusCode ?? 500) < 300) {
-          _appendLog('已热重载 ${cfg.activeCore.label} 运行配置');
-          unawaited(fetchControllerOverview());
-          return;
+        final cfg = config.value;
+        if (cfg.activeCore.usesMihomoEngine) {
+          try {
+            final resp = await _controllerDio().put<dynamic>(
+              '/configs',
+              queryParameters: {'force': true},
+              data: {'path': confFile.path, 'payload': ''},
+            );
+            if ((resp.statusCode ?? 500) < 300) {
+              _appendLog('已热重载 ${cfg.activeCore.label} 运行配置');
+              unawaited(fetchControllerOverview());
+              return;
+            }
+          } catch (_) {}
         }
-      } catch (_) {}
-    }
-    if (allowRestart && (_desktopProcess != null || Platform.isAndroid)) {
-      _reloadingCore = true;
-      try {
-        await startProxy();
-      } finally {
-        _reloadingCore = false;
-      }
-    }
-  }
+        if (allowRestart && (_desktopProcess != null || Platform.isAndroid)) {
+          await _startProxy();
+        }
+      });
 
   Future<void> updateConfig(
     AgentProxyConfig Function(AgentProxyConfig current) updater,
@@ -441,7 +442,9 @@ class AgentProxyService {
         ),
       ],
       'arm64' => [
-        RegExp(r'(amd64|x86_64|x64|win64|armv7|armv6|armv5|arm32|386|mips|riscv|loong)'),
+        RegExp(
+          r'(amd64|x86_64|x64|win64|armv7|armv6|armv5|arm32|386|mips|riscv|loong)',
+        ),
       ],
       'armv7' => [RegExp(r'(arm64|aarch64|amd64|x86_64|x64|386|mips|riscv)')],
       '386' => [RegExp(r'(arm64|aarch64|amd64|x86_64|x64|win64|64|armv)')],
@@ -773,7 +776,9 @@ class AgentProxyService {
     try {
       final check = await checkCoreUpdate(core, archOverride: targetArch);
       final info = check.info;
-      if (info == null || info.downloadUrl.isEmpty || info.downloadUrl.contains('/releases/tag/')) {
+      if (info == null ||
+          info.downloadUrl.isEmpty ||
+          info.downloadUrl.contains('/releases/tag/')) {
         statusMessage.value =
             '未匹配到适配 ${_currentTargetOsToken()}/$targetArch 的内核二进制资产: ${check.error ?? info?.assetName ?? "请尝试切换架构或镜像"}';
         _appendLog(statusMessage.value);
@@ -800,10 +805,12 @@ class AgentProxyService {
       );
 
       if (archiveFile.existsSync() && archiveFile.lengthSync() < 64 * 1024) {
-        final head = utf8.decode(
-          await archiveFile.openRead(0, 64).expand((x) => x).toList(),
-          allowMalformed: true,
-        ).trimLeft();
+        final head = utf8
+            .decode(
+              await archiveFile.openRead(0, 64).expand((x) => x).toList(),
+              allowMalformed: true,
+            )
+            .trimLeft();
         if (head.startsWith('<') || head.startsWith('{')) {
           throw StateError('下载内容非有效内核二进制（镜像限流或返回错误页面）');
         }
@@ -994,7 +1001,8 @@ class AgentProxyService {
     int total = 0;
     int expire = 0;
 
-    final isUrl = trimmed.startsWith('http://') || trimmed.startsWith('https://');
+    final isUrl =
+        trimmed.startsWith('http://') || trimmed.startsWith('https://');
     if (isUrl) {
       try {
         final fetched = await _fetchSubscriptionText(trimmed);
@@ -1096,7 +1104,10 @@ class AgentProxyService {
     final sub = cfg.subscriptions[subIdx];
     try {
       final fetched = await _fetchSubscriptionText(sub.url);
-      final parsed = parseSubscriptionContent(fetched.body, subscriptionId: subId);
+      final parsed = parseSubscriptionContent(
+        fetched.body,
+        subscriptionId: subId,
+      );
       if (parsed.isEmpty) {
         return (ok: false, count: 0, message: '${sub.name}: 未解析到节点');
       }
@@ -1127,7 +1138,9 @@ class AgentProxyService {
         totalBytes: fetched.total,
         expireTimestamp: fetched.expire,
       );
-      await _saveConfig(cfg.copyWith(subscriptions: nextSubs, nodes: nextNodes));
+      await _saveConfig(
+        cfg.copyWith(subscriptions: nextSubs, nodes: nextNodes),
+      );
       await _reloadRunningCore(allowRestart: true);
       return (
         ok: true,
@@ -1153,14 +1166,16 @@ class AgentProxyService {
     return (updatedSubs: okCount, totalNodes: nodesCount);
   }
 
-  Future<void> deleteSubscription(String subId, {bool removeNodes = true}) async {
+  Future<void> deleteSubscription(
+    String subId, {
+    bool removeNodes = true,
+  }) async {
     final cfg = config.value;
     final nextSubs = cfg.subscriptions.where((s) => s.id != subId).toList();
     final nextNodes = removeNodes
         ? cfg.nodes.where((n) => n.subscriptionId != subId).toList()
         : cfg.nodes;
-    final nextActive =
-        nextNodes.any((n) => n.id == cfg.activeNodeId)
+    final nextActive = nextNodes.any((n) => n.id == cfg.activeNodeId)
         ? cfg.activeNodeId
         : nextNodes.firstOrNull?.id;
     await _saveConfig(
@@ -1228,8 +1243,7 @@ class AgentProxyService {
               int.tryParse('${kv['port'] ?? kv['server_port'] ?? ''}') ?? 0;
           final typeTok = '${kv['type'] ?? ''}'.trim();
           if (server.isNotEmpty && port > 0 && typeTok.isNotEmpty) {
-            final nodeName =
-                '${kv['name'] ?? kv['tag'] ?? ''}'.trim();
+            final nodeName = '${kv['name'] ?? kv['tag'] ?? ''}'.trim();
             nodes.add(
               ProxyNode(
                 id: '${subscriptionId}_json_${seq++}',
@@ -1277,7 +1291,9 @@ class AgentProxyService {
         startSeq: seq,
       );
       if (blockNodes.isNotEmpty) {
-        final seen = nodes.map((e) => '${e.name}|${e.server}:${e.port}').toSet();
+        final seen = nodes
+            .map((e) => '${e.name}|${e.server}:${e.port}')
+            .toSet();
         for (final bn in blockNodes) {
           if (seen.add('${bn.name}|${bn.server}:${bn.port}')) {
             nodes.add(bn);
@@ -1289,7 +1305,8 @@ class AgentProxyService {
     // 2) 逐行解析标准化分享链接
     for (final rawLine in const LineSplitter().convert(content)) {
       final line = rawLine.trim();
-      if (line.isEmpty || line.startsWith('#') || !line.contains('://')) continue;
+      if (line.isEmpty || line.startsWith('#') || !line.contains('://'))
+        continue;
       final node = _parseSingleUri(
         line,
         id: '${subscriptionId}_uri_${seq++}',
@@ -1366,7 +1383,10 @@ class AgentProxyService {
       } else if (ch == '"' || ch == "'") {
         quote = ch;
       } else if (ch == '#' && (i == 0 || s[i - 1] == ' ' || s[i - 1] == '\t')) {
-        return s.substring(0, i).trim().replaceAll(RegExp(r'''^['"]|['"]$'''), '');
+        return s
+            .substring(0, i)
+            .trim()
+            .replaceAll(RegExp(r'''^['"]|['"]$'''), '');
       }
     }
     return s.replaceAll(RegExp(r'''^['"]|['"]$'''), '');
@@ -1510,7 +1530,9 @@ class AgentProxyService {
           activeListKey != null &&
           indent >= activeListIndent) {
         final targetMap = mapStack.isEmpty ? cur! : mapStack.last.map;
-        final existingList = (targetMap[activeListKey!] as List?)?.cast<dynamic>() ?? <dynamic>[];
+        final existingList =
+            (targetMap[activeListKey!] as List?)?.cast<dynamic>() ??
+            <dynamic>[];
         existingList.add(_parseYamlScalarOrFlow(stripped.substring(2)));
         targetMap[activeListKey!] = existingList;
         continue;
@@ -1572,7 +1594,9 @@ class AgentProxyService {
       if (close <= 1) return null;
       final host = trimmed.substring(1, close);
       final rest = trimmed.substring(close + 1);
-      final port = rest.startsWith(':') ? (int.tryParse(rest.substring(1)) ?? 0) : 0;
+      final port = rest.startsWith(':')
+          ? (int.tryParse(rest.substring(1)) ?? 0)
+          : 0;
       if (port <= 0) return null;
       return (server: host, port: port);
     }
@@ -1591,7 +1615,9 @@ class AgentProxyService {
   }) {
     final lower = rawUri.toLowerCase();
     if (lower.startsWith('vmess://')) {
-      final payload = _tryDecodeBase64Utf8(rawUri.substring(8).split('#').first);
+      final payload = _tryDecodeBase64Utf8(
+        rawUri.substring(8).split('#').first,
+      );
       if (payload != null) {
         try {
           final m = (jsonDecode(payload) as Map).cast<String, dynamic>();
@@ -1705,8 +1731,7 @@ class AgentProxyService {
         final decodedUser =
             _tryDecodeBase64Utf8(uri.userInfo) ??
             _tryDecodeBase64Utf8(unescapedUserInfo);
-        final effectiveUser =
-            (decodedUser != null && decodedUser.contains(':'))
+        final effectiveUser = (decodedUser != null && decodedUser.contains(':'))
             ? decodedUser
             : unescapedUserInfo;
         final idx = effectiveUser.indexOf(':');
@@ -1745,8 +1770,8 @@ class AgentProxyService {
     try {
       final cleaned = input.replaceAll(RegExp(r'\s+'), '');
       final pad = (4 - cleaned.length % 4) % 4;
-      final normalized = cleaned.replaceAll('-', '+').replaceAll('_', '/') +
-          ('=' * pad);
+      final normalized =
+          cleaned.replaceAll('-', '+').replaceAll('_', '/') + ('=' * pad);
       return utf8.decode(base64Decode(normalized));
     } catch (_) {
       return null;
@@ -1755,7 +1780,9 @@ class AgentProxyService {
 
   Future<void> toggleNodeWhitelist(String nodeId) async {
     final nextNodes = config.value.nodes
-        .map((n) => n.id == nodeId ? n.copyWith(whitelisted: !n.whitelisted) : n)
+        .map(
+          (n) => n.id == nodeId ? n.copyWith(whitelisted: !n.whitelisted) : n,
+        )
         .toList();
     var nextCfg = config.value.copyWith(nodes: nextNodes);
     final selected = nextCfg.activeNode;
@@ -1841,7 +1868,9 @@ class AgentProxyService {
 
     switch (presetKey) {
       case 'reset':
-        await updateConfig((c) => c.copyWith(rules: AgentProxyConfig.defaultRules));
+        await updateConfig(
+          (c) => c.copyWith(rules: AgentProxyConfig.defaultRules),
+        );
         return;
       case 'ai_pack':
         upsertAll(const [
@@ -1925,8 +1954,7 @@ class AgentProxyService {
   }
 
   Future<void> removeRuleProvider(String id) async {
-    final list =
-        config.value.ruleProviders.where((e) => e.id != id).toList();
+    final list = config.value.ruleProviders.where((e) => e.id != id).toList();
     await updateConfig((c) => c.copyWith(ruleProviders: list));
   }
 
@@ -2098,8 +2126,7 @@ class AgentProxyService {
         }
       }
       if (dns.fallback.isNotEmpty) {
-        buf
-          ..writeln('  fallback:');
+        buf..writeln('  fallback:');
         for (final d in dns.fallback) {
           buf.writeln(
             '    - "${pool.isNotEmpty ? _withMihomoDnsDetour(d, 'PROXY') : d}"',
@@ -2194,8 +2221,9 @@ class AgentProxyService {
         }
       }
 
-      final enabledProviders =
-          cfg.ruleProviders.where((p) => p.enabled).toList();
+      final enabledProviders = cfg.ruleProviders
+          .where((p) => p.enabled)
+          .toList();
       if (enabledProviders.isNotEmpty) {
         buf.writeln('rule-providers:');
         for (final rp in enabledProviders) {
@@ -2232,15 +2260,17 @@ class AgentProxyService {
         buf.writeln('  - ${r.toClashRuleLine()}');
       }
       for (final rp in enabledProviders) {
-        final target = rp.name.contains('reject') ? 'REJECT' : (rp.name.contains('cn') ? 'DIRECT' : 'PROXY');
+        final target = rp.name.contains('reject')
+            ? 'REJECT'
+            : (rp.name.contains('cn') ? 'DIRECT' : 'PROXY');
         buf.writeln('  - RULE-SET,${rp.name},$target');
       }
       final effectiveGroup =
           (pool.isEmpty ||
-                  (cfg.activeGroupName == 'AUTO' && !adv.enableAutoGroup) ||
-                  (cfg.activeGroupName == 'FALLBACK' && !adv.enableFallbackGroup))
-              ? 'PROXY'
-              : cfg.activeGroupName;
+              (cfg.activeGroupName == 'AUTO' && !adv.enableAutoGroup) ||
+              (cfg.activeGroupName == 'FALLBACK' && !adv.enableFallbackGroup))
+          ? 'PROXY'
+          : cfg.activeGroupName;
       buf.writeln(
         cfg.routingMode == ProxyRoutingMode.direct
             ? '  - MATCH,DIRECT'
@@ -2265,7 +2295,10 @@ class AgentProxyService {
       final bypassSuffixes = <String>[];
       for (final b in cfg.bypassDomains) {
         if (b.contains('/')) {
-          singRules.add({'ip_cidr': [b], 'outbound': 'direct'});
+          singRules.add({
+            'ip_cidr': [b],
+            'outbound': 'direct',
+          });
         } else {
           final dom = b.replaceFirst(RegExp(r'^(\*\.|\+\.)'), '').trim();
           if (dom.isNotEmpty) {
@@ -2292,36 +2325,81 @@ class AgentProxyService {
         };
         switch (r.type) {
           case ProxyRuleType.domainSuffix:
-            singRules.add(withAction({'domain_suffix': [r.pattern]}));
+            singRules.add(
+              withAction({
+                'domain_suffix': [r.pattern],
+              }),
+            );
           case ProxyRuleType.domainKeyword:
-            singRules.add(withAction({'domain_keyword': [r.pattern]}));
+            singRules.add(
+              withAction({
+                'domain_keyword': [r.pattern],
+              }),
+            );
           case ProxyRuleType.domain:
-            singRules.add(withAction({'domain': [r.pattern]}));
+            singRules.add(
+              withAction({
+                'domain': [r.pattern],
+              }),
+            );
           case ProxyRuleType.domainRegex:
-            singRules.add(withAction({'domain_regex': [r.pattern]}));
+            singRules.add(
+              withAction({
+                'domain_regex': [r.pattern],
+              }),
+            );
           case ProxyRuleType.geosite:
             final rsTag = 'geosite-${r.pattern}';
             usedRuleSets.add(rsTag);
-            singRules.add(withAction({'rule_set': [rsTag]}));
+            singRules.add(
+              withAction({
+                'rule_set': [rsTag],
+              }),
+            );
           case ProxyRuleType.geoip:
             final rsTag = 'geoip-${r.pattern.toLowerCase()}';
             usedRuleSets.add(rsTag);
-            singRules.add(withAction({'rule_set': [rsTag]}));
+            singRules.add(
+              withAction({
+                'rule_set': [rsTag],
+              }),
+            );
           case ProxyRuleType.ipCidr || ProxyRuleType.ipCidr6:
-            singRules.add(withAction({'ip_cidr': [r.pattern]}));
+            singRules.add(
+              withAction({
+                'ip_cidr': [r.pattern],
+              }),
+            );
           case ProxyRuleType.dstPort:
             final pNum = int.tryParse(r.pattern);
-            if (pNum != null) singRules.add(withAction({'port': [pNum]}));
+            if (pNum != null)
+              singRules.add(
+                withAction({
+                  'port': [pNum],
+                }),
+              );
           case ProxyRuleType.srcPort:
             final pNum = int.tryParse(r.pattern);
             if (pNum != null) {
-              singRules.add(withAction({'source_port': [pNum]}));
+              singRules.add(
+                withAction({
+                  'source_port': [pNum],
+                }),
+              );
             }
           case ProxyRuleType.processName:
-            singRules.add(withAction({'process_name': [r.pattern]}));
+            singRules.add(
+              withAction({
+                'process_name': [r.pattern],
+              }),
+            );
           case ProxyRuleType.ruleSet:
             usedRuleSets.add(r.pattern);
-            singRules.add(withAction({'rule_set': [r.pattern]}));
+            singRules.add(
+              withAction({
+                'rule_set': [r.pattern],
+              }),
+            );
         }
       }
 
@@ -2405,7 +2483,8 @@ class AgentProxyService {
               },
               _buildSingBoxDnsServer(
                 'local-dns',
-                dns.nameserver.firstOrNull ?? 'https://dns.alidns.com/dns-query',
+                dns.nameserver.firstOrNull ??
+                    'https://dns.alidns.com/dns-query',
                 domainResolver: 'bootstrap-dns',
               ),
               _buildSingBoxDnsServer(
@@ -2458,7 +2537,9 @@ class AgentProxyService {
         'route': {
           'rules': singRules,
           if (ruleSetDefs.isNotEmpty) 'rule_set': ruleSetDefs,
-          'final': cfg.routingMode == ProxyRoutingMode.direct ? 'direct' : 'proxy',
+          'final': cfg.routingMode == ProxyRoutingMode.direct
+              ? 'direct'
+              : 'proxy',
           'auto_detect_interface': true,
           if (dns.enable) 'default_domain_resolver': 'local-dns',
         },
@@ -2706,7 +2787,8 @@ class AgentProxyService {
     }
 
     final sec = strParam(['security', 'tls'])?.toLowerCase() ?? '';
-    final enableTls = sec == 'tls' ||
+    final enableTls =
+        sec == 'tls' ||
         sec == 'reality' ||
         boolParam(['tls']) ||
         n.protocol == ProxyProtocol.trojan ||
@@ -2731,11 +2813,15 @@ class AgentProxyService {
           boolParam(['skip-cert-verify', 'allowInsecure', 'insecure'])) {
         fields.add('skip-cert-verify: true');
       }
-      final fp = strParam(['fp', 'client-fingerprint']) ?? adv.globalClientFingerprint;
+      final fp =
+          strParam(['fp', 'client-fingerprint']) ?? adv.globalClientFingerprint;
       if (fp.isNotEmpty) fields.add('client-fingerprint: ${_yamlQuoted(fp)}');
       final rawAlpn = pMap['alpn'];
       final alpnItems = rawAlpn is List
-          ? rawAlpn.map((e) => _yamlQuoted('$e'.trim())).where((e) => e != '""').join(', ')
+          ? rawAlpn
+                .map((e) => _yamlQuoted('$e'.trim()))
+                .where((e) => e != '""')
+                .join(', ')
           : (strParam(['alpn']) ?? '')
                 .split(',')
                 .map((e) => _yamlQuoted(e.trim()))
@@ -2744,7 +2830,9 @@ class AgentProxyService {
       if (alpnItems.isNotEmpty) fields.add('alpn: [$alpnItems]');
     }
 
-    if (sec == 'reality' || pMap['reality-opts'] is Map || strParam(['pbk']) != null) {
+    if (sec == 'reality' ||
+        pMap['reality-opts'] is Map ||
+        strParam(['pbk']) != null) {
       final ro = pMap['reality-opts'] is Map
           ? (pMap['reality-opts'] as Map).cast<String, dynamic>()
           : const <String, dynamic>{};
@@ -2874,15 +2962,18 @@ class AgentProxyService {
     }
 
     final sec = strParam(['security', 'tls'])?.toLowerCase() ?? '';
-    final pbk = strParam(['pbk']) ??
+    final pbk =
+        strParam(['pbk']) ??
         (pMap['reality-opts'] is Map
             ? (pMap['reality-opts'] as Map)['public-key']?.toString()
             : null);
-    final sid = strParam(['sid']) ??
+    final sid =
+        strParam(['sid']) ??
         (pMap['reality-opts'] is Map
             ? (pMap['reality-opts'] as Map)['short-id']?.toString() ?? ''
             : '');
-    final tlsEnabled = sec == 'tls' ||
+    final tlsEnabled =
+        sec == 'tls' ||
         sec == 'reality' ||
         pbk != null ||
         boolParam(['tls']) ||
@@ -2929,7 +3020,9 @@ class AgentProxyService {
           : const <String, dynamic>{};
       final headerHost =
           strParam(['host']) ??
-          (wo['headers'] is Map ? (wo['headers'] as Map)['Host']?.toString() : null);
+          (wo['headers'] is Map
+              ? (wo['headers'] as Map)['Host']?.toString()
+              : null);
       out['transport'] = {
         'type': 'ws',
         'path': strParam(['path']) ?? wo['path']?.toString() ?? '/',
@@ -2970,18 +3063,22 @@ class AgentProxyService {
       return s == 'true' || s == '1';
     }
 
-    final rawSec = pMap['security']?.toString().toLowerCase() ??
+    final rawSec =
+        pMap['security']?.toString().toLowerCase() ??
         (xrayBool('tls') ? 'tls' : '');
     final sec = pbk.isNotEmpty ? 'reality' : rawSec;
-    final net = pMap['type']?.toString().toLowerCase() ??
+    final net =
+        pMap['type']?.toString().toLowerCase() ??
         pMap['network']?.toString().toLowerCase() ??
         pMap['net']?.toString().toLowerCase() ??
         'tcp';
-    final sni = pMap['sni']?.toString() ??
+    final sni =
+        pMap['sni']?.toString() ??
         pMap['servername']?.toString() ??
         pMap['host']?.toString() ??
         '';
-    final fp = pMap['fp']?.toString() ??
+    final fp =
+        pMap['fp']?.toString() ??
         pMap['client-fingerprint']?.toString() ??
         adv.globalClientFingerprint;
     final wo = pMap['ws-opts'] is Map
@@ -2996,7 +3093,8 @@ class AgentProxyService {
           ? 'socks'
           : (n.protocol == ProxyProtocol.ss ? 'shadowsocks' : n.protocol.name),
       'settings': {
-        if (n.protocol == ProxyProtocol.vless || n.protocol == ProxyProtocol.vmess)
+        if (n.protocol == ProxyProtocol.vless ||
+            n.protocol == ProxyProtocol.vmess)
           'vnext': [
             {
               'address': n.server,
@@ -3051,12 +3149,11 @@ class AgentProxyService {
             final woHeaders = wo['headers'] is Map
                 ? (wo['headers'] as Map).cast<String, dynamic>()
                 : const <String, dynamic>{};
-            final hostHdr =
-                (pMap['host']?.toString() ?? '').trim().isNotEmpty
-                    ? pMap['host'].toString().trim()
-                    : (woHeaders['Host']?.toString().trim() ??
-                          woHeaders['host']?.toString().trim() ??
-                          '');
+            final hostHdr = (pMap['host']?.toString() ?? '').trim().isNotEmpty
+                ? pMap['host'].toString().trim()
+                : (woHeaders['Host']?.toString().trim() ??
+                      woHeaders['host']?.toString().trim() ??
+                      '');
             return {
               'path': pMap['path']?.toString() ?? wo['path']?.toString() ?? '/',
               if (hostHdr.isNotEmpty) 'headers': {'Host': hostHdr},
@@ -3178,12 +3275,12 @@ class AgentProxyService {
 
   static Future<bool> _waitForLocalPortListening(
     int port,
-    Process proc, {
+    Process? proc, {
     Duration timeout = const Duration(seconds: 25),
     VoidCallback? onPoll,
   }) async {
     var exited = false;
-    unawaited(proc.exitCode.then((_) => exited = true));
+    if (proc != null) unawaited(proc.exitCode.then((_) => exited = true));
     final deadline = DateTime.now().add(timeout);
     while (DateTime.now().isBefore(deadline)) {
       if (exited) return false;
@@ -3216,12 +3313,22 @@ class AgentProxyService {
       final isElf =
           hdr[0] == 0x7F && hdr[1] == 0x45 && hdr[2] == 0x4C && hdr[3] == 0x46;
       final isMachO =
-          (hdr[0] == 0xFE && hdr[1] == 0xED && hdr[2] == 0xFA &&
+          (hdr[0] == 0xFE &&
+              hdr[1] == 0xED &&
+              hdr[2] == 0xFA &&
               (hdr[3] == 0xCE || hdr[3] == 0xCF)) ||
-          (hdr[3] == 0xFE && hdr[2] == 0xED && hdr[1] == 0xFA &&
+          (hdr[3] == 0xFE &&
+              hdr[2] == 0xED &&
+              hdr[1] == 0xFA &&
               (hdr[0] == 0xCE || hdr[0] == 0xCF)) ||
-          (hdr[0] == 0xCA && hdr[1] == 0xFE && hdr[2] == 0xBA && hdr[3] == 0xBE) ||
-          (hdr[0] == 0xBE && hdr[1] == 0xBA && hdr[2] == 0xFE && hdr[3] == 0xCA);
+          (hdr[0] == 0xCA &&
+              hdr[1] == 0xFE &&
+              hdr[2] == 0xBA &&
+              hdr[3] == 0xBE) ||
+          (hdr[0] == 0xBE &&
+              hdr[1] == 0xBA &&
+              hdr[2] == 0xFE &&
+              hdr[3] == 0xCA);
 
       if (Platform.isWindows) {
         if (isMachO || isElf) {
@@ -3259,7 +3366,9 @@ class AgentProxyService {
   }
 
   /// 启动内置隔离环境代理内核
-  Future<({bool ok, String message})> startProxy() async {
+  Future<({bool ok, String message})> startProxy() => _serialize(_startProxy);
+
+  Future<({bool ok, String message})> _startProxy() async {
     var cfg = config.value;
     if (!cfg.enabled) {
       return (ok: false, message: '代理总开关当前处于关闭状态，请先开启后再启动');
@@ -3273,7 +3382,10 @@ class AgentProxyService {
     }
     var installed = cfg.activeInstalledCore;
     if (installed == null || installed.binaryPath.isEmpty) {
-      return (ok: false, message: '尚未下载 ${cfg.activeCore.label} 内核，请先从 GitHub 下载');
+      return (
+        ok: false,
+        message: '尚未下载 ${cfg.activeCore.label} 内核，请先从 GitHub 下载',
+      );
     }
     if (cfg.onlyWhitelistedNodes && cfg.effectiveSelectableNodes.isEmpty) {
       return (ok: false, message: '已开启「仅白名单节点」，当前没有符合白名单条件的可用节点');
@@ -3302,7 +3414,7 @@ class AgentProxyService {
       }
     }
 
-    await stopProxy();
+    await _stopProxy();
 
     final ports = await resolveIsolatedPorts(cfg);
     runtimeMixedPort.value = ports.mixed;
@@ -3350,8 +3462,9 @@ class AgentProxyService {
             }) ??
             false;
         try {
-          final nativeLogs =
-              await _channel.invokeMethod<List<dynamic>>('getProxyLogs');
+          final nativeLogs = await _channel.invokeMethod<List<dynamic>>(
+            'getProxyLogs',
+          );
           if (nativeLogs != null) {
             for (final line in nativeLogs) {
               _appendLog('$line');
@@ -3361,8 +3474,12 @@ class AgentProxyService {
         if (!started) {
           isRunning.value = false;
           final tail = runtimeLogs.isNotEmpty ? ' · ${runtimeLogs.last}' : '';
-          statusMessage.value =
-              'Android 内核启动失败（请确认 CPU 架构匹配且系统允许执行）$tail';
+          statusMessage.value = 'Android 内核启动失败（请确认 CPU 架构匹配且系统允许执行）$tail';
+          return (ok: false, message: statusMessage.value);
+        }
+        if (!await _waitForLocalPortListening(ports.mixed, null)) {
+          await _stopProxy();
+          statusMessage.value = 'Android 代理未能在本机端口 ${ports.mixed} 就绪';
           return (ok: false, message: statusMessage.value);
         }
         isRunning.value = true;
@@ -3464,7 +3581,7 @@ class AgentProxyService {
       _startOverviewPolling();
       return (ok: true, message: statusMessage.value);
     } catch (e) {
-      isRunning.value = false;
+      await _stopProxy();
       final concise = e is ProcessException
           ? '无法执行内核进程 (${e.message.trim()})'
           : '$e'.split('\n').first;
@@ -3474,7 +3591,10 @@ class AgentProxyService {
     }
   }
 
-  Future<void> stopProxy() async {
+  Future<void> stopProxy() => _serialize(_stopProxy);
+
+  Future<void> _stopProxy() async {
+    isRunning.value = false;
     _overviewTimer?.cancel();
     _overviewTimer = null;
     await _stdoutSub?.cancel();

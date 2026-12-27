@@ -220,12 +220,8 @@ class _StandardBottomSheetState
         child: child,
       );
     }
-    return AnimatedBuilder(
-      animation: widget.animationController,
-      builder: (context, child) => Opacity(
-        opacity: widget.animationController.value,
-        child: child,
-      ),
+    return FadeTransition(
+      opacity: widget.animationController,
       child: child,
     );
   }

@@ -118,6 +118,14 @@ class _SuperChatCardState extends State<SuperChatCard> {
         ),
         PopupMenuItem(
           height: 38,
+          onTap: () => Utils.copyText(item.message),
+          child: const Text(
+            '复制 SC 文本',
+            style: TextStyle(fontSize: 13),
+          ),
+        ),
+        PopupMenuItem(
+          height: 38,
           onTap: () => Utils.copyText(Utils.jsonEncoder.convert(item.toJson())),
           child: const Text(
             '复制 SC 信息',
@@ -232,7 +240,8 @@ Widget _build({
               ),
             ),
     ),
-    padding: const EdgeInsets.all(8),
+    height: _kTopHeight,
+    padding: const EdgeInsets.all(_kTopPadding),
     child: Row(
       spacing: 12,
       children: [
@@ -304,18 +313,21 @@ Widget _build({
   );
 }
 
+const _kAvatarSize = 45.0;
+const _kTopPadding = 8.0;
+const _kTopHeight = _kAvatarSize + 2 * _kTopPadding;
+
 Widget _avatar(String face, String? faceFrame) {
-  const size = 45.0;
   final avatar = NetworkImgLayer(
     src: face,
-    width: size,
-    height: size,
+    width: _kAvatarSize,
+    height: _kAvatarSize,
     type: .avatar,
   );
   if (faceFrame != null && faceFrame.isNotEmpty) {
     const ratio = 1.16;
-    const pendantSize = size * ratio;
-    const offset = ((1 - ratio) * size) / 2;
+    const pendantSize = _kAvatarSize * ratio;
+    const offset = ((1 - ratio) * _kAvatarSize) / 2;
     return Stack(
       clipBehavior: .none,
       alignment: .center,

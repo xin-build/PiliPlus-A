@@ -11,6 +11,7 @@ import 'package:PiliPlus/models_new/live/live_area_list/area_list.dart';
 import 'package:PiliPlus/pages/live_area/controller.dart';
 import 'package:PiliPlus/pages/live_area_detail/view.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:flutter_sortable_wrap/sortable_wrap.dart';
@@ -234,7 +235,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
           return;
         }
 
-        Get.to(
+        pushPage(
           LiveAreaDetailPage(
             areaId: item.id,
             parentAreaId: item.parentId,
@@ -329,7 +330,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
                 return;
               }
 
-              Get.to(
+              pushPage(
                 LiveAreaDetailPage(
                   areaId: item.id,
                   parentAreaId: item.parentId,

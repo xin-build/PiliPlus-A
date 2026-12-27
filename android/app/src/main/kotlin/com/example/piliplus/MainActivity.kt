@@ -36,6 +36,7 @@ class MainActivity : AudioServiceActivity() {
         private const val MULTITASK_WINDOW_CHANNEL = "com.example.piliplus/multitask_window"
     }
 
+    private var videoDestination: MethodChannel.Result? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private var agentRuntimeBridge: AgentRuntimeBridge? = null
     private var multitaskChannel: MethodChannel? = null
@@ -51,6 +52,24 @@ class MainActivity : AudioServiceActivity() {
             MEDIA_EXPORT_CHANNEL
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "createVideoDocument" -> {
+                    if (videoDestination != null) {
+                        result.error("BUSY", "请先完成上一次导出", null)
+                        return@setMethodCallHandler
+                    }
+                    videoDestination = result
+                    try {
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "video/mp4"
+                            putExtra(Intent.EXTRA_TITLE, call.argument<String>("filename") ?: "video.mp4")
+                        }
+                        startActivityForResult(intent, 0x5076)
+                    } catch (e: Exception) {
+                        videoDestination = null
+                        result.error("PICKER", e.message, null)
+                    }
+                }
                 "copyFileToContentUri" -> {
                     val sourcePath = call.argument<String>("sourcePath")
                     val contentUri = call.argument<String>("contentUri")
@@ -134,8 +153,16 @@ class MainActivity : AudioServiceActivity() {
                     "enterSystemPip" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             try {
+                                val args = call.arguments as? Map<*, *>
+                                var width = ((args?.get("width") as? Number)?.toInt() ?: 16).coerceAtLeast(1)
+                                var height = ((args?.get("height") as? Number)?.toInt() ?: 9).coerceAtLeast(1)
+                                val ratio = width.toDouble() / height.toDouble()
+                                if (!ratio.isFinite() || ratio < 0.41841 || ratio > 2.39) {
+                                    if (height > width) { width = 9; height = 16 }
+                                    else { width = 16; height = 9 }
+                                }
                                 val params = PictureInPictureParams.Builder()
-                                    .setAspectRatio(Rational(16, 9))
+                                    .setAspectRatio(Rational(width, height))
                                     .build()
                                 result.success(enterPictureInPictureMode(params))
                             } catch (_: Exception) {
@@ -467,10 +494,11 @@ class MainActivity : AudioServiceActivity() {
         }
         val qzonePkg = if (isPackageInstalled("com.qzone")) "com.qzone" else null
         val cflag = if (channel == "QZONE") "1" else "0"
-        val isOfficialBiliPkg = packageName == "tv.danmaku.bili"
-
-        // 修复：mqqapi 仅在官方包名与签名下调用且统一使用 file_type=news（原 file_type=miniapp + 第三方签名会导致 QQ 长时间转圈卡死）
-        if (qqPkg != null && isOfficialBiliPkg) {
+        // QQ accepts the official share id independently from the caller's
+        // package. Do not disable the protocol just because PiliPlus is a
+        // third-party client; if QQ rejects the card we still fall back to a
+        // normal rich-link share below.
+        if (qqPkg != null) {
             if (!preferWebCard &&
                 channel != "QZONE" &&
                 miniAppPath.isNotEmpty() &&
@@ -480,16 +508,22 @@ class MainActivity : AudioServiceActivity() {
                     append("mqqapi://share/to_fri?file_type=news&src_type=app&version=1")
                     append("&share_id=").append(qqAppId)
                     append("&pkg_name=").append(b64(packageName))
-                    append("&req_type=").append(b64("7"))
-                    append("&cflag=").append(b64(cflag))
+                    // QQ's mini-program extension uses cflag=64 (friend share).
+                    // Keep the SDK's Base64 encoding for the legacy cflag field.
+                    append("&cflag=").append(b64("64"))
                     append("&title=").append(b64(title))
                     append("&description=").append(b64(summary))
                     append("&url=").append(b64(targetUrl))
                     if (imageUrl.isNotEmpty()) append("&image_url=").append(b64(imageUrl))
                     append("&app_name=").append(b64(appName))
-                    append("&mini_program_appid=").append(b64(miniAppId))
-                    append("&mini_program_path=").append(b64(miniAppPath))
-                    append("&mini_program_type=").append(b64("3"))
+                    // QQ's mqqapi parser expects these exact mini-program keys.
+                    append("&mini_appid=").append(Uri.encode(miniAppId))
+                    append("&mini_path=").append(b64(miniAppPath))
+                    append("&mini_type=3")
+                    append("&mini_code64=1")
+                    append("&mini_weburl=").append(b64(targetUrl))
+                    append("&objectlocation=url")
+                    append("&thirdAppDisplayName=").append(b64(appName))
                 }
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(miniUri)).apply {
@@ -499,7 +533,7 @@ class MainActivity : AudioServiceActivity() {
                     result.success(mapOf(
                         "launched" to true,
                         "mode" to "miniapp",
-                        "detail" to "已使用官方小程序卡片拉起 QQ ($qqPkg)"
+                        "detail" to "已尝试 QQ 小程序卡片拉起 ($qqPkg)"
                     ))
                     return
                 } catch (_: Exception) {}
@@ -692,6 +726,8 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
 
+            if (!audioPath.isNullOrEmpty() && muxerAudioTrack < 0) return false
+            if (videoExtractor.sampleTime < 0 || (audioExtractor?.sampleTime ?: 0L) < 0L) return false
             muxer.start()
             muxerStarted = true
 
@@ -812,6 +848,12 @@ class MainActivity : AudioServiceActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == 0x5076) {
+            val pending = videoDestination
+            videoDestination = null
+            pending?.success(if (resultCode == android.app.Activity.RESULT_OK) data?.data?.toString() else null)
+            return
+        }
         if (agentRuntimeBridge?.onActivityResult(requestCode, resultCode) == true) {
             return
         }
@@ -819,6 +861,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        videoDestination?.success(null)
+        videoDestination = null
         agentRuntimeBridge?.dispose()
         agentRuntimeBridge = null
         multitaskChannel = null

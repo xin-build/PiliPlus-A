@@ -23,7 +23,33 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
   late final AnimationController _pulseCtrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
-  )..repeat();
+  );
+
+  void _syncPulseTicker() {
+    final shouldPulse =
+        widget.state.phase == SpeedLockPhase.swipingUp &&
+        !widget.state.isLocked &&
+        !widget.state.isReadyToLock;
+    if (shouldPulse) {
+      if (!_pulseCtrl.isAnimating) {
+        _pulseCtrl.repeat();
+      }
+    } else if (_pulseCtrl.isAnimating) {
+      _pulseCtrl.stop();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncPulseTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant SpeedLockOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncPulseTicker();
+  }
 
   @override
   void dispose() {
@@ -117,32 +143,37 @@ class _SpeedLockOverlayState extends State<SpeedLockOverlay>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AnimatedBuilder(
-              animation: _pulseCtrl,
-              builder: (context, _) {
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (int i = 0; i < arrowCount; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 1),
-                        child: Opacity(
-                          opacity: ready
-                              ? 1.0
-                              : (0.35 +
-                                    0.65 *
-                                        (((_pulseCtrl.value + i * 0.25) % 1.0)
-                                            .clamp(0.0, 1.0))),
+            RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _pulseCtrl,
+                builder: (context, _) {
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (int i = 0; i < arrowCount; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 1),
                           child: Icon(
                             Icons.keyboard_arrow_up_rounded,
                             size: c ? 13 : 16,
-                            color: ready ? cs.onPrimary : Colors.white,
+                            color: ready
+                                ? cs.onPrimary
+                                : Colors.white.withValues(
+                                    alpha:
+                                        (0.35 +
+                                                0.65 *
+                                                    (((_pulseCtrl.value +
+                                                                i * 0.25) %
+                                                            1.0)
+                                                        .clamp(0.0, 1.0)))
+                                            .clamp(0.0, 1.0),
+                                  ),
                           ),
                         ),
-                      ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
             SizedBox(width: c ? 3 : 4),
             Text(

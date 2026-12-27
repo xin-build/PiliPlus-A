@@ -30,14 +30,60 @@ class _SearchResultPageState extends State<SearchResultPage>
   late String _tag;
   late final bool _isFromSearch;
   SSearchController? sSearchController;
-  List<SearchType> get activeValues => SearchType.activeValues;
+  late final activeValues = SearchType.activeValues;
+  late final List<Widget> _panels = activeValues
+      .map(
+        (item) => switch (item) {
+          SearchType.all => SearchAllPanel(
+            key: PageStorageKey('$_tag:${item.name}'),
+            tag: _tag,
+            searchType: item,
+            keyword: _searchResultController.keyword,
+          ),
+          SearchType.video => SearchVideoPanel(
+            key: PageStorageKey('$_tag:${item.name}'),
+            tag: _tag,
+            searchType: item,
+            keyword: _searchResultController.keyword,
+          ),
+          SearchType.media_bangumi ||
+          SearchType.media_ft ||
+          SearchType.media_hk_bangumi => SearchPgcPanel(
+            key: PageStorageKey('$_tag:${item.name}'),
+            tag: _tag,
+            searchType: item,
+            keyword: _searchResultController.keyword,
+          ),
+          SearchType.live_room => SearchLivePanel(
+            key: PageStorageKey('$_tag:${item.name}'),
+            tag: _tag,
+            searchType: item,
+            keyword: _searchResultController.keyword,
+          ),
+          SearchType.bili_user => SearchUserPanel(
+            key: PageStorageKey('$_tag:${item.name}'),
+            tag: _tag,
+            searchType: item,
+            keyword: _searchResultController.keyword,
+          ),
+          SearchType.article => SearchArticlePanel(
+            key: PageStorageKey('$_tag:${item.name}'),
+            tag: _tag,
+            searchType: item,
+            keyword: _searchResultController.keyword,
+          ),
+        },
+      )
+      .toList(growable: false);
 
   @override
   void initState() {
     super.initState();
     final args = RouteScope.argumentsOf(context);
     final params = RouteScope.parametersOf(context);
-    _isFromSearch = args is Map ? (args['fromSearch'] as bool? ?? false) : false;
+    _isFromSearch = args is Map
+        ? (args['fromSearch'] as bool? ?? false)
+        : false;
     _tag = RouteScope.tagOf(
       context,
       DateTime.now().millisecondsSinceEpoch.toString(),
@@ -53,7 +99,7 @@ class _SearchResultPageState extends State<SearchResultPage>
     });
 
     var initIndex = (args is Map ? args['initIndex'] as int? : null) ?? 0;
-    if (initIndex >= activeValues.length) {
+    if (initIndex < 0 || initIndex >= activeValues.length) {
       initIndex = 0;
     }
     _tabController = TabController(
@@ -98,6 +144,7 @@ class _SearchResultPageState extends State<SearchResultPage>
         );
       }
     }
+
     return SimpleScaffold(
       appBar: AppBar(
         titleSpacing: 6,
@@ -137,7 +184,7 @@ class _SearchResultPageState extends State<SearchResultPage>
                     ),
                   )
                   .toList(),
-              onTap: (index) {
+              onSameTabTap: (index) {
                 if (!_tabController.indexIsChanging) {
                   final typeIndex = activeValues[index].index;
                   if (_searchResultController.toTopIndex.value == typeIndex) {
@@ -151,44 +198,7 @@ class _SearchResultPageState extends State<SearchResultPage>
             Expanded(
               child: tabBarView(
                 controller: _tabController,
-                children: activeValues
-                    .map(
-                      (item) => switch (item) {
-                        SearchType.all => SearchAllPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        SearchType.video => SearchVideoPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        SearchType.media_bangumi ||
-                        SearchType.media_ft ||
-                        SearchType.media_hk_bangumi => SearchPgcPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        SearchType.live_room => SearchLivePanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        SearchType.bili_user => SearchUserPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        SearchType.article => SearchArticlePanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                      },
-                    )
-                    .toList(),
+                children: _panels,
               ),
             ),
           ],

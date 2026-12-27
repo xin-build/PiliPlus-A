@@ -23,6 +23,7 @@ class NetworkImgLayer extends StatelessWidget {
     this.fit = .cover,
     this.alignment = .center,
     this.cacheWidth,
+    this.cacheMaxDimension,
     this.gaplessPlayback = false,
   });
 
@@ -38,6 +39,9 @@ class NetworkImgLayer extends StatelessWidget {
   final BoxFit fit;
   final Alignment alignment;
   final bool? cacheWidth;
+
+  /// Caps the decoded bitmap for large ambient/preview images.
+  final int? cacheMaxDimension;
   final bool gaplessPlayback;
 
   static Color? reduceLuxColor = Pref.reduceLuxColor;
@@ -76,6 +80,14 @@ class NetworkImgLayer extends StatelessWidget {
     if (memCacheWidth == null && memCacheHeight == null) {
       memCacheWidth = width.cacheSize(context);
       memCacheHeight = height.cacheSize(context);
+    }
+    final maxDimension = cacheMaxDimension;
+    if (maxDimension != null && maxDimension > 0) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final cap = (maxDimension * dpr).round();
+      if (memCacheWidth != null && memCacheWidth > cap) memCacheWidth = cap;
+      if (memCacheHeight != null && memCacheHeight > cap) memCacheHeight = cap;
+      if (memCacheWidth == null && memCacheHeight == null) memCacheWidth = cap;
     }
     return CachedNetworkImage(
       gaplessPlayback: gaplessPlayback,

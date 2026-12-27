@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:math' show min, max;
 
+import 'package:PiliPlus/common/widgets/multitask/floating_player.dart';
 import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
-import 'package:PiliPlus/models/common/video/in_app_pip_position.dart';
 import 'package:PiliPlus/pages/danmaku/view.dart';
 import 'package:PiliPlus/pages/podcast/view.dart';
 import 'package:PiliPlus/pages/search_trending/view.dart';
 import 'package:PiliPlus/pages/workshop/view.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
-import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/speed_lock_hint.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/speed_lock_arrows.dart';
@@ -22,13 +21,7 @@ import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/gestures.dart'
-    show
-        DragStartBehavior,
-        LongPressGestureRecognizer,
-        PointerScrollEvent,
-        ScaleGestureRecognizer,
-        TapGestureRecognizer;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, HapticFeedback;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -142,7 +135,7 @@ class _MultitaskStage extends StatelessWidget {
               for (int i = 0; i < windows.length; i++)
                 if (!windows[i].isMinimized)
                   if (windows[i].isVideoPip)
-                    _InAppVideoPipFrame(
+                    FloatingPlayer(
                       key: ValueKey('pip_${windows[i].id}'),
                       win: windows[i],
                       isTopMost: i == windows.length - 1,
@@ -173,7 +166,8 @@ class _MultitaskStage extends StatelessWidget {
                 _EdgeDockTrigger(
                   mgr: mgr,
                   viewport: viewport,
-                  badgeCount: docked.length +
+                  badgeCount:
+                      docked.length +
                       windows.length +
                       (BackgroundTaskService.maybeInstance?.activeCount ?? 0),
                 ),
@@ -211,7 +205,11 @@ class _SystemMiniBanner extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             DesignThemeIcon.adapt(
-              Icon(Icons.push_pin_rounded, size: 14, color: cs.onInverseSurface),
+              Icon(
+                Icons.push_pin_rounded,
+                size: 14,
+                color: cs.onInverseSurface,
+              ),
             ),
             const SizedBox(width: 6),
             Text(
@@ -274,7 +272,7 @@ class _SystemMiniBanner extends StatelessWidget {
 }
 
 /// 边缘侧滑停靠触发胶囊（支持垂直拖拽定位与左右甩动贴边吸附）
-class _EdgeDockTrigger extends StatelessWidget {
+class _EdgeDockTrigger extends StatefulWidget {
   const _EdgeDockTrigger({
     required this.mgr,
     required this.viewport,
@@ -286,46 +284,82 @@ class _EdgeDockTrigger extends StatelessWidget {
   final int badgeCount;
 
   @override
+  State<_EdgeDockTrigger> createState() => _EdgeDockTriggerState();
+}
+
+class _EdgeDockTriggerState extends State<_EdgeDockTrigger> {
+  final ValueNotifier<Offset?> _dragDelta = ValueNotifier<Offset?>(null);
+  Offset? _dragStartGlobal;
+  double? _dragStartTop;
+
+  @override
+  void dispose() {
+    _dragDelta.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Obx(() {
+    final mgr = widget.mgr;
+    final viewport = widget.viewport;
+    final badgeCount = widget.badgeCount;
     final cs = Theme.of(context).colorScheme;
     final onRight = mgr.dockTriggerOnRight.value;
     final double top = (viewport.height * mgr.dockTriggerYRatio.value)
         .clamp(76.0, max(76.0, viewport.height - 130.0))
         .toDouble();
 
-    return Positioned(
-      top: top,
-      right: onRight ? 2 : null,
-      left: onRight ? null : 2,
-      child: GestureDetector(
-        key: const Key('multitask_dock_trigger'),
-        onPanUpdate: (d) {
-          final nextY = ((top + d.delta.dy) / viewport.height).clamp(
-            0.14,
-            0.86,
-          );
-          final nextRight = d.globalPosition.dx >= viewport.width * 0.5;
-          mgr.updateDockHandlePosition(
-            yRatio: nextY,
-            onRight: nextRight,
-            persist: false,
-          );
-        },
-        onPanEnd: (_) => mgr.updateDockHandlePosition(
-          yRatio: mgr.dockTriggerYRatio.value,
-          onRight: mgr.dockTriggerOnRight.value,
+    final trigger = GestureDetector(
+      key: const Key('multitask_dock_trigger'),
+      onPanStart: (d) {
+        _dragStartGlobal = d.globalPosition;
+        _dragStartTop = top;
+        _dragDelta.value = Offset.zero;
+      },
+      onPanUpdate: (d) {
+        final startTop = _dragStartTop ?? top;
+        final startGlobal = _dragStartGlobal;
+        if (startGlobal == null) return;
+        final rawDy = d.globalPosition.dy - startGlobal.dy;
+        final clampedTop = (startTop + rawDy).clamp(
+          76.0,
+          max(76.0, viewport.height - 130.0),
+        );
+        _dragDelta.value = Offset(0, clampedTop - startTop);
+      },
+      onPanEnd: (d) {
+        final delta = _dragDelta.value;
+        final startTop = _dragStartTop ?? top;
+        _dragStartGlobal = null;
+        _dragStartTop = null;
+        _dragDelta.value = null;
+        if (delta == null) return;
+        final nextY = ((startTop + delta.dy) / viewport.height).clamp(
+          0.14,
+          0.86,
+        );
+        final nextRight = d.globalPosition.dx >= viewport.width * 0.5;
+        mgr.updateDockHandlePosition(
+          yRatio: nextY,
+          onRight: nextRight,
           persist: true,
-        ),
-        onTap: () => mgr.isDockExpanded.value = true,
-        child: Semantics(
-          label: '多任务停靠区与小窗 (点击展开 / 拖动调位)',
-          button: true,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              width: badgeCount > 0 ? 32 : 28,
-              height: 68,
+        );
+      },
+      onPanCancel: () {
+        _dragStartGlobal = null;
+        _dragStartTop = null;
+        _dragDelta.value = null;
+      },
+      onTap: () => mgr.isDockExpanded.value = true,
+      child: Semantics(
+        label: '多任务停靠区与小窗 (点击展开 / 拖动调位)',
+        button: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: badgeCount > 0 ? 32 : 28,
+            height: 68,
             decoration: BoxDecoration(
               color: cs.surfaceContainerHigh.withValues(alpha: 0.90),
               borderRadius: onRight
@@ -383,17 +417,19 @@ class _EdgeDockTrigger extends StatelessWidget {
                     final progress = bg?.aggregateProgress;
                     return Padding(
                       padding: const EdgeInsets.only(top: 5),
-                      child: SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(
-                          value: (progress != null && progress >= 0)
-                              ? progress
-                              : null,
-                          strokeWidth: 2,
-                          color: cs.primary,
-                          backgroundColor: cs.outlineVariant.withValues(
-                            alpha: 0.35,
+                      child: RepaintBoundary(
+                        child: SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                            value: (progress != null && progress >= 0)
+                                ? progress
+                                : null,
+                            strokeWidth: 2,
+                            color: cs.primary,
+                            backgroundColor: cs.outlineVariant.withValues(
+                              alpha: 0.35,
+                            ),
                           ),
                         ),
                       ),
@@ -402,16 +438,28 @@ class _EdgeDockTrigger extends StatelessWidget {
                 ),
               ],
             ),
-            ),
           ),
         ),
+      ),
+    );
+
+    return Positioned(
+      top: top,
+      right: onRight ? 2 : null,
+      left: onRight ? null : 2,
+      child: ValueListenableBuilder<Offset?>(
+        valueListenable: _dragDelta,
+        child: RepaintBoundary(child: trigger),
+        builder: (_, delta, child) => delta == null || delta == Offset.zero
+            ? child!
+            : Transform.translate(offset: delta, child: child),
       ),
     );
   });
 }
 
 /// 最小化悬浮气泡（支持二维自由悬停、贴边磁吸、半隐藏 Peek 模式与精准关闭热区）
-class _MinimizedBubble extends StatelessWidget {
+class _MinimizedBubble extends StatefulWidget {
   const _MinimizedBubble({
     super.key,
     required this.win,
@@ -424,7 +472,24 @@ class _MinimizedBubble extends StatelessWidget {
   final MultitaskWindowManager mgr;
 
   @override
+  State<_MinimizedBubble> createState() => _MinimizedBubbleState();
+}
+
+class _MinimizedBubbleState extends State<_MinimizedBubble> {
+  final ValueNotifier<Offset?> _dragDelta = ValueNotifier<Offset?>(null);
+  Offset? _dragStartGlobal;
+
+  @override
+  void dispose() {
+    _dragDelta.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final win = widget.win;
+    final viewport = widget.viewport;
+    final mgr = widget.mgr;
     final cs = Theme.of(context).colorScheme;
     final args = win.task.arguments;
     final cover = args is Map ? args['cover'] : null;
@@ -442,40 +507,59 @@ class _MinimizedBubble extends StatelessWidget {
               .clamp(6.0, max(6.0, viewport.width - boxSize - 6.0))
               .toDouble()
         : (isPeek
-              ? (win.bubbleOnRight
-                    ? max(0.0, viewport.width - 28.0)
-                    : -26.0)
+              ? (win.bubbleOnRight ? max(0.0, viewport.width - 28.0) : -26.0)
               : null);
 
-    return Positioned(
-      top: top,
-      left: explicitLeft ?? (win.bubbleOnRight ? null : 10.0),
-      right: explicitLeft != null ? null : (win.bubbleOnRight ? 10.0 : null),
-      width: boxSize,
-      height: boxSize,
-      child: Opacity(
-        opacity: isPeek ? 0.78 : 1.0,
-        child: Stack(
-          children: [
-            Positioned(
-              left: 2,
-              bottom: 2,
-              width: bubbleSize,
-              height: bubbleSize,
-              child: GestureDetector(
-                key: Key('mini_win_bubble_${win.id}'),
-                dragStartBehavior: DragStartBehavior.down,
-                onPanUpdate: (d) =>
-                    mgr.updateBubblePosition2D(win.id, d.delta, viewport),
-                onPanEnd: (d) => mgr.settleBubblePosition(
-                  win.id,
-                  d.globalPosition,
-                  viewport,
-                  freePosition: true,
-                ),
-                onLongPress: () => mgr.toggleBubblePeek(win.id),
-                onTap: () => mgr.restoreFromBubble(win.id),
-                child: Material(
+    final bubbleStack = Stack(
+      children: [
+        Positioned(
+          left: 2,
+          bottom: 2,
+          width: bubbleSize,
+          height: bubbleSize,
+          child: GestureDetector(
+            key: Key('mini_win_bubble_${win.id}'),
+            dragStartBehavior: DragStartBehavior.down,
+            onPanStart: (d) {
+              _dragStartGlobal = d.globalPosition;
+              _dragDelta.value = Offset.zero;
+            },
+            onPanUpdate: (d) {
+              final start = _dragStartGlobal;
+              if (start == null) return;
+              final raw = d.globalPosition - start;
+              final baseLeft =
+                  explicitLeft ??
+                  (win.bubbleOnRight
+                      ? viewport.width - 10.0 - boxSize
+                      : 10.0);
+              final clampedX = (baseLeft + raw.dx).clamp(
+                6.0,
+                max(6.0, viewport.width - boxSize - 6.0),
+              );
+              final clampedY = (top + raw.dy).clamp(
+                96.0,
+                max(96.0, viewport.height - 96.0),
+              );
+              _dragDelta.value = Offset(clampedX - baseLeft, clampedY - top);
+            },
+            onPanEnd: (d) {
+              _dragStartGlobal = null;
+              _dragDelta.value = null;
+              mgr.settleBubblePosition(
+                win.id,
+                d.globalPosition,
+                viewport,
+                freePosition: true,
+              );
+            },
+            onPanCancel: () {
+              _dragStartGlobal = null;
+              _dragDelta.value = null;
+            },
+            onLongPress: () => mgr.toggleBubblePeek(win.id),
+            onTap: () => mgr.restoreFromBubble(win.id),
+            child: Material(
                   elevation: 8,
                   shape: const CircleBorder(),
                   color: cs.surfaceContainerHighest.withValues(alpha: 0.96),
@@ -506,7 +590,8 @@ class _MinimizedBubble extends StatelessWidget {
                                   )
                                 : Center(child: icon),
                           ),
-                          if (win.isVideoPip || mgr.getAdoptedPlayer(win.id) != null)
+                          if (win.isVideoPip ||
+                              mgr.getAdoptedPlayer(win.id) != null)
                             Positioned(
                               right: 2,
                               bottom: 2,
@@ -564,7 +649,9 @@ class _MinimizedBubble extends StatelessWidget {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: cs.outlineVariant.withValues(alpha: 0.75),
+                                color: cs.outlineVariant.withValues(
+                                  alpha: 0.75,
+                                ),
                               ),
                             ),
                             child: DesignThemeIcon(
@@ -581,7 +668,22 @@ class _MinimizedBubble extends StatelessWidget {
                 ),
               ),
           ],
-        ),
+    );
+    final Widget bubbleContent = RepaintBoundary(
+      child: Opacity(opacity: isPeek ? 0.78 : 1.0, child: bubbleStack),
+    );
+    return Positioned(
+      top: top,
+      left: explicitLeft ?? (win.bubbleOnRight ? null : 10.0),
+      right: explicitLeft != null ? null : (win.bubbleOnRight ? 10.0 : null),
+      width: boxSize,
+      height: boxSize,
+      child: ValueListenableBuilder<Offset?>(
+        valueListenable: _dragDelta,
+        child: bubbleContent,
+        builder: (_, delta, child) => delta == null || delta == Offset.zero
+            ? child!
+            : Transform.translate(offset: delta, child: child),
       ),
     );
   }
@@ -897,7 +999,10 @@ class _MultitaskDockPanel extends StatelessWidget {
                         if (PlatformUtils.isDesktop)
                           Row(
                             children: [
-                              const Text('窗口透明', style: TextStyle(fontSize: 11)),
+                              const Text(
+                                '窗口透明',
+                                style: TextStyle(fontSize: 11),
+                              ),
                               Expanded(
                                 child: Slider(
                                   value: mgr.systemWindowOpacity.value,
@@ -919,7 +1024,8 @@ class _MultitaskDockPanel extends StatelessWidget {
                   ),
                 ],
 
-                if (BackgroundTaskService.maybeInstance case final bgService?) ...[
+                if (BackgroundTaskService.maybeInstance
+                    case final bgService?) ...[
                   const SizedBox(height: 12),
                   _BackgroundTaskSection(
                     service: bgService,
@@ -1438,8 +1544,8 @@ class _BackgroundTaskCard extends StatelessWidget {
                             detail.isNotEmpty
                                 ? detail
                                 : (subtitle.isNotEmpty
-                                    ? subtitle
-                                    : status.label),
+                                      ? subtitle
+                                      : status.label),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 10.5, color: cs.outline),
@@ -1648,6 +1754,7 @@ MouseCursor _cursorForEdge(_ResizeEdge edge) => switch (edge) {
 
 class _FreeformMiniWindowFrameState extends State<_FreeformMiniWindowFrame> {
   Rect? _dragBounds;
+  final ValueNotifier<Offset?> _moveDelta = ValueNotifier<Offset?>(null);
   Offset? _moveStartGlobal;
   Rect? _moveStartRect;
   Offset? _resizeStartGlobal;
@@ -1660,6 +1767,12 @@ class _FreeformMiniWindowFrameState extends State<_FreeformMiniWindowFrame> {
   void initState() {
     super.initState();
     _cachedHost = _buildHost();
+  }
+
+  @override
+  void dispose() {
+    _moveDelta.dispose();
+    super.dispose();
   }
 
   @override
@@ -1766,12 +1879,20 @@ class _FreeformMiniWindowFrameState extends State<_FreeformMiniWindowFrame> {
   Rect get _effectiveBounds => _dragBounds ?? widget.win.bounds;
 
   void _finishMove() {
-    final finalRect = _dragBounds;
-    setState(() {
-      _moveStartGlobal = null;
-      _moveStartRect = null;
-      _dragBounds = null;
-    });
+    final startRect = _moveStartRect;
+    final delta = _moveDelta.value;
+    final finalRect = (startRect != null && delta != null)
+        ? widget.mgr.clampBoundsToViewport(
+            startRect.shift(delta),
+            widget.viewport,
+          )
+        : _dragBounds;
+    _moveStartGlobal = null;
+    _moveStartRect = null;
+    _moveDelta.value = null;
+    if (_dragBounds != null) {
+      setState(() => _dragBounds = null);
+    }
     if (finalRect != null) {
       widget.mgr
         ..updateWindowBounds(widget.win.id, finalRect, widget.viewport)
@@ -1868,66 +1989,56 @@ class _FreeformMiniWindowFrameState extends State<_FreeformMiniWindowFrame> {
       max(120.0, bounds.height - headerHeight),
     );
 
-    return Positioned.fromRect(
-      rect: bounds,
-      child: Opacity(
-        opacity: win.opacity,
-        child: Listener(
-          onPointerDown: (_) => _scheduleBringToFront(),
-          child: Material(
-            key: Key('mini_win_frame_${win.id}'),
-            elevation: widget.isTopMost ? 16 : 8,
-            borderRadius: BorderRadius.circular(18),
-            clipBehavior: Clip.antiAlias,
-            color: cs.surface,
-            child: _WindowScopedOverlay(
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: _resizeStartGlobal != null
-                        ? cs.primary
-                        : (widget.isTopMost
-                              ? cs.primary.withValues(alpha: 0.65)
-                              : cs.outlineVariant.withValues(alpha: 0.55)),
-                    width: _resizeStartGlobal != null || widget.isTopMost
-                        ? 1.6
-                        : 1.0,
-                  ),
-                ),
-                child: Stack(
+    final Widget frameBody = Listener(
+      onPointerDown: (_) => _scheduleBringToFront(),
+      child: Material(
+        key: Key('mini_win_frame_${win.id}'),
+        elevation: widget.isTopMost ? 16 : 8,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        color: cs.surface,
+        child: _WindowScopedOverlay(
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: _resizeStartGlobal != null
+                    ? cs.primary
+                    : (widget.isTopMost
+                          ? cs.primary.withValues(alpha: 0.65)
+                          : cs.outlineVariant.withValues(alpha: 0.55)),
+                width: _resizeStartGlobal != null || widget.isTopMost ? 1.6 : 1.0,
+              ),
+            ),
+            child: Stack(
+              children: [
+                Column(
                   children: [
-                    Column(
-                      children: [
-                        // 三星 One UI 顶部拖拽胶囊与窗口标题栏（1:1 跟手位移，zero slop 跳变；双击标题切换宽高预设；桌面端右键呼出快捷菜单）
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          dragStartBehavior: DragStartBehavior.down,
-                          onSecondaryTapUp: (d) =>
-                              _showHeaderContextMenu(d.globalPosition),
-                          onPanStart: (d) {
-                            final start = _effectiveBounds;
-                            setState(() {
-                              _moveStartGlobal = d.globalPosition;
-                              _moveStartRect = start;
-                              _dragBounds = start;
-                            });
-                          },
-                          onPanUpdate: (d) {
-                            if (_moveStartGlobal == null ||
-                                _moveStartRect == null) {
-                              return;
-                            }
-                            final next = widget.mgr.clampBoundsToViewport(
-                              _moveStartRect!.shift(
-                                d.globalPosition - _moveStartGlobal!,
-                              ),
-                              widget.viewport,
-                            );
-                            setState(() => _dragBounds = next);
-                          },
-                          onPanEnd: (_) => _finishMove(),
-                          onPanCancel: _finishMove,
+                    // 三星 One UI 顶部拖拽胶囊与窗口标题栏（1:1 跟手位移，zero slop 跳变；双击标题切换宽高预设；桌面端右键呼出快捷菜单）
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      dragStartBehavior: DragStartBehavior.down,
+                      onSecondaryTapUp: (d) =>
+                          _showHeaderContextMenu(d.globalPosition),
+                      onPanStart: (d) {
+                        _moveStartGlobal = d.globalPosition;
+                        _moveStartRect = _effectiveBounds;
+                        _moveDelta.value = Offset.zero;
+                      },
+                      onPanUpdate: (d) {
+                        final startGlobal = _moveStartGlobal;
+                        final startRect = _moveStartRect;
+                        if (startGlobal == null || startRect == null) {
+                          return;
+                        }
+                        final next = widget.mgr.clampBoundsToViewport(
+                          startRect.shift(d.globalPosition - startGlobal),
+                          widget.viewport,
+                        );
+                        _moveDelta.value = next.topLeft - startRect.topLeft;
+                      },
+                      onPanEnd: (_) => _finishMove(),
+                      onPanCancel: _finishMove,
                           child: Container(
                             height: headerHeight,
                             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -2080,7 +2191,8 @@ class _FreeformMiniWindowFrameState extends State<_FreeformMiniWindowFrame> {
                         // 小窗实时交互正文内容区（拖拽调整尺寸时锁定内部视口并平滑缩放，松手后单次重新布局，避免 120Hz 连续重排导致崩溃）
                         Expanded(
                           child: ClipRect(
-                            child: (_resizeStartGlobal != null &&
+                            child:
+                                (_resizeStartGlobal != null &&
                                     _resizeStartBodySize != null)
                                 ? FittedBox(
                                     fit: BoxFit.fill,
@@ -2171,52 +2283,59 @@ class _FreeformMiniWindowFrameState extends State<_FreeformMiniWindowFrame> {
                     // 8 方向自由拖拽改尺寸边界与四角热区（左右上下边 + 四角）
                     _buildResizeHandle(
                       _ResizeEdge.left,
+                      key: Key('mini_win_resize_${win.id}_left'),
                       left: 0,
                       top: 16,
                       bottom: 16,
-                      width: 7,
+                      width: 14,
                     ),
                     _buildResizeHandle(
                       _ResizeEdge.right,
+                      key: Key('mini_win_resize_${win.id}_right'),
                       right: 0,
                       top: 16,
                       bottom: 16,
-                      width: 7,
+                      width: 14,
                     ),
                     _buildResizeHandle(
                       _ResizeEdge.top,
+                      key: Key('mini_win_resize_${win.id}_top'),
                       top: 0,
                       left: 16,
                       right: 16,
-                      height: 6,
+                      height: 14,
                     ),
                     _buildResizeHandle(
                       _ResizeEdge.bottom,
+                      key: Key('mini_win_resize_${win.id}_bottom'),
                       bottom: 0,
                       left: 16,
                       right: 16,
-                      height: 7,
+                      height: 14,
                     ),
                     _buildResizeHandle(
                       _ResizeEdge.topLeft,
+                      key: Key('mini_win_resize_${win.id}_topLeft'),
                       left: 0,
                       top: 0,
-                      width: 10,
-                      height: 10,
+                      width: 20,
+                      height: 20,
                     ),
                     _buildResizeHandle(
                       _ResizeEdge.topRight,
+                      key: Key('mini_win_resize_${win.id}_topRight'),
                       right: 0,
-                      top: 0,
-                      width: 6,
-                      height: 6,
+                      top: headerHeight - 2,
+                      width: 22,
+                      height: 22,
                     ),
                     _buildResizeHandle(
                       _ResizeEdge.bottomLeft,
+                      key: Key('mini_win_resize_${win.id}_bottomLeft'),
                       left: 0,
                       bottom: 0,
-                      width: 18,
-                      height: 18,
+                      width: 22,
+                      height: 22,
                     ),
                     _buildResizeHandle(
                       _ResizeEdge.bottomRight,
@@ -2229,9 +2348,7 @@ class _FreeformMiniWindowFrameState extends State<_FreeformMiniWindowFrame> {
                         final isWide = bounds.width >= 560;
                         widget.mgr.setWindowPresetSize(
                           win.id,
-                          isWide
-                              ? const Size(380, 520)
-                              : const Size(660, 520),
+                          isWide ? const Size(380, 520) : const Size(660, 520),
                           widget.viewport,
                         );
                       },
@@ -2254,7 +2371,19 @@ class _FreeformMiniWindowFrameState extends State<_FreeformMiniWindowFrame> {
               ),
             ),
           ),
-        ),
+        );
+    final Widget opacityWrapped = Opacity(
+      opacity: win.opacity,
+      child: RepaintBoundary(child: frameBody),
+    );
+    return Positioned.fromRect(
+      rect: bounds,
+      child: ValueListenableBuilder<Offset?>(
+        valueListenable: _moveDelta,
+        child: opacityWrapped,
+        builder: (_, delta, child) => delta == null || delta == Offset.zero
+            ? child!
+            : Transform.translate(offset: delta, child: child),
       ),
     );
   }
@@ -2340,19 +2469,31 @@ class _OneUiQuickActionBar extends StatelessWidget {
     final sizePresets = <(String, Size)>[
       (
         '紧凑',
-        Size(min(320.0, viewport.width * 0.88), min(440.0, viewport.height * 0.72)),
+        Size(
+          min(320.0, viewport.width * 0.88),
+          min(440.0, viewport.height * 0.72),
+        ),
       ),
       (
         '标准',
-        Size(min(420.0, viewport.width * 0.92), min(580.0, viewport.height * 0.80)),
+        Size(
+          min(420.0, viewport.width * 0.92),
+          min(580.0, viewport.height * 0.80),
+        ),
       ),
       (
         '宽屏',
-        Size(min(640.0, viewport.width * 0.94), min(500.0, viewport.height * 0.76)),
+        Size(
+          min(640.0, viewport.width * 0.94),
+          min(500.0, viewport.height * 0.76),
+        ),
       ),
       (
         '大图',
-        Size(min(840.0, viewport.width * 0.96), min(640.0, viewport.height * 0.86)),
+        Size(
+          min(840.0, viewport.width * 0.96),
+          min(640.0, viewport.height * 0.86),
+        ),
       ),
     ];
     return ConstrainedBox(
@@ -2368,168 +2509,168 @@ class _OneUiQuickActionBar extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-            Wrap(
-              spacing: 4,
-              children: [
-                Semantics(
-                  label: win.isPinned ? '取消固定' : '固定悬浮窗',
-                  button: true,
-                  child: IconButton(
-                    iconSize: 18,
-                    color: win.isPinned
-                        ? cs.inversePrimary
-                        : cs.onInverseSurface,
-                    onPressed: () => mgr.togglePinWindow(win.id),
-                    icon: DesignThemeIcon.adapt(
-                      Icon(
-                        win.isPinned
-                            ? Icons.push_pin_rounded
-                            : Icons.push_pin_outlined,
-                      ),
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: '收入悬浮气泡',
-                  button: true,
-                  child: IconButton(
-                    iconSize: 18,
-                    color: cs.onInverseSurface,
-                    onPressed: () => mgr.minimizeToBubble(win.id),
-                    icon: DesignThemeIcon.adapt(
-                      const Icon(Icons.bubble_chart_outlined),
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: '透明度调节',
-                  button: true,
-                  child: IconButton(
-                    iconSize: 18,
-                    color: win.showOpacityBar
-                        ? cs.inversePrimary
-                        : cs.onInverseSurface,
-                    onPressed: () => mgr.toggleOpacityBar(win.id),
-                    icon: DesignThemeIcon.adapt(
-                      const Icon(Icons.opacity_rounded),
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: '收至多任务区',
-                  button: true,
-                  child: IconButton(
-                    iconSize: 18,
-                    color: cs.onInverseSurface,
-                    onPressed: () => mgr.parkMiniWindowToDock(win.id),
-                    icon: DesignThemeIcon.adapt(
-                      const Icon(Icons.dock_rounded),
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: '全屏展开',
-                  button: true,
-                  child: IconButton(
-                    iconSize: 18,
-                    color: cs.onInverseSurface,
-                    onPressed: () => mgr.expandMiniWindowToFullPage(win.id),
-                    icon: DesignThemeIcon.adapt(
-                      const Icon(Icons.open_in_full_rounded),
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: '关闭小窗',
-                  button: true,
-                  child: IconButton(
-                    iconSize: 18,
-                    color: cs.errorContainer,
-                    onPressed: () => mgr.closeMiniWindow(win.id),
-                    icon: const DesignThemeIcon(
-                      role: AppIconRole.close,
-                      icon: Icons.close_rounded,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final p in sizePresets)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () =>
-                        mgr.setWindowPresetSize(win.id, p.$2, viewport),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cs.onInverseSurface.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        p.$1,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: cs.onInverseSurface,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            if (win.showOpacityBar)
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: min(220.0, max(140.0, viewport.width * 0.7)),
-                ),
-                child: SizedBox(
-                  height: 28,
-                  child: Row(
-                    children: [
-                      DesignThemeIcon.adapt(
+              Wrap(
+                spacing: 4,
+                children: [
+                  Semantics(
+                    label: win.isPinned ? '取消固定' : '固定悬浮窗',
+                    button: true,
+                    child: IconButton(
+                      iconSize: 18,
+                      color: win.isPinned
+                          ? cs.inversePrimary
+                          : cs.onInverseSurface,
+                      onPressed: () => mgr.togglePinWindow(win.id),
+                      icon: DesignThemeIcon.adapt(
                         Icon(
-                          Icons.brightness_4_outlined,
-                          size: 13,
-                          color: cs.onInverseSurface,
+                          win.isPinned
+                              ? Icons.push_pin_rounded
+                              : Icons.push_pin_outlined,
                         ),
                       ),
-                      Expanded(
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3,
-                            overlayShape: SliderComponentShape.noOverlay,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 6,
+                    ),
+                  ),
+                  Semantics(
+                    label: '收入悬浮气泡',
+                    button: true,
+                    child: IconButton(
+                      iconSize: 18,
+                      color: cs.onInverseSurface,
+                      onPressed: () => mgr.minimizeToBubble(win.id),
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.bubble_chart_outlined),
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    label: '透明度调节',
+                    button: true,
+                    child: IconButton(
+                      iconSize: 18,
+                      color: win.showOpacityBar
+                          ? cs.inversePrimary
+                          : cs.onInverseSurface,
+                      onPressed: () => mgr.toggleOpacityBar(win.id),
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.opacity_rounded),
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    label: '收至多任务区',
+                    button: true,
+                    child: IconButton(
+                      iconSize: 18,
+                      color: cs.onInverseSurface,
+                      onPressed: () => mgr.parkMiniWindowToDock(win.id),
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.dock_rounded),
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    label: '全屏展开',
+                    button: true,
+                    child: IconButton(
+                      iconSize: 18,
+                      color: cs.onInverseSurface,
+                      onPressed: () => mgr.expandMiniWindowToFullPage(win.id),
+                      icon: DesignThemeIcon.adapt(
+                        const Icon(Icons.open_in_full_rounded),
+                      ),
+                    ),
+                  ),
+                  Semantics(
+                    label: '关闭小窗',
+                    button: true,
+                    child: IconButton(
+                      iconSize: 18,
+                      color: cs.errorContainer,
+                      onPressed: () => mgr.closeMiniWindow(win.id),
+                      icon: const DesignThemeIcon(
+                        role: AppIconRole.close,
+                        icon: Icons.close_rounded,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final p in sizePresets)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () =>
+                          mgr.setWindowPresetSize(win.id, p.$2, viewport),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.onInverseSurface.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          p.$1,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: cs.onInverseSurface,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (win.showOpacityBar)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: min(220.0, max(140.0, viewport.width * 0.7)),
+                  ),
+                  child: SizedBox(
+                    height: 28,
+                    child: Row(
+                      children: [
+                        DesignThemeIcon.adapt(
+                          Icon(
+                            Icons.brightness_4_outlined,
+                            size: 13,
+                            color: cs.onInverseSurface,
+                          ),
+                        ),
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 3,
+                              overlayShape: SliderComponentShape.noOverlay,
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 6,
+                              ),
+                            ),
+                            child: Slider(
+                              value: win.opacity,
+                              min: 0.35,
+                              max: 1.0,
+                              onChanged: (v) => mgr.setWindowOpacity(win.id, v),
                             ),
                           ),
-                          child: Slider(
-                            value: win.opacity,
-                            min: 0.35,
-                            max: 1.0,
-                            onChanged: (v) => mgr.setWindowOpacity(win.id, v),
+                        ),
+                        Text(
+                          '${(win.opacity * 100).round()}%',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: cs.onInverseSurface,
                           ),
                         ),
-                      ),
-                      Text(
-                        '${(win.opacity * 100).round()}%',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: cs.onInverseSurface,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -3783,2277 +3924,6 @@ class _MiniVideoPlayPauseBtnState extends State<_MiniVideoPlayPauseBtn> {
           _isCompleted
               ? Icons.replay_rounded
               : (_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
-        ),
-      ),
-    );
-  }
-}
-
-/// 独立无框应用内视频画中画浮窗：支持 4 角预设/拖动位置记忆、1:1 跟手拖拽、缩放与快捷控制 HUD
-class _InAppVideoPipFrame extends StatefulWidget {
-  const _InAppVideoPipFrame({
-    super.key,
-    required this.win,
-    required this.isTopMost,
-    required this.viewport,
-    required this.mgr,
-  });
-
-  final FloatingMiniWindow win;
-  final bool isTopMost;
-  final Size viewport;
-  final MultitaskWindowManager mgr;
-
-  @override
-  State<_InAppVideoPipFrame> createState() => _InAppVideoPipFrameState();
-}
-
-class _InAppVideoPipFrameState extends State<_InAppVideoPipFrame> {
-  Rect? _dragBounds;
-  Offset? _dragStartGlobal;
-  Rect? _dragStartRect;
-  Rect? _pinchStartRect;
-  bool _isPinching = false;
-  int _scaleLastPointerCount = 1;
-  double _scaleBaseFactor = 1.0;
-  int? _pendingEdgeStash; // -1: 左侧贴边收起, 1: 右侧贴边收起
-  Offset? _resizeStartGlobal;
-  Rect? _resizeStartRect;
-  _ResizeEdge? _resizeEdge;
-  double? _seekPreview;
-  bool _showHud = false;
-  bool _showPosPopover = false;
-  bool _hovered = false;
-  bool _coverFit = false;
-  double _volumeBeforeMute = 1.0;
-  DateTime? _lastTapAt;
-  Offset? _lastTapLocalPos;
-  double? _longPressStartY;
-  String? _seekFeedback;
-  String? _zoomFeedback;
-  Timer? _hudHideTimer;
-  Timer? _seekFeedbackTimer;
-  Timer? _zoomFeedbackTimer;
-  Timer? _singleTapTimer;
-
-  PlPlayerController? get _player {
-    final adopted = widget.mgr.getAdoptedPlayer(widget.win.id);
-    if (adopted != null) return adopted;
-    final pipCount = widget.mgr.miniWindows.where((w) => w.isVideoPip).length;
-    if (widget.mgr.adoptedVideoTaskId.value == widget.win.task.id ||
-        (pipCount <= 1 && widget.mgr.adoptedPlayers.isEmpty)) {
-      return PlPlayerController.instance;
-    }
-    return null;
-  }
-
-  @override
-  void dispose() {
-    _hudHideTimer?.cancel();
-    _seekFeedbackTimer?.cancel();
-    _zoomFeedbackTimer?.cancel();
-    _singleTapTimer?.cancel();
-    super.dispose();
-  }
-
-  void _scheduleBringToFront() {
-    if (widget.isTopMost) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || widget.isTopMost) return;
-      if (_dragStartGlobal != null ||
-          _resizeStartGlobal != null ||
-          _isPinching) {
-        return;
-      }
-      widget.mgr.bringToFront(widget.win.id);
-    });
-  }
-
-  void _flashZoomFeedback(double scale) {
-    _zoomFeedbackTimer?.cancel();
-    setState(() => _zoomFeedback = '缩放 ${(scale * 100).round()}%');
-    _zoomFeedbackTimer = Timer(const Duration(milliseconds: 900), () {
-      if (mounted) {
-        setState(() => _zoomFeedback = null);
-      }
-    });
-  }
-
-  int? _detectEdgeStash(Rect rawCandidate) {
-    if (!rawCandidate.left.isFinite || !widget.viewport.width.isFinite) {
-      return null;
-    }
-    if (rawCandidate.left < -18.0) return -1;
-    if (rawCandidate.right > widget.viewport.width + 18.0) return 1;
-    return null;
-  }
-
-  Future<void> _showPipContextMenu(
-    Offset globalPos,
-    PlPlayerController? plCtr,
-  ) async {
-    final win = widget.win;
-    final menuCtx =
-        Navigator.maybeOf(context, rootNavigator: true)?.context ??
-        Get.key.currentContext;
-    if (menuCtx == null) {
-      setState(() {
-        _showHud = true;
-        _showPosPopover = true;
-      });
-      return;
-    }
-    final isMuted = plCtr != null && plCtr.volume.value <= 0;
-    final isLoop =
-        plCtr != null && plCtr.playRepeat == PlayRepeat.singleCycle;
-    final dmOn = plCtr != null &&
-        !plCtr.isLive &&
-        !plCtr.isFileSource &&
-        plCtr.enableShowDanmakuAdaptive.value &&
-        plCtr.showDanmaku;
-
-    final selected = await showMenu<String>(
-      context: menuCtx,
-      useRootNavigator: true,
-      position: RelativeRect.fromLTRB(
-        globalPos.dx,
-        globalPos.dy,
-        globalPos.dx,
-        globalPos.dy,
-      ),
-      items: [
-        if (plCtr != null) ...[
-          PopupMenuItem(
-            value: 'play_pause',
-            child: Text(
-              plCtr.playerStatus.isCompleted
-                  ? '重播'
-                  : (plCtr.playerStatus.isPlaying ? '暂停播放' : '继续播放'),
-            ),
-          ),
-          PopupMenuItem(
-            value: 'mute',
-            child: Text(isMuted ? '取消静音' : '静音'),
-          ),
-          if (!plCtr.isLive && !plCtr.isFileSource)
-            PopupMenuItem(
-              value: 'danmaku',
-              child: Text(dmOn ? '关闭弹幕' : '开启弹幕'),
-            ),
-          if (!plCtr.isLive)
-            PopupMenuItem(
-              value: 'loop',
-              child: Text(isLoop ? '取消单曲循环' : '单曲循环'),
-            ),
-          PopupMenuItem(
-            value: 'fit',
-            child: Text(_coverFit ? '适应画面 (Contain)' : '铺满裁切 (Cover)'),
-          ),
-          const PopupMenuItem(value: 'rotate', child: Text('顺时针旋转 90°')),
-          const PopupMenuDivider(),
-        ],
-        const PopupMenuItem(value: 'scale_0.75', child: Text('尺寸 · 紧凑 75%')),
-        const PopupMenuItem(value: 'scale_1.0', child: Text('尺寸 · 标准 100%')),
-        const PopupMenuItem(value: 'scale_1.45', child: Text('尺寸 · 大号 145%')),
-        const PopupMenuItem(value: 'scale_1.85', child: Text('尺寸 · 影院 185%')),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'pos_tl', child: Text('停靠左上角')),
-        const PopupMenuItem(value: 'pos_tr', child: Text('停靠右上角')),
-        const PopupMenuItem(value: 'pos_bl', child: Text('停靠左下角')),
-        const PopupMenuItem(value: 'pos_br', child: Text('停靠右下角')),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'bubble', child: Text('最小化为气泡')),
-        const PopupMenuItem(value: 'expand', child: Text('返回原页面')),
-        const PopupMenuItem(value: 'close', child: Text('关闭画中画')),
-      ],
-    );
-    if (!mounted || selected == null) return;
-    switch (selected) {
-      case 'play_pause' when plCtr != null:
-        if (plCtr.playerStatus.isCompleted) {
-          plCtr.play(repeat: true);
-        } else if (plCtr.playerStatus.isPlaying) {
-          plCtr.pause();
-        } else {
-          plCtr.play();
-        }
-      case 'mute' when plCtr != null:
-        if (isMuted) {
-          plCtr.setVolume(
-            _volumeBeforeMute > 0 ? _volumeBeforeMute : 1.0,
-            showIndicator: false,
-          );
-        } else {
-          _volumeBeforeMute = plCtr.volume.value > 0 ? plCtr.volume.value : 1.0;
-          plCtr.setVolume(0, showIndicator: false);
-        }
-      case 'danmaku' when plCtr != null:
-        final next = !dmOn;
-        plCtr.enableShowDanmakuAdaptive.value = next;
-        plCtr.showDanmaku = next;
-      case 'loop' when plCtr != null:
-        plCtr.setPlayRepeat(
-          isLoop ? PlayRepeat.pause : PlayRepeat.singleCycle,
-        );
-        setState(() {});
-      case 'fit':
-        setState(() => _coverFit = !_coverFit);
-      case 'rotate' when plCtr != null:
-        plCtr.videoRotation.value = (plCtr.videoRotation.value + 90) % 360;
-        setState(() {});
-      case 'pos_tl':
-        widget.mgr.setInAppPipPositionPreset(
-          InAppPipPosition.topLeft,
-          viewportSize: widget.viewport,
-        );
-      case 'pos_tr':
-        widget.mgr.setInAppPipPositionPreset(
-          InAppPipPosition.topRight,
-          viewportSize: widget.viewport,
-        );
-      case 'pos_bl':
-        widget.mgr.setInAppPipPositionPreset(
-          InAppPipPosition.bottomLeft,
-          viewportSize: widget.viewport,
-        );
-      case 'pos_br':
-        widget.mgr.setInAppPipPositionPreset(
-          InAppPipPosition.bottomRight,
-          viewportSize: widget.viewport,
-        );
-      case 'bubble':
-        widget.mgr.minimizeToBubble(win.id);
-      case 'expand':
-        widget.mgr.expandMiniWindowToFullPage(win.id);
-      case 'close':
-        widget.mgr.closeMiniWindow(win.id);
-      default:
-        if (selected.startsWith('scale_')) {
-          final target = double.tryParse(selected.substring(6));
-          if (target != null) {
-            await widget.mgr.setInAppPipScale(
-              target,
-              viewportSize: widget.viewport,
-            );
-            if (mounted) _flashZoomFeedback(target);
-          }
-        }
-    }
-  }
-
-  void _armHudAutoHide(PlPlayerController? plCtr) {
-    _hudHideTimer?.cancel();
-    if (!_showHud ||
-        _showPosPopover ||
-        _hovered ||
-        _seekPreview != null ||
-        plCtr == null ||
-        !plCtr.playerStatus.isPlaying) {
-      return;
-    }
-    _hudHideTimer = Timer(const Duration(seconds: 4), () {
-      if (!mounted || _hovered || _showPosPopover || _seekPreview != null) {
-        return;
-      }
-      setState(() => _showHud = false);
-    });
-  }
-
-  void _flashSeekFeedback(String label) {
-    _seekFeedbackTimer?.cancel();
-    setState(() => _seekFeedback = label);
-    _seekFeedbackTimer = Timer(const Duration(milliseconds: 850), () {
-      if (mounted) {
-        setState(() => _seekFeedback = null);
-      }
-    });
-  }
-
-  void _finishLongPress(PlPlayerController? plCtr) {
-    final startY = _longPressStartY;
-    _longPressStartY = null;
-    if (startY == null || plCtr == null) return;
-    if (plCtr.isSwipeUpReadyToLock.value) {
-      plCtr.lockLongPressSpeed();
-    } else {
-      plCtr.setLongPressStatus(false);
-      plCtr.resetSwipeUpHint();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _InAppVideoPipFrame oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_dragStartGlobal == null &&
-        _resizeStartGlobal == null &&
-        !_isPinching &&
-        _dragBounds != null &&
-        oldWidget.win.bounds != widget.win.bounds) {
-      _dragBounds = null;
-    }
-  }
-
-  Rect get _effectiveBounds => _dragBounds ?? widget.win.bounds;
-
-  double get _safeAspect {
-    final a = widget.win.aspectRatio;
-    return (a != null && a.isFinite && a > 0) ? a.clamp(0.45, 2.2) : (16 / 9);
-  }
-
-  void _finishDrag({Velocity? velocity}) {
-    final stashSide = _pendingEdgeStash;
-    var finalRect = _dragBounds;
-    if (stashSide != null) {
-      setState(() {
-        _dragStartGlobal = null;
-        _dragStartRect = null;
-        _pinchStartRect = null;
-        _isPinching = false;
-        _scaleLastPointerCount = 1;
-        _scaleBaseFactor = 1.0;
-        _pendingEdgeStash = null;
-        _dragBounds = null;
-      });
-      widget.mgr.minimizeToBubble(widget.win.id, onRight: stashSide > 0);
-      return;
-    }
-    if (finalRect != null && velocity != null) {
-      final v = velocity.pixelsPerSecond;
-      if (v.dx.isFinite && v.dy.isFinite && v.distance > 950) {
-        final projected = finalRect.shift(v * 0.14);
-        finalRect = widget.mgr.clampPipBoundsToViewport(
-          projected,
-          widget.viewport,
-        );
-      }
-    }
-    if (finalRect != null) {
-      widget.mgr.updateInAppPipDraggedBounds(
-        widget.win.id,
-        finalRect,
-        widget.viewport,
-        commit: true,
-      );
-    }
-    setState(() {
-      _dragStartGlobal = null;
-      _dragStartRect = null;
-      _pinchStartRect = null;
-      _isPinching = false;
-      _scaleLastPointerCount = 1;
-      _scaleBaseFactor = 1.0;
-      _pendingEdgeStash = null;
-      _dragBounds = null;
-    });
-  }
-
-  void _finishResize() {
-    final finalRect = _dragBounds;
-    if (finalRect != null) {
-      widget.mgr.updateInAppPipResizedBounds(
-        widget.win.id,
-        finalRect,
-        widget.viewport,
-        commit: true,
-      );
-    }
-    setState(() {
-      _resizeStartGlobal = null;
-      _resizeStartRect = null;
-      _resizeEdge = null;
-      _dragStartGlobal = null;
-      _dragStartRect = null;
-      _pinchStartRect = null;
-      _isPinching = false;
-      _scaleLastPointerCount = 1;
-      _scaleBaseFactor = 1.0;
-      _pendingEdgeStash = null;
-      _dragBounds = null;
-    });
-  }
-
-  void _handleBodyTapUp(
-    Offset localPos,
-    Size boundsSize,
-    PlPlayerController? plCtr,
-  ) {
-    final now = DateTime.now();
-    if (_lastTapAt != null &&
-        now.difference(_lastTapAt!) <= const Duration(milliseconds: 270) &&
-        (_lastTapLocalPos == null ||
-            (localPos - _lastTapLocalPos!).distance <= 36.0)) {
-      _singleTapTimer?.cancel();
-      _singleTapTimer = null;
-      _lastTapAt = null;
-      _lastTapLocalPos = null;
-      if (plCtr != null && !plCtr.isLive && boundsSize.width > 120) {
-        if (localPos.dx < boundsSize.width * 0.28) {
-          final target = max(0, plCtr.position.value - 10);
-          plCtr.seekTo(Duration(seconds: target));
-          _flashSeekFeedback('快退 10s');
-          return;
-        }
-        if (localPos.dx > boundsSize.width * 0.72) {
-          final dur = plCtr.duration.value;
-          final next = plCtr.position.value + 10;
-          plCtr.seekTo(Duration(seconds: dur > 0 ? min(dur, next) : next));
-          _flashSeekFeedback('快进 10s');
-          return;
-        }
-      }
-      widget.mgr.expandMiniWindowToFullPage(widget.win.id);
-      return;
-    }
-    _lastTapAt = now;
-    _lastTapLocalPos = localPos;
-    _singleTapTimer?.cancel();
-    _singleTapTimer = Timer(const Duration(milliseconds: 210), () {
-      if (!mounted) return;
-      _lastTapAt = null;
-      _lastTapLocalPos = null;
-      setState(() {
-        _showHud = !_showHud;
-        if (!_showHud) _showPosPopover = false;
-      });
-      _armHudAutoHide(plCtr);
-    });
-  }
-
-  int _previewPosition(int position) => _seekPreview?.round() ?? position;
-
-  void _cycleScale() {
-    const presets = [0.6, 0.85, 1.0, 1.35, 1.75, 2.1];
-    final current = widget.mgr.inAppPipScale.value;
-    final next = presets.firstWhere(
-      (s) => s > current + 0.05,
-      orElse: () => presets.first,
-    );
-    widget.mgr.setInAppPipScale(next, viewportSize: widget.viewport);
-  }
-
-  void _nudgeScale(double delta) {
-    if (!delta.isFinite) return;
-    final next = _safeClampDouble(
-      widget.mgr.inAppPipScale.value + delta,
-      0.55,
-      2.2,
-    );
-    widget.mgr.setInAppPipScale(next, viewportSize: widget.viewport);
-    _flashZoomFeedback(next);
-  }
-
-  Widget _compactAction(String label, IconData icon, VoidCallback action) {
-    return IconButton(
-      tooltip: label,
-      icon: DesignThemeIcon.adapt(Icon(icon, color: Colors.white, size: 16)),
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 26, height: 26),
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        minimumSize: Size.zero,
-        padding: EdgeInsets.zero,
-      ),
-      onPressed: action,
-    );
-  }
-
-  Widget _compactHeader() => FittedBox(
-    fit: BoxFit.scaleDown,
-    alignment: Alignment.center,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        _compactAction(
-          '返回原页面',
-          Icons.open_in_full_rounded,
-          () => widget.mgr.expandMiniWindowToFullPage(widget.win.id),
-        ),
-        _compactAction(
-          '最小化气泡',
-          Icons.remove_rounded,
-          () => widget.mgr.minimizeToBubble(widget.win.id),
-        ),
-        _compactAction(
-          '更多小窗操作',
-          Icons.more_vert_rounded,
-          () => setState(() => _showPosPopover = !_showPosPopover),
-        ),
-        _compactAction(
-          '关闭画中画',
-          Icons.close_rounded,
-          () => widget.mgr.closeMiniWindow(widget.win.id),
-        ),
-      ],
-    ),
-  );
-
-  Widget _compactActions() {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: Colors.black87,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: SingleChildScrollView(
-        child: Wrap(
-          spacing: 4,
-          runSpacing: 4,
-          alignment: WrapAlignment.center,
-          children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: _cycleScale,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.white12,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Obx(
-                  () => Text(
-                    '缩放 ${(widget.mgr.inAppPipScale.value * 100).round()}%',
-                    style: const TextStyle(color: Colors.white, fontSize: 10),
-                  ),
-                ),
-              ),
-            ),
-            for (final pos in InAppPipPosition.values)
-              InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: () {
-                  setState(() => _showPosPopover = false);
-                  widget.mgr.setInAppPipPositionPreset(
-                    pos,
-                    viewportSize: widget.viewport,
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: widget.mgr.inAppPipPosition.value == pos
-                        ? cs.primary
-                        : Colors.white12,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    pos.desc.replaceAll('（默认）', ''),
-                    style: const TextStyle(color: Colors.white, fontSize: 10),
-                  ),
-                ),
-              ),
-            InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: () => widget.mgr.closeMiniWindow(widget.win.id),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(
-                  color: cs.error.withValues(alpha: 0.75),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  '关闭画中画',
-                  style: TextStyle(color: Colors.white, fontSize: 10),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Rect _computeAspectPipResizeRect(
-    Rect start,
-    Offset delta,
-    _ResizeEdge edge,
-  ) {
-    final aspect = _safeAspect;
-    final vpW = widget.viewport.width.isFinite && widget.viewport.width > 0
-        ? widget.viewport.width
-        : 390.0;
-    final vpH = widget.viewport.height.isFinite && widget.viewport.height > 0
-        ? widget.viewport.height
-        : 844.0;
-    final dx = delta.dx.isFinite ? delta.dx : 0.0;
-    final dy = delta.dy.isFinite ? delta.dy : 0.0;
-
-    final double availW = max(64.0, vpW - 16.0);
-    final double availH = max(64.0, vpH - 36.0);
-    final double rawMinW = max(min(148.0, availW), min(104.0, availH) * aspect);
-    final double maxViewportW = max(
-      64.0,
-      min(availW, availH * aspect),
-    );
-    final double effMinW = min(rawMinW, maxViewportW);
-
-    final bool hasLeft =
-        edge == _ResizeEdge.left ||
-        edge == _ResizeEdge.topLeft ||
-        edge == _ResizeEdge.bottomLeft;
-    final bool hasRight =
-        edge == _ResizeEdge.right ||
-        edge == _ResizeEdge.topRight ||
-        edge == _ResizeEdge.bottomRight;
-    final bool hasTop =
-        edge == _ResizeEdge.top ||
-        edge == _ResizeEdge.topLeft ||
-        edge == _ResizeEdge.topRight;
-    final bool hasBottom =
-        edge == _ResizeEdge.bottom ||
-        edge == _ResizeEdge.bottomLeft ||
-        edge == _ResizeEdge.bottomRight;
-
-    double? candWFromX;
-    if (hasLeft) candWFromX = start.width - dx;
-    if (hasRight) candWFromX = start.width + dx;
-
-    double? candWFromY;
-    if (hasTop) candWFromY = (start.height - dy) * aspect;
-    if (hasBottom) candWFromY = (start.height + dy) * aspect;
-
-    double targetW;
-    if (candWFromX != null && candWFromY != null) {
-      targetW =
-          (candWFromX - start.width).abs() >= (candWFromY - start.width).abs()
-          ? candWFromX
-          : candWFromY;
-    } else {
-      targetW = candWFromX ?? candWFromY ?? start.width;
-    }
-    targetW = _safeClampDouble(targetW, effMinW, maxViewportW);
-    final double targetH = targetW / aspect;
-
-    // 贴近视口边缘拉伸时允许对侧锚点顺滑内移，彻底消除右下角停靠无法放大的死角
-    double newLeft;
-    if (hasLeft && !hasRight) {
-      newLeft = start.right - targetW;
-      if (newLeft < 8.0) newLeft = 8.0;
-    } else if (hasRight && !hasLeft) {
-      newLeft = start.left;
-      if (newLeft + targetW > vpW - 8.0) {
-        newLeft = max(8.0, vpW - 8.0 - targetW);
-      }
-    } else {
-      newLeft = start.center.dx - targetW / 2;
-    }
-
-    double newTop;
-    if (hasTop && !hasBottom) {
-      newTop = start.bottom - targetH;
-      if (newTop < 24.0) newTop = 24.0;
-    } else if (hasBottom && !hasTop) {
-      newTop = start.top;
-      if (newTop + targetH > vpH - 12.0) {
-        newTop = max(24.0, vpH - 12.0 - targetH);
-      }
-    } else {
-      newTop = start.center.dy - targetH / 2;
-    }
-
-    return widget.mgr.clampPipBoundsToViewport(
-      Rect.fromLTWH(newLeft, newTop, targetW, targetH),
-      widget.viewport,
-    );
-  }
-
-  Widget _buildPipResizeHandle(
-    _ResizeEdge edge, {
-    double? left,
-    double? top,
-    double? right,
-    double? bottom,
-    double? width,
-    double? height,
-    Widget? child,
-  }) {
-    return Positioned(
-      left: left,
-      top: top,
-      right: right,
-      bottom: bottom,
-      width: width,
-      height: height,
-      child: MouseRegion(
-        cursor: _cursorForEdge(edge),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          dragStartBehavior: DragStartBehavior.down,
-          onPanStart: (d) {
-            final start = _effectiveBounds;
-            setState(() {
-              _resizeStartGlobal = d.globalPosition;
-              _resizeStartRect = start;
-              _resizeEdge = edge;
-              _dragBounds = start;
-            });
-          },
-          onPanUpdate: (d) {
-            if (_resizeStartGlobal == null ||
-                _resizeStartRect == null ||
-                _resizeEdge == null) {
-              return;
-            }
-            final delta = d.globalPosition - _resizeStartGlobal!;
-            final next = _computeAspectPipResizeRect(
-              _resizeStartRect!,
-              delta,
-              _resizeEdge!,
-            );
-            setState(() => _dragBounds = next);
-          },
-          onPanEnd: (_) => _finishResize(),
-          onPanCancel: _finishResize,
-          child: child ?? const SizedBox.expand(),
-        ),
-      ),
-    );
-  }
-
-  Widget _cornerGripMarker(Alignment alignment, Color color) {
-    return Align(
-      alignment: alignment,
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(
-            border: Border(
-              top: (alignment == Alignment.topLeft ||
-                      alignment == Alignment.topRight)
-                  ? BorderSide(color: color, width: 2.2)
-                  : BorderSide.none,
-              bottom: (alignment == Alignment.bottomLeft ||
-                      alignment == Alignment.bottomRight)
-                  ? BorderSide(color: color, width: 2.2)
-                  : BorderSide.none,
-              left: (alignment == Alignment.topLeft ||
-                      alignment == Alignment.bottomLeft)
-                  ? BorderSide(color: color, width: 2.2)
-                  : BorderSide.none,
-              right: (alignment == Alignment.topRight ||
-                      alignment == Alignment.bottomRight)
-                  ? BorderSide(color: color, width: 2.2)
-                  : BorderSide.none,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final win = widget.win;
-    final bounds = widget.mgr.clampPipBoundsToViewport(
-      _effectiveBounds,
-      widget.viewport,
-    );
-    final plCtr = _player;
-    final isInteracting =
-        _dragStartGlobal != null || _resizeStartGlobal != null || _isPinching;
-    final hudVisible =
-        _showHud || _showPosPopover || _hovered || isInteracting;
-    final compact = bounds.width < 260 || bounds.height < 146;
-    final showDesktopPipBtn =
-        (PlatformUtils.isDesktop && bounds.width >= 276) || bounds.width >= 310;
-    final showSeek10s = bounds.width >= 292;
-    final gripColor = Colors.white.withValues(
-      alpha: hudVisible ? 0.85 : 0.35,
-    );
-
-    return Positioned(
-      left: bounds.left,
-      top: bounds.top,
-      width: bounds.width,
-      height: bounds.height,
-      child: Opacity(
-        opacity: win.opacity,
-        child: Listener(
-          onPointerDown: (_) => _scheduleBringToFront(),
-          onPointerSignal: (event) {
-            if (event is PointerScrollEvent) {
-              _nudgeScale(-event.scrollDelta.dy / 1600);
-            }
-          },
-          child: MouseRegion(
-            cursor: _dragStartGlobal != null
-                ? SystemMouseCursors.grabbing
-                : SystemMouseCursors.grab,
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: Material(
-              key: Key('in_app_pip_${win.id}'),
-              elevation: widget.isTopMost ? 16 : 10,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              color: Colors.black,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: _pendingEdgeStash != null
-                        ? cs.tertiary
-                        : ((_resizeStartGlobal != null || _isPinching)
-                              ? cs.primary
-                              : (_dragStartGlobal != null
-                                    ? cs.primary.withValues(alpha: 0.72)
-                                    : Colors.white.withValues(alpha: 0.24))),
-                    width: isInteracting ? 1.8 : 1.0,
-                  ),
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // 底层统一手势面：单指/鼠标 1:1 自由拖动（拖出左右边缘可贴边收起）、双指捏合缩放、鼠标右键快捷菜单、长按倍速+上滑锁定、单击显隐 HUD、左右双击快进退/中间双击全屏
-                    Positioned.fill(
-                      child: RawGestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        gestures: <Type, GestureRecognizerFactory>{
-                          TapGestureRecognizer:
-                              GestureRecognizerFactoryWithHandlers<
-                                TapGestureRecognizer
-                              >(TapGestureRecognizer.new, (inst) {
-                                inst
-                                  ..onTapUp = (d) {
-                                    _handleBodyTapUp(
-                                      d.localPosition,
-                                      bounds.size,
-                                      plCtr,
-                                    );
-                                  }
-                                  ..onSecondaryTapUp = (d) {
-                                    _showPipContextMenu(
-                                      d.globalPosition,
-                                      plCtr,
-                                    );
-                                  };
-                              }),
-                          LongPressGestureRecognizer:
-                              GestureRecognizerFactoryWithHandlers<
-                                LongPressGestureRecognizer
-                              >(
-                                () => LongPressGestureRecognizer(
-                                  duration: const Duration(milliseconds: 300),
-                                ),
-                                (inst) {
-                                  inst
-                                    ..onLongPressStart = (d) {
-                                      if (plCtr == null ||
-                                          plCtr.isLive ||
-                                          !plCtr.playerStatus.isPlaying) {
-                                        return;
-                                      }
-                                      _longPressStartY = d.globalPosition.dy;
-                                      HapticFeedback.lightImpact();
-                                      plCtr.setLongPressStatus(true);
-                                    }
-                                    ..onLongPressMoveUpdate = (d) {
-                                      if (_longPressStartY != null &&
-                                          plCtr != null) {
-                                        plCtr.updateSwipeUpLockProgress(
-                                          d.globalPosition.dy -
-                                              _longPressStartY!,
-                                        );
-                                      }
-                                    }
-                                    ..onLongPressEnd = (_) {
-                                      _finishLongPress(plCtr);
-                                    }
-                                    ..onLongPressCancel = () {
-                                      _finishLongPress(plCtr);
-                                    };
-                                },
-                              ),
-                          ScaleGestureRecognizer:
-                              GestureRecognizerFactoryWithHandlers<
-                                ScaleGestureRecognizer
-                              >(
-                                ScaleGestureRecognizer.new,
-                                (inst) {
-                                  inst
-                                    ..onStart = (d) {
-                                      final start = _effectiveBounds;
-                                      setState(() {
-                                        _dragStartGlobal = d.focalPoint;
-                                        _dragStartRect = start;
-                                        _pinchStartRect = start;
-                                        _isPinching = d.pointerCount >= 2;
-                                        _scaleLastPointerCount = d.pointerCount;
-                                        _scaleBaseFactor = 1.0;
-                                        _pendingEdgeStash = null;
-                                        _dragBounds = start;
-                                      });
-                                    }
-                                    ..onUpdate = (d) {
-                                      if (_dragStartGlobal == null ||
-                                          _dragStartRect == null ||
-                                          !d.focalPoint.dx.isFinite ||
-                                          !d.focalPoint.dy.isFinite) {
-                                        return;
-                                      }
-                                      final nowPinching =
-                                          _isPinching || d.pointerCount >= 2;
-                                      if (d.pointerCount !=
-                                              _scaleLastPointerCount &&
-                                          d.pointerCount >= 2) {
-                                        _scaleLastPointerCount = d.pointerCount;
-                                        _pinchStartRect = _effectiveBounds;
-                                        _dragStartGlobal = d.focalPoint;
-                                        _scaleBaseFactor =
-                                            (d.scale.isFinite && d.scale > 0.05)
-                                            ? d.scale
-                                            : 1.0;
-                                        setState(() {
-                                          _isPinching = true;
-                                          _pendingEdgeStash = null;
-                                        });
-                                        return;
-                                      }
-                                      _scaleLastPointerCount = d.pointerCount;
-
-                                      if (nowPinching) {
-                                        final base =
-                                            _pinchStartRect ?? _dragStartRect!;
-                                        final aspect = _safeAspect;
-                                        final vpW =
-                                            widget.viewport.width.isFinite &&
-                                                widget.viewport.width > 0
-                                            ? widget.viewport.width
-                                            : 390.0;
-                                        final vpH =
-                                            widget.viewport.height.isFinite &&
-                                                widget.viewport.height > 0
-                                            ? widget.viewport.height
-                                            : 844.0;
-                                        final double effMinW = min(
-                                          148.0,
-                                          max(64.0, vpW - 16.0),
-                                        );
-                                        final double maxViewportW = max(
-                                          effMinW,
-                                          min(
-                                            vpW - 16.0,
-                                            (vpH - 36.0) * aspect,
-                                          ),
-                                        );
-                                        final double relScale =
-                                            (d.scale.isFinite && d.scale > 0.05)
-                                            ? (d.scale /
-                                                  (_scaleBaseFactor > 0.05
-                                                      ? _scaleBaseFactor
-                                                      : 1.0))
-                                            : 1.0;
-                                        final targetW = _safeClampDouble(
-                                          base.width * relScale,
-                                          effMinW,
-                                          maxViewportW,
-                                        );
-                                        final targetH = targetW / aspect;
-                                        final focalShift =
-                                            d.focalPoint - _dragStartGlobal!;
-                                        final center = base.center + focalShift;
-                                        final next = widget.mgr
-                                            .clampPipBoundsToViewport(
-                                              Rect.fromCenter(
-                                                center: center,
-                                                width: targetW,
-                                                height: targetH,
-                                              ),
-                                              widget.viewport,
-                                            );
-                                        setState(() {
-                                          _isPinching = true;
-                                          _pendingEdgeStash = null;
-                                          _dragBounds = next;
-                                        });
-                                      } else {
-                                        final rawCandidate = _dragStartRect!
-                                            .shift(
-                                              d.focalPoint - _dragStartGlobal!,
-                                            );
-                                        final stash = _detectEdgeStash(
-                                          rawCandidate,
-                                        );
-                                        final next = widget.mgr
-                                            .clampPipBoundsToViewport(
-                                              rawCandidate,
-                                              widget.viewport,
-                                            );
-                                        setState(() {
-                                          _pendingEdgeStash = stash;
-                                          _dragBounds = next;
-                                        });
-                                      }
-                                    }
-                                    ..onEnd = (d) {
-                                      if (_isPinching) {
-                                        _finishResize();
-                                      } else {
-                                        _finishDrag(velocity: d.velocity);
-                                      }
-                                    };
-                                },
-                              ),
-                        },
-                        child: plCtr != null
-                            ? AbsorbPointer(
-                                child: Obx(() {
-                                  final vc = plCtr.rxVideoController.value;
-                                  if (vc == null) {
-                                    return Center(
-                                      child: DesignThemeIcon.adapt(
-                                        const Icon(
-                                          Icons.play_circle_outline_rounded,
-                                          color: Colors.white54,
-                                          size: 36,
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                  return Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      ColoredBox(
-                                        color: Colors.black,
-                                        child: FittedBox(
-                                          fit: _coverFit
-                                              ? BoxFit.cover
-                                              : BoxFit.contain,
-                                          child: Transform.flip(
-                                            flipX: plCtr.flipX.value,
-                                            flipY: plCtr.flipY.value,
-                                            child: RotatedBox(
-                                              quarterTurns:
-                                                  ((plCtr.videoRotation.value ~/
-                                                              90) %
-                                                          4 +
-                                                      4) %
-                                                  4,
-                                              child: SimpleVideo(
-                                                key: ValueKey(vc),
-                                                controller: vc,
-                                                fill: Colors.black,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      if (!plCtr.isLive &&
-                                          !plCtr.isFileSource &&
-                                          plCtr
-                                              .enableShowDanmakuAdaptive
-                                              .value &&
-                                          plCtr.showDanmaku &&
-                                          !Pref.pipNoDanmaku &&
-                                          (plCtr.cid ?? 0) > 0)
-                                        LayoutBuilder(
-                                          builder: (_, dmBox) {
-                                            if (!dmBox.maxWidth.isFinite ||
-                                                !dmBox.maxHeight.isFinite ||
-                                                dmBox.maxWidth < 80 ||
-                                                dmBox.maxHeight < 48) {
-                                              return const SizedBox.shrink();
-                                            }
-                                            return PlDanmaku(
-                                              key: ValueKey('pip_dm_${plCtr.cid}'),
-                                              isPipMode: true,
-                                              cid: plCtr.cid!,
-                                              playerController: plCtr,
-                                              isFullScreen: false,
-                                              isFileSource: false,
-                                              size: dmBox.biggest,
-                                            );
-                                          },
-                                        ),
-                                    ],
-                                  );
-                                }),
-                              )
-                            : Container(
-                                color: cs.surfaceContainerHighest.withValues(
-                                  alpha: 0.25,
-                                ),
-                                alignment: Alignment.center,
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 6,
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                    DesignThemeIcon.adapt(
-                                      const Icon(
-                                        Icons.picture_in_picture_alt_rounded,
-                                        color: Colors.white70,
-                                        size: 28,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      child: Text(
-                                        win.task.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      alignment: WrapAlignment.center,
-                                      children: [
-                                        if (win.task.route
-                                                .split('?')
-                                                .first ==
-                                            '/videoV' ||
-                                            win.task.route
-                                                .split('?')
-                                                .first ==
-                                                '/liveRoom')
-                                          InkWell(
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                            onTap: () {
-                                              final task = win.task;
-                                              widget.mgr.closeMiniWindow(win.id);
-                                              widget.mgr.openTaskAsMiniWindow(
-                                                task,
-                                              );
-                                            },
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 4,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.16,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                              ),
-                                              child: const Text(
-                                                '小窗内播放',
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        InkWell(
-                                          borderRadius: BorderRadius.circular(
-                                            999,
-                                          ),
-                                          onTap: () => widget.mgr
-                                              .expandMiniWindowToFullPage(
-                                                win.id,
-                                              ),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: cs.primary.withValues(
-                                                alpha: 0.88,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                            ),
-                                            child: Text(
-                                              '返回原页面',
-                                              style: TextStyle(
-                                                color: cs.onPrimary,
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                      ),
-                    ),
-                    if (plCtr != null)
-                      Obx(() {
-                        final holding = plCtr.longPressStatus.value;
-                        final locked = plCtr.isSpeedLocked.value;
-                        if (!holding && !locked) {
-                          return const SizedBox.shrink();
-                        }
-                        final state = locked
-                            ? SpeedLockHintState(
-                                phase: SpeedLockPhase.locked,
-                                speed: plCtr.playbackSpeed,
-                                progress: 1.0,
-                              )
-                            : SpeedLockHintState(
-                                phase: plCtr.isSwipeUpReadyToLock.value
-                                    ? SpeedLockPhase.readyToLock
-                                    : SpeedLockPhase.swipingUp,
-                                speed: plCtr.playbackSpeed,
-                                progress: plCtr.swipeUpLockProgress.value,
-                              );
-                        return Positioned(
-                          top: 28,
-                          left: 8,
-                          right: 8,
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: SpeedLockOverlay(
-                                state: state,
-                                onUnlock: plCtr.unlockSpeed,
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                    if (_seekFeedback != null)
-                      Center(
-                        child: IgnorePointer(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              _seekFeedback!,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (!hudVisible)
-                      Positioned(
-                        top: 8,
-                        left: 16,
-                        child: IgnorePointer(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (plCtr?.isLive == true)
-                                Container(
-                                  margin: const EdgeInsets.only(right: 5),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: cs.error.withValues(alpha: 0.85),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: const Text(
-                                    'LIVE',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              if (plCtr != null)
-                                Obx(
-                                  () => plCtr.playbackSpeed != 1.0
-                                      ? Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.black54,
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            '${plCtr.playbackSpeed}X',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: AnimatedOpacity(
-                          opacity: hudVisible ? 1 : 0,
-                          duration: const Duration(milliseconds: 140),
-                          child: const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Color(0xA6000000),
-                                  Color(0x00000000),
-                                  Color(0xB8000000),
-                                ],
-                                stops: [0.0, 0.45, 1.0],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    AnimatedOpacity(
-                      opacity: hudVisible ? 1 : 0,
-                      duration: const Duration(milliseconds: 140),
-                      child: IgnorePointer(
-                        ignoring: !hudVisible,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          child: Column(
-                              children: [
-                                // 顶部拖拽把手与操作栏：在空余区域按住可直接拖移位置
-                                GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  dragStartBehavior: DragStartBehavior.down,
-                                  onPanStart: (d) {
-                                    final start = _effectiveBounds;
-                                    setState(() {
-                                      _dragStartGlobal = d.globalPosition;
-                                      _dragStartRect = start;
-                                      _pendingEdgeStash = null;
-                                      _dragBounds = start;
-                                    });
-                                  },
-                                  onPanUpdate: (d) {
-                                    if (_dragStartGlobal == null ||
-                                        _dragStartRect == null ||
-                                        !d.globalPosition.dx.isFinite ||
-                                        !d.globalPosition.dy.isFinite) {
-                                      return;
-                                    }
-                                    final rawCandidate = _dragStartRect!.shift(
-                                      d.globalPosition - _dragStartGlobal!,
-                                    );
-                                    final stash = _detectEdgeStash(
-                                      rawCandidate,
-                                    );
-                                    final next = widget.mgr
-                                        .clampPipBoundsToViewport(
-                                          rawCandidate,
-                                          widget.viewport,
-                                        );
-                                    setState(() {
-                                      _pendingEdgeStash = stash;
-                                      _dragBounds = next;
-                                    });
-                                  },
-                                  onPanEnd: (d) =>
-                                      _finishDrag(velocity: d.velocity),
-                                  onPanCancel: () => _finishDrag(),
-                                  child: compact
-                                      ? _compactHeader()
-                                      : Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                            vertical: 2,
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Flexible(
-                                                child: InkWell(
-                                                  borderRadius:
-                                                      BorderRadius.circular(999),
-                                                  onTap: () => setState(
-                                                    () => _showPosPopover =
-                                                        !_showPosPopover,
-                                                  ),
-                                                  child: Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 6,
-                                                          vertical: 3,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: _showPosPopover
-                                                          ? cs.primary
-                                                          : Colors.black54,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            999,
-                                                          ),
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        DesignThemeIcon(
-                                                          role: AppIconRole
-                                                              .location,
-                                                          icon: Icons
-                                                              .my_location_rounded,
-                                                          size: 12.5,
-                                                          color: Colors.white,
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 4,
-                                                        ),
-                                                        Flexible(
-                                                          child: Obx(
-                                                            () => Text(
-                                                              widget
-                                                                  .mgr
-                                                                  .inAppPipPosition
-                                                                  .value
-                                                                  .desc
-                                                                  .replaceAll(
-                                                                    '（默认）',
-                                                                    '',
-                                                                  ),
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                              style:
-                                                                  const TextStyle(
-                                                                    color: Colors
-                                                                        .white,
-                                                                    fontSize:
-                                                                        10.5,
-                                                                  ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                              InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                                onTap: _cycleScale,
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 3,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.black54,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          999,
-                                                        ),
-                                                  ),
-                                                  child: Obx(
-                                                    () => Text(
-                                                      '${(widget.mgr.inAppPipScale.value * 100).round()}%',
-                                                      style: const TextStyle(
-                                                        color: Colors.white,
-                                                        fontSize: 10.5,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                              if (showDesktopPipBtn)
-                                                IconButton(
-                                                  visualDensity:
-                                                      VisualDensity.compact,
-                                                  constraints:
-                                                      const BoxConstraints.tightFor(
-                                                        width: 24,
-                                                        height: 24,
-                                                      ),
-                                                  style: IconButton.styleFrom(
-                                                    tapTargetSize:
-                                                        MaterialTapTargetSize
-                                                            .shrinkWrap,
-                                                    minimumSize: Size.zero,
-                                                    padding: EdgeInsets.zero,
-                                                  ),
-                                                  padding: EdgeInsets.zero,
-                                                  iconSize: 15,
-                                                  color: Colors.white,
-                                                  tooltip: '切至系统/桌面画中画',
-                                                  onPressed: () {
-                                                    widget.mgr
-                                                        .triggerPipWithAutoFallback(
-                                                          mediaArguments: win
-                                                              .task
-                                                              .arguments,
-                                                          title: win.task.title,
-                                                          subtitle:
-                                                              win.task.subtitle,
-                                                          viewportSize:
-                                                              widget.viewport,
-                                                        );
-                                                  },
-                                                  icon: DesignThemeIcon.adapt(
-                                                    const Icon(
-                                                      Icons
-                                                          .picture_in_picture_outlined,
-                                                    ),
-                                                  ),
-                                                ),
-                                              IconButton(
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                constraints:
-                                                    const BoxConstraints.tightFor(
-                                                      width: 24,
-                                                      height: 24,
-                                                    ),
-                                                style: IconButton.styleFrom(
-                                                  tapTargetSize:
-                                                      MaterialTapTargetSize
-                                                          .shrinkWrap,
-                                                  minimumSize: Size.zero,
-                                                  padding: EdgeInsets.zero,
-                                                ),
-                                                padding: EdgeInsets.zero,
-                                                iconSize: 16,
-                                                color: Colors.white,
-                                                tooltip: '最小化气泡',
-                                                onPressed: () => widget.mgr
-                                                    .minimizeToBubble(win.id),
-                                                icon: const DesignThemeIcon(
-                                                  role: AppIconRole.minus,
-                                                  icon:
-                                                      Icons.remove_rounded,
-                                                ),
-                                              ),
-                                              IconButton(
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                constraints:
-                                                    const BoxConstraints.tightFor(
-                                                      width: 24,
-                                                      height: 24,
-                                                    ),
-                                                style: IconButton.styleFrom(
-                                                  tapTargetSize:
-                                                      MaterialTapTargetSize
-                                                          .shrinkWrap,
-                                                  minimumSize: Size.zero,
-                                                  padding: EdgeInsets.zero,
-                                                ),
-                                                padding: EdgeInsets.zero,
-                                                iconSize: 16,
-                                                color: Colors.white,
-                                                tooltip: '返回原页面',
-                                                onPressed: () => widget.mgr
-                                                    .expandMiniWindowToFullPage(
-                                                      win.id,
-                                                    ),
-                                                icon: DesignThemeIcon.adapt(
-                                                  const Icon(
-                                                    Icons.open_in_full_rounded,
-                                                  ),
-                                                ),
-                                              ),
-                                              IconButton(
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                constraints:
-                                                    const BoxConstraints.tightFor(
-                                                      width: 24,
-                                                      height: 24,
-                                                    ),
-                                                style: IconButton.styleFrom(
-                                                  tapTargetSize:
-                                                      MaterialTapTargetSize
-                                                          .shrinkWrap,
-                                                  minimumSize: Size.zero,
-                                                  padding: EdgeInsets.zero,
-                                                ),
-                                                padding: EdgeInsets.zero,
-                                                iconSize: 16,
-                                                color: Colors.white,
-                                                tooltip: '关闭画中画',
-                                                onPressed: () => widget.mgr
-                                                    .closeMiniWindow(win.id),
-                                                icon: const DesignThemeIcon(
-                                                  role: AppIconRole.close,
-                                                  icon: Icons.close_rounded,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                ),
-                                if (_showPosPopover && !compact)
-                                  Flexible(
-                                    child: SingleChildScrollView(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black87,
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                        child: Wrap(
-                                          spacing: 4,
-                                          runSpacing: 4,
-                                          children: [
-                                            for (final pos
-                                                in InAppPipPosition.values)
-                                              InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                                onTap: () {
-                                                  widget.mgr
-                                                      .setInAppPipPositionPreset(
-                                                        pos,
-                                                        viewportSize:
-                                                            widget.viewport,
-                                                      );
-                                                  setState(
-                                                    () =>
-                                                        _showPosPopover = false,
-                                                  );
-                                                },
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 3,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        widget
-                                                                .mgr
-                                                                .inAppPipPosition
-                                                                .value ==
-                                                            pos
-                                                        ? cs.primary
-                                                        : Colors.white12,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          6,
-                                                        ),
-                                                  ),
-                                                  child: Text(
-                                                    pos.desc.replaceAll(
-                                                      '（默认）',
-                                                      '',
-                                                    ),
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 10,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            if (plCtr != null) ...[
-                                              InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                                onTap: () => setState(
-                                                  () => _coverFit = !_coverFit,
-                                                ),
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 3,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: _coverFit
-                                                        ? cs.primary
-                                                        : Colors.white12,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          6,
-                                                        ),
-                                                  ),
-                                                  child: Text(
-                                                    _coverFit ? '适应画面' : '铺满裁切',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 10,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                              if (!plCtr.isLive &&
-                                                  !plCtr.isFileSource)
-                                                Obx(() {
-                                                  final dmOn =
-                                                      plCtr
-                                                          .enableShowDanmakuAdaptive
-                                                          .value &&
-                                                      plCtr.showDanmaku;
-                                                  return InkWell(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          6,
-                                                        ),
-                                                    onTap: () {
-                                                      final next = !dmOn;
-                                                      plCtr
-                                                          .enableShowDanmakuAdaptive
-                                                          .value = next;
-                                                      plCtr.showDanmaku = next;
-                                                    },
-                                                    child: Container(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 6,
-                                                            vertical: 3,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color: dmOn
-                                                            ? cs.primary
-                                                            : Colors.white12,
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              6,
-                                                            ),
-                                                      ),
-                                                      child: Text(
-                                                        dmOn
-                                                            ? '弹幕:开'
-                                                            : '弹幕:关',
-                                                        style: const TextStyle(
-                                                          color: Colors.white,
-                                                          fontSize: 10,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  );
-                                                }),
-                                              if (!plCtr.isLive)
-                                                InkWell(
-                                                  borderRadius:
-                                                      BorderRadius.circular(6),
-                                                  onTap: () {
-                                                    final isLoop =
-                                                        plCtr.playRepeat ==
-                                                        PlayRepeat.singleCycle;
-                                                    plCtr.setPlayRepeat(
-                                                      isLoop
-                                                          ? PlayRepeat.pause
-                                                          : PlayRepeat
-                                                                .singleCycle,
-                                                    );
-                                                    setState(() {});
-                                                  },
-                                                  child: Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 6,
-                                                          vertical: 3,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          plCtr.playRepeat ==
-                                                              PlayRepeat
-                                                                  .singleCycle
-                                                          ? cs.primary
-                                                          : Colors.white12,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            6,
-                                                          ),
-                                                    ),
-                                                    child: Text(
-                                                      plCtr.playRepeat ==
-                                                              PlayRepeat
-                                                                  .singleCycle
-                                                          ? '循环:开'
-                                                          : '单曲循环',
-                                                      style: const TextStyle(
-                                                        color: Colors.white,
-                                                        fontSize: 10,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                                onTap: () {
-                                                  plCtr.videoRotation.value =
-                                                      (plCtr.videoRotation.value +
-                                                          90) %
-                                                      360;
-                                                },
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 3,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.white12,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          6,
-                                                        ),
-                                                  ),
-                                                  child: const Text(
-                                                    '旋转90°',
-                                                    style: TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 10,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                              Obx(
-                                                () => InkWell(
-                                                  borderRadius:
-                                                      BorderRadius.circular(6),
-                                                  onTap: plCtr
-                                                      .onlyPlayAudio
-                                                      .toggle,
-                                                  child: Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 6,
-                                                          vertical: 3,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color:
-                                                          plCtr
-                                                              .onlyPlayAudio
-                                                              .value
-                                                          ? cs.primary
-                                                          : Colors.white12,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            6,
-                                                          ),
-                                                    ),
-                                                    child: Text(
-                                                      plCtr.onlyPlayAudio.value
-                                                          ? '纯音频:开'
-                                                          : '纯音频',
-                                                      style: const TextStyle(
-                                                        color: Colors.white,
-                                                        fontSize: 10,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (compact && _showPosPopover)
-                                  Expanded(child: _compactActions())
-                                else if (!_showPosPopover || compact)
-                                  const Spacer(),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 1,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      if (plCtr != null)
-                                        _MiniVideoPlayPauseBtn(plCtr: plCtr),
-                                      if (showSeek10s &&
-                                          plCtr != null &&
-                                          !plCtr.isLive) ...[
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          constraints:
-                                              const BoxConstraints.tightFor(
-                                                width: 24,
-                                                height: 24,
-                                              ),
-                                          style: IconButton.styleFrom(
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                            minimumSize: Size.zero,
-                                            padding: EdgeInsets.zero,
-                                          ),
-                                          padding: EdgeInsets.zero,
-                                          iconSize: 16,
-                                          color: Colors.white,
-                                          tooltip: '快退 10 秒',
-                                          onPressed: () => plCtr.seekTo(
-                                            Duration(
-                                              seconds: max(
-                                                0,
-                                                plCtr.position.value - 10,
-                                              ),
-                                            ),
-                                          ),
-                                          icon: DesignThemeIcon.adapt(
-                                            const Icon(
-                                              Icons.replay_10_rounded,
-                                            ),
-                                          ),
-                                        ),
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          constraints:
-                                              const BoxConstraints.tightFor(
-                                                width: 24,
-                                                height: 24,
-                                              ),
-                                          style: IconButton.styleFrom(
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                            minimumSize: Size.zero,
-                                            padding: EdgeInsets.zero,
-                                          ),
-                                          padding: EdgeInsets.zero,
-                                          iconSize: 16,
-                                          color: Colors.white,
-                                          tooltip: '快进 10 秒',
-                                          onPressed: () {
-                                            final dur = plCtr.duration.value;
-                                            final next =
-                                                plCtr.position.value + 10;
-                                            plCtr.seekTo(
-                                              Duration(
-                                                seconds: dur > 0
-                                                    ? min(dur, next)
-                                                    : next,
-                                              ),
-                                            );
-                                          },
-                                          icon: DesignThemeIcon.adapt(
-                                            const Icon(
-                                              Icons.forward_10_rounded,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                      if (plCtr != null &&
-                                          (!compact || bounds.width >= 200))
-                                        Obx(() {
-                                          final muted = plCtr.volume.value <= 0;
-                                          return IconButton(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            constraints:
-                                                const BoxConstraints.tightFor(
-                                                  width: 24,
-                                                  height: 24,
-                                                ),
-                                            style: IconButton.styleFrom(
-                                              tapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                              minimumSize: Size.zero,
-                                              padding: EdgeInsets.zero,
-                                            ),
-                                            padding: EdgeInsets.zero,
-                                            iconSize: 16,
-                                            color: Colors.white,
-                                            tooltip: muted ? '取消静音' : '静音',
-                                            onPressed: () {
-                                              if (muted) {
-                                                plCtr.setVolume(
-                                                  _volumeBeforeMute > 0
-                                                      ? _volumeBeforeMute
-                                                      : 1.0,
-                                                  showIndicator: false,
-                                                );
-                                              } else {
-                                                _volumeBeforeMute =
-                                                    plCtr.volume.value > 0
-                                                    ? plCtr.volume.value
-                                                    : 1.0;
-                                                plCtr.setVolume(
-                                                  0,
-                                                  showIndicator: false,
-                                                );
-                                              }
-                                            },
-                                            icon: DesignThemeIcon.adapt(
-                                              Icon(
-                                                muted
-                                                    ? Icons.volume_off_rounded
-                                                    : Icons.volume_up_rounded,
-                                              ),
-                                            ),
-                                          );
-                                        }),
-                                      if (plCtr != null &&
-                                          !plCtr.isLive &&
-                                          (!compact || bounds.width >= 210))
-                                        Obx(() {
-                                          const speeds = [1.0, 1.25, 1.5, 2.0];
-                                          final cur = plCtr.playbackSpeed;
-                                          return InkWell(
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                            onTap: () {
-                                              if (plCtr.isSpeedLocked.value) {
-                                                plCtr.unlockSpeed();
-                                              } else {
-                                                final next = speeds.firstWhere(
-                                                  (s) => s > cur + 0.05,
-                                                  orElse: () => speeds.first,
-                                                );
-                                                plCtr.setPlaybackSpeed(next);
-                                              }
-                                              _armHudAutoHide(plCtr);
-                                            },
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 4,
-                                                    vertical: 2,
-                                                  ),
-                                              child: Text(
-                                                '${cur == cur.roundToDouble() ? cur.toStringAsFixed(0) : cur}x',
-                                                style: TextStyle(
-                                                  color:
-                                                      plCtr.isSpeedLocked.value
-                                                      ? cs.primary
-                                                      : Colors.white,
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          );
-                                        }),
-                                      Expanded(
-                                        child: Text(
-                                          win.task.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 10.5,
-                                          ),
-                                        ),
-                                      ),
-                                      if (plCtr != null && !plCtr.isLive)
-                                        Obx(
-                                          () => Padding(
-                                            padding: const EdgeInsets.only(
-                                              left: 4,
-                                            ),
-                                            child: Text(
-                                              DurationUtils.formatDuration(
-                                                _previewPosition(
-                                                  plCtr.position.value,
-                                                ),
-                                              ),
-                                              style: const TextStyle(
-                                                color: Colors.white70,
-                                                fontSize: 10,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                if (plCtr != null && !plCtr.isLive)
-                                  Obx(() {
-                                    final dur = max(1, plCtr.duration.value);
-                                    final pos = plCtr.position.value.clamp(
-                                      0,
-                                      dur,
-                                    );
-                                    return SizedBox(
-                                      height: 16,
-                                      child: SliderTheme(
-                                        data: SliderTheme.of(context).copyWith(
-                                          trackHeight: 2.5,
-                                          thumbShape:
-                                              const RoundSliderThumbShape(
-                                                enabledThumbRadius: 4,
-                                              ),
-                                          overlayShape:
-                                              const RoundSliderOverlayShape(
-                                                overlayRadius: 8,
-                                              ),
-                                        ),
-                                        child: Slider(
-                                          value:
-                                              (_seekPreview ?? pos.toDouble())
-                                                  .clamp(0.0, dur.toDouble()),
-                                          min: 0,
-                                          max: dur.toDouble(),
-                                          activeColor: cs.primary,
-                                          inactiveColor: Colors.white24,
-                                          onChanged: (v) => setState(
-                                            () => _seekPreview = v,
-                                          ),
-                                          onChangeEnd: (v) {
-                                            setState(() => _seekPreview = null);
-                                            plCtr.seekTo(
-                                              Duration(seconds: v.round()),
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                    );
-                                  }),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (_resizeStartGlobal != null ||
-                        _isPinching ||
-                        _zoomFeedback != null ||
-                        _pendingEdgeStash != null)
-                      Center(
-                        child: IgnorePointer(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: (_pendingEdgeStash != null
-                                        ? cs.tertiary
-                                        : cs.primary)
-                                    .withValues(alpha: 0.75),
-                              ),
-                            ),
-                            child: Text(
-                              _pendingEdgeStash != null
-                                  ? (_pendingEdgeStash! < 0
-                                        ? '松手左侧贴边收起'
-                                        : '松手右侧贴边收起')
-                                  : ((_resizeStartGlobal != null || _isPinching)
-                                        ? '${bounds.width.round()} × ${bounds.height.round()}'
-                                        : _zoomFeedback!),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    // 4 边 + 4 角完整 8 向调尺寸热区（贴边亦可顺滑放大；底部/左上保留适手触摸尺寸并避让右上关闭按钮）
-                    _buildPipResizeHandle(
-                      _ResizeEdge.left,
-                      left: 0,
-                      top: 22,
-                      bottom: 22,
-                      width: 10,
-                    ),
-                    _buildPipResizeHandle(
-                      _ResizeEdge.right,
-                      right: 0,
-                      top: 22,
-                      bottom: 22,
-                      width: 10,
-                    ),
-                    _buildPipResizeHandle(
-                      _ResizeEdge.top,
-                      top: 0,
-                      left: 22,
-                      right: 22,
-                      height: 8,
-                    ),
-                    _buildPipResizeHandle(
-                      _ResizeEdge.bottom,
-                      bottom: 0,
-                      left: 22,
-                      right: 22,
-                      height: 10,
-                    ),
-                    _buildPipResizeHandle(
-                      _ResizeEdge.topLeft,
-                      left: 0,
-                      top: 0,
-                      width: 20,
-                      height: 20,
-                      child: hudVisible
-                          ? _cornerGripMarker(Alignment.topLeft, gripColor)
-                          : const SizedBox.expand(),
-                    ),
-                    _buildPipResizeHandle(
-                      _ResizeEdge.topRight,
-                      right: 0,
-                      top: 0,
-                      width: hudVisible ? 10 : 14,
-                      height: hudVisible ? 10 : 14,
-                      child: hudVisible
-                          ? _cornerGripMarker(Alignment.topRight, gripColor)
-                          : const SizedBox.expand(),
-                    ),
-                    _buildPipResizeHandle(
-                      _ResizeEdge.bottomLeft,
-                      left: 0,
-                      bottom: 0,
-                      width: 22,
-                      height: 22,
-                      child: hudVisible
-                          ? _cornerGripMarker(Alignment.bottomLeft, gripColor)
-                          : const SizedBox.expand(),
-                    ),
-                    _buildPipResizeHandle(
-                      _ResizeEdge.bottomRight,
-                      right: 0,
-                      bottom: 0,
-                      width: 24,
-                      height: 24,
-                      child: _cornerGripMarker(
-                        Alignment.bottomRight,
-                        gripColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
         ),
       ),
     );

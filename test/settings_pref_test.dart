@@ -4,6 +4,10 @@ import 'dart:typed_data';
 import 'package:PiliPlus/grpc/grpc_req.dart';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/hk_api.dart';
+import 'package:PiliPlus/http/init.dart';
+import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/http/sponsor_block.dart';
+import 'package:PiliPlus/http/sponsor_block_api.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/mine_tab_type.dart';
 import 'package:PiliPlus/models/common/rcmd_source.dart';
@@ -552,6 +556,126 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpWidget(const SizedBox.shrink());
       Get.routing.args = null;
+    });
+  });
+
+  group('PC sidebar default and SponsorBlock bsb-mesh failover', () {
+    test('Pref.useSideBar defaults to PlatformUtils.isDesktop', () {
+      expect(Pref.useSideBar, PlatformUtils.isDesktop);
+    });
+
+    test('Pref.blockServer defaults to bsb-mesh01 and migrates dead bsbsb.top', () async {
+      expect(Pref.blockServer, 'https://bsb-mesh01.mumudada.xyz');
+      expect(
+        SponsorBlockApi.presetServers.map((e) => e.url),
+        containsAll([
+          'https://bsb-mesh01.mumudada.xyz',
+          'https://bsb-mesh02.mumudada.xyz',
+          'https://bsb-mesh03.mumudada.xyz',
+          'https://bsb.prts.cc',
+        ]),
+      );
+      await GStorage.setting.put(
+        SettingBoxKey.blockServer,
+        'https://www.bsbsb.top/',
+      );
+      expect(Pref.blockServer, 'https://bsb-mesh01.mumudada.xyz');
+
+      await GStorage.setting.put(
+        SettingBoxKey.blockServer,
+        'https://bsb-mesh02.mumudada.xyz///',
+      );
+      expect(Pref.blockServer, 'https://bsb-mesh02.mumudada.xyz');
+    });
+
+    test('parseDiscoveredMeshNodes filters non-https, non-Bilibili, and deprecated hosts', () {
+      final urls = SponsorBlock.parseDiscoveredMeshNodes({
+        'nodes': [
+          {
+            'url': 'https://bsb-mesh01.mumudada.xyz/',
+            'sites': ['Bilibili', 'YouTube'],
+          },
+          {
+            'url': 'https://bsb-mesh04.example.org',
+            'sites': ['Bilibili'],
+          },
+          {
+            'url': 'https://yt-only.example.org',
+            'sites': ['YouTube'],
+          },
+          {
+            'url': 'http://insecure.example.org',
+            'sites': ['Bilibili'],
+          },
+          {
+            'url': 'https://www.bsbsb.top',
+            'sites': ['Bilibili'],
+          },
+          {
+            'url': 'https://bsb-mesh01.mumudada.xyz',
+            'sites': ['Bilibili'],
+          },
+        ],
+      });
+      expect(urls, [
+        'https://bsb-mesh01.mumudada.xyz',
+        'https://bsb-mesh04.example.org',
+      ]);
+    });
+
+    test('getSkipSegments fails over on 5xx and stops on 404 without failover', () async {
+      Request();
+      final origAdapter = Request.dio.httpClientAdapter;
+      addTearDown(() {
+        Request.dio.httpClientAdapter = origAdapter;
+        SponsorBlock.resetHealthyServer();
+      });
+
+      final called = <String>[];
+      SponsorBlock.resetHealthyServer();
+      Request.dio.httpClientAdapter = _FakeHttpClientAdapter((options) {
+        called.add(options.uri.origin);
+        if (options.uri.origin == 'https://bsb-mesh01.mumudada.xyz') {
+          return ResponseBody.fromString('error', 503);
+        }
+        return ResponseBody.fromString(
+          '[{"cid":"62131","category":"sponsor","actionType":"skip","segment":[1.0,2.0],"UUID":"u1","videoDuration":100.0,"locked":0,"votes":1}]',
+          200,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
+        );
+      });
+
+      final res = await SponsorBlock.getSkipSegments(bvid: 'BV1xx', cid: 62131);
+      expect(res, isA<Success>());
+      expect(called, [
+        'https://bsb-mesh01.mumudada.xyz',
+        'https://bsb-mesh02.mumudada.xyz',
+      ]);
+
+      // 404 means no segments found; must NOT trigger failover to another host.
+      called.clear();
+      SponsorBlock.resetHealthyServer();
+      Request.dio.httpClientAdapter = _FakeHttpClientAdapter((options) {
+        called.add(options.uri.origin);
+        return ResponseBody.fromString('Not Found', 404);
+      });
+      final miss = await SponsorBlock.getSkipSegments(bvid: 'BV1yy', cid: 1);
+      expect(miss, isA<Error>());
+      expect(called, ['https://bsb-mesh01.mumudada.xyz']);
+    });
+
+    test('enableTapDm setting is exposed on desktop as well as mobile', () {
+      final keys = SettingType.dmSetting.settings
+          .whereType<SwitchModel>()
+          .map((e) => e.setKey)
+          .toSet();
+      expect(keys, contains(SettingBoxKey.enableTapDm));
+      expect(Pref.enableTapDm, isTrue);
+      if (PlatformUtils.isDesktop) {
+        expect(keys, isNot(contains(SettingBoxKey.enableTwoFingerDoubleTapDm)));
+      }
     });
   });
 }

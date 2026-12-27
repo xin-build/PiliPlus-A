@@ -271,7 +271,8 @@ class AudioController extends GetxController
         ..onSeek = onSeek
         ..onSkipToNext = playNext
         ..onSkipToPrevious = playPrev
-        ..isPlaying = () => player?.state.playing ?? false;
+        ..isPlaying = (() => player?.state.playing ?? false)
+        ..hasEpisodes = (() => playlist != null && playlist!.length > 1);
     }
 
     animController = AnimationController(
@@ -382,12 +383,18 @@ class AudioController extends GetxController
             final idx = playlist!.indexWhere((e) => e.item.oid == oid);
             index = idx != -1 ? idx : 0;
             _updateCurrItem(playlist![index!]);
+            if (playlist!.length > 1) {
+              _updatePlaybackState();
+            }
             playlistVersion.value++;
           } else if (_initialPlaylist != null && _initialPlaylist!.isNotEmpty) {
             playlist = List<DetailItem>.from(_initialPlaylist!);
             final idx = playlist!.indexWhere((e) => e.item.oid == oid);
             index = idx != -1 ? idx : 0;
             _updateCurrItem(playlist![index!]);
+            if (playlist!.length > 1) {
+              _updatePlaybackState();
+            }
             playlistVersion.value++;
           } else {
             playlist = const [];
@@ -400,6 +407,7 @@ class AudioController extends GetxController
                   : response.paginationReply.prev;
           if (response.list.isNotEmpty) {
             playlist ??= <DetailItem>[];
+            final prevLen = playlist!.length;
             final existing = playlist!.map((e) => e.item.oid).toSet();
             final added = response.list
                 .where((e) => existing.add(e.item.oid))
@@ -409,6 +417,9 @@ class AudioController extends GetxController
                 index = index! + added.length;
               }
               playlist!.insertAll(0, added);
+              if (prevLen <= 1 && playlist!.length > 1) {
+                _updatePlaybackState();
+              }
             }
             playlistVersion.value++;
           }
@@ -419,12 +430,16 @@ class AudioController extends GetxController
                   : response.paginationReply.next;
           if (response.list.isNotEmpty) {
             playlist ??= <DetailItem>[];
+            final prevLen = playlist!.length;
             final existing = playlist!.map((e) => e.item.oid).toSet();
             final added = response.list
                 .where((e) => existing.add(e.item.oid))
                 .toList();
             if (added.isNotEmpty) {
               playlist!.addAll(added);
+              if (prevLen <= 1 && playlist!.length > 1) {
+                _updatePlaybackState();
+              }
             }
             playlistVersion.value++;
           }
@@ -1047,9 +1062,13 @@ class AudioController extends GetxController
   Future<void> removePlaylistItem(int idx) async {
     final list = playlist;
     if (list == null || idx < 0 || idx >= list.length || idx == index) return;
+    final prevLen = list.length;
     final removed = list.removeAt(idx);
     if (index != null && idx < index!) {
       index = index! - 1;
+    }
+    if (prevLen > 1 && list.length <= 1) {
+      _updatePlaybackState();
     }
     playlistVersion.value++;
     await AudioGrpc.playlistDel(items: [removed.item]);
@@ -1090,9 +1109,13 @@ class AudioController extends GetxController
       SmartDialog.showToast('已在当前播放队列中');
       return;
     }
+    final prevLen = list.length;
     final insertPos = (index ?? -1) + 1;
     final boundedPos = insertPos.clamp(0, list.length);
     list.insert(boundedPos, item);
+    if (prevLen <= 1 && list.length > 1) {
+      _updatePlaybackState();
+    }
     playlistVersion.value++;
     await AudioGrpc.playlistAdd(
       items: [item.item],
@@ -1177,6 +1200,7 @@ class AudioController extends GetxController
         ..onSkipToNext = null
         ..onSkipToPrevious = null
         ..isPlaying = null
+        ..hasEpisodes = null
         ..onVideoDetailDispose(hashCode.toString())
         ..clearIfNeeded();
     }

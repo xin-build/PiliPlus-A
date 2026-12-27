@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:ui';
 
+import 'package:PiliPlus/router/media_workspace.dart';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
@@ -202,7 +203,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     plPlayerController.removeStatusLister(playerListener);
     liveController
       ..danmakuController?.clear()
-      ..stopService()
+      ..stopService(stopTrace: false)
       ..isPlaying = plPlayerController.playerStatus.isPlaying;
     super.didPushNext();
   }
@@ -252,11 +253,11 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       if (!plPlayerController.showDanmaku) {
         liveController
           ..refreshMsgIfNeeded()
-          ..startService(startDM: false);
+          ..startService(startTrace: false, startDM: false);
         plPlayerController.showDanmaku = true;
       }
     } else if (state == .paused) {
-      liveController.stopService(stopDM: false);
+      liveController.stopService(stopTrace: false, stopDM: false);
       plPlayerController
         ..showDanmaku = false
         ..danmakuController?.clear();
@@ -291,7 +292,11 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         child: child,
       );
     }
-    return Theme(data: pageTheme, child: child);
+    return WorkspacePlayback(
+      fullscreen: plPlayerController.isFullScreen,
+      pause: plPlayerController.pause,
+      child: Theme(data: pageTheme, child: child),
+    );
   }
 
   Widget videoPlayerPanel(
@@ -308,7 +313,6 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         !plPlayerController.isDesktopPip) {
       liveController.fsSC.value = null;
     }
-    liveController.isFullScreen = isFullScreen;
     Widget player = Obx(
       key: playerKey,
       () {
@@ -614,6 +618,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
 
   PreferredSizeWidget _buildAppBar(bool isFullScreen) {
     return AppBar(
+      automaticallyImplyLeading: MediaWorkspaceScope.of(context)?.split != true,
       primary: !plPlayerController.removeSafeArea,
       toolbarHeight: isFullScreen ? 0 : null,
       backgroundColor: Colors.transparent,
@@ -695,7 +700,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
           title:
               liveController.roomInfoH5.value?.roomInfo?.title ??
               '直播间 ${liveController.roomId}',
-          subtitle: liveController.roomInfoH5.value?.anchorInfo?.baseInfo?.uname,
+          subtitle:
+              liveController.roomInfoH5.value?.anchorInfo?.baseInfo?.uname,
           icon: Icons.live_tv_rounded,
         ),
         DesignPopupMenuButton(
@@ -749,7 +755,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                     this.context,
                     payload: BiliSharePayload(
                       type: BiliShareType.live,
-                      title: roomInfo?.roomInfo?.title ??
+                      title:
+                          roomInfo?.roomInfo?.title ??
                           'Bilibili 直播间 ${liveController.roomId}',
                       subtitle: roomInfo?.anchorInfo?.baseInfo?.uname != null
                           ? '主播: ${roomInfo!.anchorInfo!.baseInfo!.uname}'
@@ -780,8 +787,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                               'sourceID': liveController.roomId.toString(),
                               'title': roomInfo.roomInfo?.title ?? '',
                               'url': liveUrl,
-                              'authorID':
-                                  (roomInfo.roomInfo?.uid ?? 0).toString(),
+                              'authorID': (roomInfo.roomInfo?.uid ?? 0)
+                                  .toString(),
                               'source': '直播',
                               'desc': roomInfo.roomInfo?.title ?? '',
                               'author':
@@ -834,7 +841,12 @@ class _LiveRoomPageState extends State<LiveRoomPage>
                   ],
                 ),
               ),
-              if (liveController.roomInfoH5.value?.roomInfo?.cover?.isNotEmpty ==
+              if (liveController
+                      .roomInfoH5
+                      .value
+                      ?.roomInfo
+                      ?.cover
+                      ?.isNotEmpty ==
                   true)
                 PopupMenuItem(
                   onTap: () => ImageUtils.downloadImg([

@@ -1,13 +1,12 @@
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
-import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/sponsor_block.dart';
+import 'package:PiliPlus/http/sponsor_block_api.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
-import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
@@ -32,7 +31,6 @@ class SponsorBlockPage extends StatefulWidget {
 }
 
 class _SponsorBlockPageState extends State<SponsorBlockPage> {
-  final _url = 'https://github.com/hanydd/BilibiliSponsorBlock';
   final _textController = TextEditingController();
   double _blockLimit = Pref.blockLimit;
   final _blockSettings = Pref.blockSettings;
@@ -60,7 +58,9 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
   }
 
   Future<void> _checkServerStatus() async {
-    _serverStatus.value = (await SponsorBlock.uptimeStatus()).isSuccess;
+    _serverStatus.value = null;
+    _serverStatus.value = (await SponsorBlock.ready(server: _blockServer))
+        .isSuccess;
   }
 
   Future<void> _getUserInfo() async {
@@ -134,9 +134,12 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
 
   Widget _aboutItem(TextStyle titleStyle, TextStyle subTitleStyle) => ListTile(
     dense: true,
-    title: Text('关于空降助手', style: titleStyle),
-    subtitle: Text(_url, style: subTitleStyle),
-    onTap: () => PageUtils.launchURL(_url),
+    title: Text('关于空降助手（bsb-mesh）', style: titleStyle),
+    subtitle: Text(
+      '原 BilibiliSponsorBlock 公共服务已停服，已切换至去中心化 bsb-mesh 兼容节点（拉取片段支持多节点自动故障转移）\n${SponsorBlockApi.bsbUrl}',
+      style: subTitleStyle,
+    ),
+    onTap: () => PageUtils.launchURL(SponsorBlockApi.bsbUrl),
   );
 
   Widget _userIdItem(
@@ -313,58 +316,188 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
         dense: true,
         onTap: () {
           _textController.text = _blockServer;
+          var discovered = <String>[];
+          var isDiscovering = false;
           showDesignDialog(
             context: context,
-            builder: (_) => DesignAlertDialog(
-              titleIconRole: AppIconRole.link,
-              title: Text('服务器地址', style: titleStyle),
-              content: TextFormField(
-                keyboardType: TextInputType.url,
-                controller: _textController,
-                autofocus: true,
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Get.back();
-                    _blockServer = HttpString.sponsorBlockBaseUrl;
-                    setting.put(SettingBoxKey.blockServer, _blockServer);
-                    AccountManager.blockServer = _blockServer;
-                    (context as Element).markNeedsBuild();
-                  },
-                  child: const Text('重置'),
-                ),
-                TextButton(
-                  onPressed: Get.back,
-                  child: Text(
-                    '取消',
-                    style: TextStyle(
-                      color: theme.colorScheme.outline,
+            builder: (_) => StatefulBuilder(
+              builder: (dialogContext, setDialogState) {
+                final knownUrls = <String>{
+                  for (final p in SponsorBlockApi.presetServers) p.url,
+                };
+                final extraDiscovered = discovered
+                    .where((u) => !knownUrls.contains(u))
+                    .toList();
+                final currentInput = SponsorBlockApi.normalizeServerUrl(
+                  _textController.text,
+                );
+                return DesignAlertDialog(
+                  titleIconRole: AppIconRole.link,
+                  title: Text('服务器地址', style: titleStyle),
+                  content: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 380),
+                    child: SingleChildScrollView(
+                      child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextFormField(
+                          keyboardType: TextInputType.url,
+                          controller: _textController,
+                          autofocus: false,
+                          decoration: const InputDecoration(
+                            labelText: '当前节点 URL',
+                            hintText: SponsorBlockApi.server,
+                          ),
+                          onChanged: (_) => setDialogState(() {}),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '常用站点',
+                              style: subTitleStyle.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: isDiscovering
+                                  ? null
+                                  : () async {
+                                      setDialogState(
+                                        () => isDiscovering = true,
+                                      );
+                                      final nodes =
+                                          await SponsorBlock.discoverMeshNodes(
+                                            fromServer: currentInput.isEmpty
+                                                ? _blockServer
+                                                : currentInput,
+                                          );
+                                      if (!dialogContext.mounted) return;
+                                      setDialogState(() {
+                                        isDiscovering = false;
+                                        discovered = nodes;
+                                      });
+                                      SmartDialog.showToast(
+                                        nodes.isEmpty
+                                            ? '未发现更多节点，可手动输入自定义地址'
+                                            : '已发现 ${nodes.length} 个 Mesh 节点',
+                                      );
+                                    },
+                              icon: isDiscovering
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.sync, size: 16),
+                              label: Text(
+                                isDiscovering ? '拉取中...' : '发现节点',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                        for (final preset in SponsorBlockApi.presetServers)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            selected: currentInput == preset.url,
+                            leading: Icon(
+                              currentInput == preset.url
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              size: 18,
+                              color: currentInput == preset.url
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.outline,
+                            ),
+                            title: Text(preset.name, style: titleStyle),
+                            subtitle: Text(
+                              '${preset.url}\n${preset.desc}',
+                              style: subTitleStyle,
+                            ),
+                            onTap: () {
+                              _textController.text = preset.url;
+                              setDialogState(() {});
+                            },
+                          ),
+                        for (final url in extraDiscovered)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            selected: currentInput == url,
+                            leading: Icon(
+                              currentInput == url
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              size: 18,
+                              color: currentInput == url
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.outline,
+                            ),
+                            title: Text('Mesh 发现节点', style: titleStyle),
+                            subtitle: Text(url, style: subTitleStyle),
+                            onTap: () {
+                              _textController.text = url;
+                              setDialogState(() {});
+                            },
+                          ),
+                      ],
+                    ),
                     ),
                   ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    final trimmed = _textController.text.trim();
-                    final uri = Uri.tryParse(trimmed);
-                    if (trimmed.isEmpty ||
-                        uri == null ||
-                        !uri.hasScheme ||
-                        uri.host.isEmpty) {
-                      SmartDialog.showToast('请输入有效的服务器地址');
-                      return;
-                    }
-                    Get.back();
-                    _blockServer = trimmed;
-                    setting.put(SettingBoxKey.blockServer, _blockServer);
-                    AccountManager.blockServer = _blockServer;
-                    _checkServerStatus();
-                    _getUserInfo();
-                    (context as Element).markNeedsBuild();
-                  },
-                  child: const Text('确定'),
-                ),
-              ],
+                  actions: [
+                    TextButton(
+                      onPressed: () {
+                        Get.back();
+                        _blockServer = SponsorBlockApi.server;
+                        SponsorBlock.resetHealthyServer();
+                        setting.delete(SettingBoxKey.blockServer);
+                        _checkServerStatus();
+                        _getUserInfo();
+                        (context as Element).markNeedsBuild();
+                      },
+                      child: const Text('重置'),
+                    ),
+                    TextButton(
+                      onPressed: Get.back,
+                      child: Text(
+                        '取消',
+                        style: TextStyle(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        final trimmed = SponsorBlockApi.normalizeServerUrl(
+                          _textController.text,
+                        );
+                        final uri = Uri.tryParse(trimmed);
+                        if (trimmed.isEmpty ||
+                            uri == null ||
+                            (uri.scheme != 'https' && uri.scheme != 'http') ||
+                            uri.host.isEmpty) {
+                          SmartDialog.showToast('请输入有效的服务器地址');
+                          return;
+                        }
+                        Get.back();
+                        _blockServer = trimmed;
+                        SponsorBlock.resetHealthyServer();
+                        setting.put(SettingBoxKey.blockServer, _blockServer);
+                        _checkServerStatus();
+                        _getUserInfo();
+                        (context as Element).markNeedsBuild();
+                      },
+                      child: const Text('确定'),
+                    ),
+                  ],
+                );
+              },
             ),
           );
         },
@@ -396,10 +529,7 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
       }
       return ListTile(
         dense: true,
-        onTap: () {
-          _serverStatus.value = null;
-          _checkServerStatus();
-        },
+        onTap: _checkServerStatus,
         title: Text('服务器状态', style: titleStyle),
         trailing: Text(
           status,

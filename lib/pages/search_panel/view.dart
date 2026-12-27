@@ -52,6 +52,7 @@ abstract class CommonSearchPanelState<
     return refreshIndicator(
       onRefresh: controller.onRefresh,
       child: CustomScrollView(
+        key: PageStorageKey('${widget.tag}:${widget.searchType.name}:results'),
         controller: controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [

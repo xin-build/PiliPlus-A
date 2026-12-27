@@ -36,7 +36,23 @@ class _DownloadSearchPageState
         BaseDownloadActionMixin<DownloadSearchPage, BiliDownloadEntryInfo>,
         CommonDownloadActionMixin<DownloadSearchPage> {
   @override
-  DownloadSearchController controller = Get.put(DownloadSearchController());
+  late final DownloadSearchController controller;
+  late final String _tag;
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _tag = 'download_search_${identityHashCode(this)}';
+    controller = Get.put(DownloadSearchController(), tag: _tag);
+  }
+
+  @override
+  void dispose() {
+    Get.delete<DownloadSearchController>(tag: _tag, force: true);
+    super.dispose();
+  }
 
   @override
   final downloadService = Get.find<DownloadService>();

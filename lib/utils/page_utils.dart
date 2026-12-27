@@ -11,6 +11,7 @@ import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
+import 'package:PiliPlus/models/model_video.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/pages/article/view.dart';
@@ -21,6 +22,7 @@ import 'package:PiliPlus/pages/fav_panel/view.dart';
 import 'package:PiliPlus/pages/share/view.dart';
 import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/services/multitask_window_manager.dart';
+import 'package:PiliPlus/utils/desktop_video_launch.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -34,6 +36,7 @@ import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/url_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -488,7 +491,8 @@ abstract final class PageUtils {
           );
         },
         transitionDuration:
-            AppMotion.sheetAnimStyle.duration ?? const Duration(milliseconds: 210),
+            AppMotion.sheetAnimStyle.duration ??
+            const Duration(milliseconds: 210),
         transitionBuilder: (context, animation, secondaryAnimation, child) {
           if (!AppMotion.enabled || AppMotion.scale <= 0.01) {
             return child;
@@ -500,16 +504,17 @@ abstract final class PageUtils {
               ? const Offset(0.0, 0.22)
               : const Offset(0.18, 0.0);
           return SlideTransition(
-            position: CurvedAnimation(
-              parent: animation,
-              curve: AppMotion.decelerateCurve,
-              reverseCurve: AppMotion.accelerateCurve,
-            ).drive(
-              Tween<Offset>(
-                begin: begin,
-                end: Offset.zero,
-              ),
-            ),
+            position:
+                CurvedAnimation(
+                  parent: animation,
+                  curve: AppMotion.decelerateCurve,
+                  reverseCurve: AppMotion.accelerateCurve,
+                ).drive(
+                  Tween<Offset>(
+                    begin: begin,
+                    end: Offset.zero,
+                  ),
+                ),
             child: FadeTransition(
               opacity: CurvedAnimation(
                 parent: animation,
@@ -728,6 +733,151 @@ abstract final class PageUtils {
     } catch (e) {
       SmartDialog.dismiss();
       SmartDialog.showToast(e.toString());
+    }
+  }
+
+  /// Desktop context action used by video cards.  It resolves a cid before
+  /// creating an isolated window, so the window owns its own route/player and
+  /// does not steal the foreground page.
+  static Future<void> openVideoInNewWindow(
+    BuildContext context,
+    BaseSimpleVideoItemModel item,
+  ) => openBilibiliVideoInNewWindow(
+    context,
+    aid: item is BaseVideoItemModel ? item.aid : null,
+    bvid: item.bvid,
+    cid: item.cid,
+    title: item.title,
+    cover: item.cover,
+    subtitle: item.owner.name == null ? '' : '@${item.owner.name}',
+  );
+
+  /// Bilibili-only isolated desktop player. It transfers resolved media URLs,
+  /// not account/profile data; unsupported/failed streams fall back in-app.
+  static Future<void> openBilibiliVideoInNewWindow(
+    BuildContext context, {
+    int? aid,
+    required String? bvid,
+    int? cid,
+    String? title,
+    String? cover,
+    String subtitle = '',
+  }) async {
+    if (bvid == null || bvid.isEmpty) {
+      SmartDialog.showToast('当前条目没有可播放的视频链接');
+      return;
+    }
+    final resolvedAid = aid ?? IdUtils.bv2av(bvid);
+    final resolvedCid =
+        cid ?? await SearchHttp.ab2c(aid: resolvedAid, bvid: bvid);
+    if (resolvedCid == null || resolvedCid <= 0) {
+      SmartDialog.showToast('无法获取视频分P，暂时不能打开新窗口');
+      return;
+    }
+    if (PlatformUtils.isDesktop) {
+      try {
+        final qn = Pref.defaultVideoQa;
+        final result = await VideoHttp.videoUrl(
+          avid: resolvedAid,
+          bvid: bvid,
+          cid: resolvedCid,
+          qn: qn,
+          tryLook: false,
+          videoType: VideoType.ugc,
+        );
+        if (result case Success(:final response)) {
+          final dash = response.dash;
+          final videos = dash?.video
+              ?.where((v) => v.playUrls.isNotEmpty)
+              .toList();
+          if (videos != null && videos.isNotEmpty) {
+            videos.sort((a, b) => b.quality.code.compareTo(a.quality.code));
+            final selected = videos.firstWhere(
+              (v) => v.quality.code <= qn,
+              orElse: () => videos.last,
+            );
+            final sound = selected.isMuxed
+                ? null
+                : dash?.audio?.firstWhereOrNull((a) => a.playUrls.isNotEmpty);
+            final source = DesktopVideoSource(
+              title ?? bvid,
+              VideoUtils.getCdnUrl(selected.playUrls),
+              sound == null
+                  ? null
+                  : VideoUtils.getCdnUrl(sound.playUrls, isAudio: true),
+            );
+            if (await DesktopVideoLaunch.open(source)) return;
+          }
+        }
+      } on Exception {
+        // Fall through to the in-app route on stream/launcher errors.
+      }
+    }
+    if (!context.mounted) return;
+    if (PlatformUtils.isDesktop) {
+      SmartDialog.showToast('无法创建独立播放器窗口，已使用应用内小窗');
+    }
+    final task = MultitaskWindowManager.to.buildQuickRouteTask(
+      '/videoV',
+      title: title,
+      subtitle: subtitle,
+      arguments: {
+        'aid': resolvedAid,
+        'bvid': bvid,
+        'cid': resolvedCid,
+        'cover': ?cover,
+        'title': ?title,
+        'videoType': VideoType.ugc,
+        'heroTag': 'desktop_window_${bvid}_$resolvedCid',
+      },
+    );
+    await MultitaskWindowManager.to.openTaskAsMiniWindow(
+      task,
+      viewportSize: MediaQuery.sizeOf(context),
+    );
+  }
+
+  static Future<void> showVideoContextMenu(
+    BuildContext context,
+    BaseSimpleVideoItemModel item, {
+    VoidCallback? onSaveCover,
+  }) async {
+    final renderObject = context.findRenderObject();
+    final box = renderObject is RenderBox ? renderObject : null;
+    final origin = box?.localToGlobal(Offset.zero) ?? Offset.zero;
+    final size = box?.size ?? const Size(1, 1);
+    final selected = await showMenu<String>(
+      context: context,
+      position: PageUtils.menuPosition(
+        origin + Offset(size.width * .5, size.height * .5),
+      ),
+      items: [
+        const PopupMenuItem(
+          value: 'new_window',
+          child: ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.open_in_new_rounded, size: 18),
+            title: Text('新窗口打开视频'),
+          ),
+        ),
+        if (onSaveCover != null)
+          const PopupMenuItem(
+            value: 'cover',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.image_outlined, size: 18),
+              title: Text('保存封面图'),
+            ),
+          ),
+      ],
+    );
+    if (!context.mounted || selected == null) return;
+    if (selected == 'new_window') {
+      await openVideoInNewWindow(context, item);
+    } else if (selected == 'cover') {
+      onSaveCover?.call();
     }
   }
 

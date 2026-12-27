@@ -286,6 +286,7 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
 
     return Obx(() {
       final subRoot = widget.isSidePanel ? _ctr.activeSubReplyRoot.value : null;
@@ -296,11 +297,9 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
               height: 46,
               padding: const EdgeInsets.symmetric(horizontal: 8),
               decoration: BoxDecoration(
-                color: cs.surfaceContainerLow,
+                color: tokens.cardColor,
                 border: Border(
-                  bottom: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.35),
-                  ),
+                  bottom: BorderSide(color: tokens.hairlineColor),
                 ),
               ),
               child: Row(
@@ -355,11 +354,8 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
 
       return Column(
         children: [
-          _buildHeader(theme, cs),
-          Divider(
-            height: 1,
-            color: cs.outlineVariant.withValues(alpha: 0.35),
-          ),
+          _buildHeader(theme, cs, tokens),
+          Divider(height: 1, color: tokens.hairlineColor),
           Expanded(
             child: NotificationListener<ScrollNotification>(
               onNotification: _onScrollNotification,
@@ -381,10 +377,14 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
     });
   }
 
-  Widget _buildHeader(ThemeData theme, ColorScheme cs) {
+  Widget _buildHeader(
+    ThemeData theme,
+    ColorScheme cs,
+    AppDesignTokens tokens,
+  ) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-      color: widget.isSidePanel ? cs.surfaceContainerLow : Colors.transparent,
+      color: widget.isSidePanel ? tokens.cardColor : Colors.transparent,
       child: Obx(() {
         final sort = _ctr.sortType.value;
         final totalCount = _ctr.count.value;
@@ -556,6 +556,10 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
   }
 
   Widget _buildComposer(ThemeData theme, ColorScheme cs) {
+    final tokens = AppDesign.of(context);
+    final inputRadius = BorderRadius.circular(
+      tokens.isFluent ? 6.0 : (tokens.isMiuix ? 14.0 : 20.0),
+    );
     final viewInsets = MediaQuery.viewInsetsOf(context);
     return Container(
       padding: EdgeInsets.fromLTRB(
@@ -565,9 +569,9 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
         (widget.isSidePanel ? 12 : 12 + viewInsets.bottom),
       ),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHigh,
+        color: tokens.cardColor,
         border: Border(
-          top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.4)),
+          top: BorderSide(color: tokens.hairlineColor),
         ),
       ),
       child: Column(
@@ -581,7 +585,7 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: cs.secondaryContainer.withValues(alpha: 0.55),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(tokens.controlRadius),
               ),
               child: Row(
                 children: [
@@ -635,10 +639,22 @@ class _StoryReplyPanelState extends State<StoryReplyPanel> {
                       vertical: 9,
                     ),
                     filled: true,
-                    fillColor: cs.surfaceContainerLow,
+                    fillColor: tokens.elevatedFillColor,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      borderSide: BorderSide.none,
+                      borderRadius: inputRadius,
+                      borderSide: tokens.isMaterial
+                          ? BorderSide.none
+                          : BorderSide(color: tokens.hairlineColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: inputRadius,
+                      borderSide: tokens.isMaterial
+                          ? BorderSide.none
+                          : BorderSide(color: tokens.hairlineColor),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: inputRadius,
+                      borderSide: BorderSide(color: cs.primary, width: 1.2),
                     ),
                   ),
                 ),

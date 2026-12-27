@@ -5,6 +5,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:PiliPlus/utils/desktop_video_launch.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -168,6 +169,7 @@ class WindowController {
   }
 
   Future<void> onClose() async {
+    await DesktopVideoLaunch.closeAll();
     await GStorage.compact();
     await GStorage.close();
     TrayController.instance.dispose();

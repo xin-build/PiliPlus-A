@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:io' show Directory, File;
-import 'package:PiliPlus/utils/mp4_muxer.dart';
 
 import 'package:PiliPlus/grpc/dm.dart';
 import 'package:PiliPlus/http/download.dart';
@@ -684,6 +683,7 @@ class DownloadService extends GetxService {
             onDone: _onDone,
           );
           final audio = mediaFileInfo.audio;
+          entry.hasDashAudio = audio != null && audio.isNotEmpty;
           if (audio != null && audio.isNotEmpty) {
             _audioDownloadManager = DownloadManager(
               url: audio.first.baseUrl,
@@ -775,19 +775,7 @@ class DownloadService extends GetxService {
     entry
       ..downloadedBytes = entry.totalBytes
       ..isCompleted = true;
-    try {
-      final videoDir = path.join(entry.entryDirPath, entry.typeTag ?? '');
-      final videoM4s = File(path.join(videoDir, PathUtils.videoNameType2));
-      final audioM4s = File(path.join(videoDir, PathUtils.audioNameType2));
-      final videoMp4 = File(path.join(videoDir, PathUtils.videoNameType1));
-      if (videoM4s.existsSync() && !videoMp4.existsSync()) {
-        await Mp4Muxer.muxToMp4(
-          videoM4sPath: videoM4s.path,
-          audioM4sPath: audioM4s.existsSync() ? audioM4s.path : null,
-          outputMp4Path: videoMp4.path,
-        );
-      }
-    } catch (_) {}
+    // Keep DASH tracks for playback. Only mux on explicit export, not on the download queue.
     await _updateBiliDownloadEntryJson(entry);
     waitDownloadQueue.remove(entry);
     downloadList.insert(0, entry);

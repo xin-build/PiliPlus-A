@@ -46,14 +46,17 @@ enum SearchType implements EnumWithLabel {
   ];
 
   static List<SearchType> get activeValues {
-    final List? indices = GStorage.setting.get(SettingBoxKey.searchTypeSort);
-    if (indices == null || indices.isEmpty) {
+    final Object? indices = GStorage.setting.get(SettingBoxKey.searchTypeSort);
+    if (indices is! List || indices.isEmpty) {
       return actives;
     }
-    return indices
-        .map((e) =>
-            (e is int && e >= 0 && e < values.length) ? values[e] : null)
+    final ordered = indices
+        .map(
+          (e) => (e is int && e >= 0 && e < values.length) ? values[e] : null,
+        )
         .nonNulls
-        .toList();
+        .toSet()
+        .toList(growable: false);
+    return ordered.isEmpty ? actives : ordered;
   }
 }

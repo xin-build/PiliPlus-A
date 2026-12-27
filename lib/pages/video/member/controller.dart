@@ -12,9 +12,12 @@ import 'package:get/get.dart';
 
 class HorizontalMemberPageController
     extends CommonListController<SpaceArchiveData, SpaceArchiveItem> {
-  HorizontalMemberPageController({this.mid, required this.currAid});
+  HorizontalMemberPageController({
+    required this.mid,
+    required this.currAid,
+  });
 
-  dynamic mid;
+  late int mid;
 
   final Rx<LoadingState<MemberInfoModel>> userState =
       LoadingState<MemberInfoModel>.loading().obs;
@@ -28,7 +31,9 @@ class HorizontalMemberPageController
   }
 
   Future<void> getUserInfo() async {
-    final res = await MemberHttp.memberInfo(mid: mid);
+    final reqMid = mid;
+    final res = await MemberHttp.memberInfo(mid: reqMid);
+    if (mid != reqMid) return;
     userState.value = res;
     if (res case Success(:final response)) {
       AiAccountFlagService.instance.recordMemberInfo(response);
@@ -38,7 +43,9 @@ class HorizontalMemberPageController
   }
 
   Future<void> getMemberStat() async {
-    final res = await MemberHttp.memberStat(mid: mid);
+    final reqMid = mid;
+    final res = await MemberHttp.memberStat(mid: reqMid);
+    if (mid != reqMid) return;
     if (res case Success(:final response)) {
       userStat.addAll(response);
     }
@@ -48,7 +55,9 @@ class HorizontalMemberPageController
     if (!Accounts.main.isLogin) {
       return;
     }
-    final res = await MemberHttp.memberView(mid: mid);
+    final reqMid = mid;
+    final res = await MemberHttp.memberView(mid: reqMid);
+    if (mid != reqMid) return;
     if (res case Success(:final response)) {
       userStat.addAll(response);
     }

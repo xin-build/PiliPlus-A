@@ -53,8 +53,9 @@ class VideoCardH extends StatelessWidget {
                 vertical: 5,
               )
             : EdgeInsets.all(isCompactTile ? 6.0 : 8.0);
-        final double outerMarginH =
-            tokens.isMaterial ? 0.0 : (isCompactTile ? 8.0 : Style.safeSpace);
+        final double outerMarginH = tokens.isMaterial
+            ? 0.0
+            : (isCompactTile ? 8.0 : Style.safeSpace);
         final double gap = isCompactTile ? 8.0 : 10.0;
 
         Widget buildThumb() => LayoutBuilder(
@@ -124,8 +125,9 @@ class VideoCardH extends StatelessWidget {
         // 当容器极窄时，限制封面最大宽度比例（<= 42%），确保标题与元数据区拥有可读空间
         final Widget thumbSlot = isCompactTile
             ? SizedBox(
-                width: (availW - outerMarginH * 2 - innerPad.horizontal - gap)
-                    .clamp(120.0, 400.0) *
+                width:
+                    (availW - outerMarginH * 2 - innerPad.horizontal - gap)
+                        .clamp(120.0, 400.0) *
                     0.41,
                 child: AspectRatio(
                   aspectRatio: Style.aspectRatio,
@@ -147,7 +149,13 @@ class VideoCardH extends StatelessWidget {
                       Radius.circular(tokens.isFluent ? 8.0 : 18.0),
                     ),
               onLongPress: onLongPress,
-              onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
+              onSecondaryTap: PlatformUtils.isMobile
+                  ? null
+                  : () => PageUtils.showVideoContextMenu(
+                      context,
+                      videoItem,
+                      onSaveCover: onLongPress,
+                    ),
               onTap: onTap ?? () => pushVideoH(videoItem),
               child: Padding(
                 padding: innerPad,
@@ -236,9 +244,7 @@ class VideoCardH extends StatelessWidget {
                 videoItem.title,
                 textAlign: .start,
                 style: TextStyle(
-                  fontSize: compact
-                      ? 13
-                      : theme.textTheme.bodyMedium!.fontSize,
+                  fontSize: compact ? 13 : theme.textTheme.bodyMedium!.fontSize,
                   height: compact ? 1.32 : 1.42,
                   letterSpacing: compact ? 0.1 : 0.3,
                 ),

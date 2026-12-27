@@ -20,7 +20,7 @@ mixin ReplyFooterMixin<T extends StatefulWidget, R> on State<T> {
     if (fold != null) return _buildFoldItem(fold);
 
     controller.onLoadMore();
-    return buildEndItem();
+    return _buildFooter(controller.isEnd);
   }
 
   Widget _buildFoldItem(FoldCard fold) {
@@ -49,12 +49,16 @@ mixin ReplyFooterMixin<T extends StatefulWidget, R> on State<T> {
   }
 
   Widget buildEndItem() {
+    return _buildFooter(true);
+  }
+
+  Widget _buildFooter(bool isEnd) {
     return Container(
       height: 125,
       alignment: .center,
       margin: .only(bottom: padding.bottom),
       child: Text(
-        controller.isEnd ? '没有更多了' : '加载中...',
+        isEnd ? '没有更多了' : '加载中...',
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: 12, color: colorScheme.outline),
       ),

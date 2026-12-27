@@ -6,7 +6,6 @@ import 'dart:isolate';
 import 'package:PiliPlus/ai_agent/container/container_models.dart';
 import 'package:PiliPlus/ai_agent/proxy/agent_proxy_service.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
-import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -16,18 +15,16 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
 
-typedef ContainerCommandExecutor =
-    Future<ContainerExecResult> Function(
-      String command, {
-      Map<String, String> env,
-      Duration timeout,
-      String? workingDir,
-    });
+typedef ContainerCommandExecutor = Future<ContainerExecResult> Function(
+  String command, {
+  Map<String, String> env,
+  Duration timeout,
+  String? workingDir,
+});
 
 /// 轻量化虚拟 Debian Linux 容器与 Antigravity ACP 联动管理服务
 ///
-/// 专为 Android（无 Root PRoot + Debian Slim RootFS）与 iOS（User-Space 容器目录与桥接运行时）
-/// 打造，同时兼容桌面端 WSL / PRoot / Bubblewrap；默认完全关闭且零后台资源占用。
+/// 仅在 Android、Linux PRoot 或 Windows WSL 中执行 Debian 命令。
 class DebianContainerService {
   DebianContainerService._() {
     _loadFromStorage();
@@ -124,12 +121,16 @@ class DebianContainerService {
   }
 
   bool _hasRootfsFiles() {
-    final dir = Directory(rootfsDir);
-    if (!dir.existsSync()) return false;
-    return File(p.join(rootfsDir, 'etc', 'os-release')).existsSync() ||
-        Directory(p.join(rootfsDir, 'bin')).existsSync() ||
-        Directory(p.join(rootfsDir, 'usr')).existsSync();
+    return File(p.join(rootfsDir, 'bin', 'sh')).existsSync() &&
+        File(p.join(rootfsDir, 'usr', 'bin', 'env')).existsSync();
   }
+
+  static const _unsupported = '当前平台未集成 Debian 运行时。可使用文件工作区，或连接外部 Linux 环境。';
+  bool get supportsLocalRuntime =>
+      testExecutorOverride != null ||
+      Platform.isAndroid ||
+      Platform.isWindows ||
+      Platform.isLinux;
 
   Future<void> _saveConfig(ContainerConfig next) async {
     config.value = next;
@@ -263,7 +264,8 @@ class DebianContainerService {
       lines: [
         ContainerConsoleLine(
           timestampMs: DateTime.now().millisecondsSinceEpoch,
-          text: '已建立独立终端会话 (${(title?.trim().isNotEmpty == true) ? title!.trim() : 'Debian #$_terminalSeq'}) · 工作目录: $effectiveCwd',
+          text:
+              '已建立独立终端会话 (${(title?.trim().isNotEmpty == true) ? title!.trim() : 'Debian #$_terminalSeq'}) · 工作目录: $effectiveCwd',
           isSystem: true,
         ),
       ],
@@ -435,6 +437,11 @@ class DebianContainerService {
       return;
     }
     final cap = await probeHostCapabilities();
+    if (!supportsLocalRuntime) {
+      lifecycle.value = ContainerLifecycleState.uninstalled;
+      statusMessage.value = _unsupported;
+      return;
+    }
     if (cap.rootfsInstalled) {
       if (lifecycle.value == ContainerLifecycleState.uninstalled) {
         lifecycle.value = ContainerLifecycleState.stopped;
@@ -442,7 +449,8 @@ class DebianContainerService {
       statusMessage.value = '容器已启用 · 可随时启动 Debian';
     } else {
       lifecycle.value = ContainerLifecycleState.uninstalled;
-      statusMessage.value = Platform.isWindows && cap.backendKind == 'windows_wsl_unimported'
+      statusMessage.value =
+          Platform.isWindows && cap.backendKind == 'windows_wsl_unimported'
           ? '容器已启用 · 请点击「下载并导入 WSL Debian」完成初始化'
           : '容器已启用 · 请按需下载轻量 Debian 根文件系统';
     }
@@ -739,8 +747,7 @@ class DebianContainerService {
     if (raw is String) return raw;
     if (raw is! List<int> || raw.isEmpty) return '';
     var bytes = raw;
-    var isUtf16Le =
-        bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE;
+    var isUtf16Le = bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE;
     if (isUtf16Le) {
       bytes = bytes.sublist(2);
     } else if (bytes.length >= 4 && bytes.length.isEven) {
@@ -842,7 +849,7 @@ class DebianContainerService {
     final arch = config.value.effectiveArch;
     final hasRootfs = _hasRootfsFiles();
 
-    if (Platform.isAndroid || Platform.isIOS) {
+    if (Platform.isAndroid) {
       try {
         final raw = await _channel.invokeMapMethod<String, dynamic>(
           'getCapabilities',
@@ -968,7 +975,7 @@ class DebianContainerService {
 
     String prootPath = '';
     if (Platform.isLinux) {
-      for (final cand in const ['/usr/bin/proot', '/usr/bin/bwrap']) {
+      for (final cand in const ['/usr/bin/proot']) {
         if (File(cand).existsSync()) {
           prootPath = cand;
           break;
@@ -980,16 +987,16 @@ class DebianContainerService {
       arch: arch.debArch,
       backendKind: Platform.isLinux
           ? (prootPath.isNotEmpty ? 'linux_proot' : 'linux_sandbox')
-          : 'macos_sandbox',
-      canExecuteShell: prootPath.isNotEmpty || Platform.isLinux || Platform.isMacOS,
+          : '${Platform.operatingSystem}_sandbox',
+      canExecuteShell: prootPath.isNotEmpty && hasRootfs,
       prootAvailable: prootPath.isNotEmpty,
       prootPath: prootPath,
       rootfsPath: rootfsDir,
       rootfsInstalled: hasRootfs,
       diskUsageBytes: _measureDirBytes(Directory(rootfsDir)),
-      note: Platform.isIOS
-          ? 'iOS 沙盒启用轻量化容器文件系统与 ACP 桥接'
-          : '桌面/类 Unix 适配运行时',
+      note: !supportsLocalRuntime
+          ? _unsupported
+          : (prootPath.isEmpty ? '未检测到可用的 Debian 运行时' : 'Linux PRoot'),
     );
     capabilities.value = cap;
     rootfsSizeBytes.value = cap.diskUsageBytes;
@@ -1019,10 +1026,8 @@ class DebianContainerService {
       return switch (error.type) {
         DioExceptionType.connectionTimeout ||
         DioExceptionType.receiveTimeout ||
-        DioExceptionType.sendTimeout =>
-          '连接镜像节点 $host 超时，请检查网络或开启内置代理后重试',
-        DioExceptionType.connectionError =>
-          '无法连接到镜像节点 $host（网络不可达或 TLS 握手失败）',
+        DioExceptionType.sendTimeout => '连接镜像节点 $host 超时，请检查网络或开启内置代理后重试',
+        DioExceptionType.connectionError => '无法连接到镜像节点 $host（网络不可达或 TLS 握手失败）',
         _ => '网络请求异常 (${error.message ?? error.type.name})',
       };
     }
@@ -1035,6 +1040,10 @@ class DebianContainerService {
 
   /// 按需从镜像源下载轻量 Debian RootFS（以及 Android PRoot 静态二进制）
   Future<({bool ok, String message})> downloadAndInstallRootfs() async {
+    if (!supportsLocalRuntime) return (ok: false, message: _unsupported);
+    if (isRunning || lifecycle.value == ContainerLifecycleState.starting) {
+      return (ok: false, message: '请先停止容器，再修复镜像');
+    }
     if (lifecycle.value == ContainerLifecycleState.downloading ||
         lifecycle.value == ContainerLifecycleState.extracting) {
       return (ok: false, message: '容器正在下载或解压中');
@@ -1043,11 +1052,20 @@ class DebianContainerService {
     final cfg = config.value;
     lifecycle.value = ContainerLifecycleState.downloading;
     downloadProgress.value = 0.0;
-    statusMessage.value = '正在连接 ${cfg.mirror.label} 拉取 Debian ${cfg.suite.label}...';
-    _appendConsole('开始下载 Debian ${cfg.suite.codename} (${cfg.effectiveArch.debArch})');
+    statusMessage.value =
+        '正在连接 ${cfg.mirror.label} 拉取 Debian ${cfg.suite.label}...';
+    _appendConsole(
+      '开始下载 Debian ${cfg.suite.codename} (${cfg.effectiveArch.debArch})',
+    );
 
     try {
-      for (final path in [_containerRoot, rootfsDir, binDir, tmpDir, workspaceBindDir]) {
+      for (final path in [
+        _containerRoot,
+        rootfsDir,
+        binDir,
+        tmpDir,
+        workspaceBindDir,
+      ]) {
         final d = Directory(path);
         if (!d.existsSync()) d.createSync(recursive: true);
       }
@@ -1055,9 +1073,16 @@ class DebianContainerService {
       final dio = _createDio();
       final resolvedUrl = await _resolveDownloadTarballUrl(dio, cfg);
       _appendConsole('解析镜像地址: $resolvedUrl');
-      final archiveName = resolvedUrl.endsWith('.tar.gz') || resolvedUrl.endsWith('.tgz')
+      final archivePathPart = Uri.parse(resolvedUrl).path.toLowerCase();
+      final archiveName =
+          archivePathPart.endsWith('.tar.gz') ||
+              archivePathPart.endsWith('.tgz')
           ? 'rootfs.tar.gz'
-          : (resolvedUrl.endsWith('.zip') ? 'rootfs.zip' : 'rootfs.tar.xz');
+          : (archivePathPart.endsWith('.zip')
+                ? 'rootfs.zip'
+                : (archivePathPart.endsWith('.tar')
+                      ? 'rootfs.tar'
+                      : 'rootfs.tar.xz'));
       final archivePath = p.join(tmpDir, archiveName);
 
       await dio.download(
@@ -1088,10 +1113,14 @@ class DebianContainerService {
           stripDocs: cfg.stripDocsOnExtract,
         );
 
+        if (!_hasRootfsFiles()) {
+          throw StateError('镜像缺少 /bin/sh 或 /usr/bin/env，请更换 Debian 镜像');
+        }
         // Android 按需拉取当前方案对应的 PRoot 或 Ruri 运行时二进制
         if (Platform.isAndroid) {
           if (cfg.androidBackend == ContainerAndroidBackend.ruri) {
-            await ensureAndroidRuriBinary(dio: dio, cfg: cfg);
+            final result = await ensureAndroidRuriBinary(dio: dio, cfg: cfg);
+            if (!result.ok) throw StateError(result.message);
           } else if (cfg.androidBackend == ContainerAndroidBackend.proot) {
             await _ensureAndroidProotBinary(dio, cfg);
           }
@@ -1111,9 +1140,15 @@ class DebianContainerService {
       );
       await _saveConfig(nowCfg);
       lifecycle.value = ContainerLifecycleState.stopped;
-      await probeHostCapabilities();
+      final capability = await probeHostCapabilities();
+      if (Platform.isAndroid && !capability.canExecuteShell) {
+        throw StateError(
+          capability.note.isNotEmpty ? capability.note : '容器引擎尚未就绪',
+        );
+      }
       if (Platform.isWindows) {
-        await _syncWslContainerDefaults(nowCfg);
+        final sync = await _syncWslContainerDefaults(nowCfg);
+        if (!sync.ok) throw StateError(sync.combinedOutput);
       }
       statusMessage.value = 'Debian ${cfg.suite.label} 部署完成，可立即启动';
       _appendConsole(statusMessage.value);
@@ -1132,7 +1167,10 @@ class DebianContainerService {
     }
   }
 
-  Future<String> _resolveDownloadTarballUrl(Dio dio, ContainerConfig cfg) async {
+  Future<String> _resolveDownloadTarballUrl(
+    Dio dio,
+    ContainerConfig cfg,
+  ) async {
     final candidates = cfg.resolveCandidateRootfsUrls();
     Object? lastError;
     for (final baseUrl in candidates) {
@@ -1144,15 +1182,13 @@ class DebianContainerService {
           options: Options(responseType: ResponseType.plain),
         );
         final body = resp.data ?? '';
-        final matches = RegExp(
-          r'''href=["']([0-9]{8}_[0-9]{2}(?::|%3[Aa])[0-9]{2}/?)["']''',
-        )
-            .allMatches(body)
-            .map((m) {
+        final matches =
+            RegExp(
+              r'''href=["']([0-9]{8}_[0-9]{2}(?::|%3[Aa])[0-9]{2}/?)["']''',
+            ).allMatches(body).map((m) {
               final raw = m.group(1)!;
               return raw.endsWith('/') ? raw : '$raw/';
-            })
-            .toList();
+            }).toList();
         if (matches.isNotEmpty) {
           matches.sort((a, b) {
             final da = Uri.decodeComponent(a);
@@ -1163,8 +1199,16 @@ class DebianContainerService {
           if (testDioOverride != null) {
             return tarballUrl;
           }
-          final head = await dio.head<dynamic>(tarballUrl);
-          if ((head.statusCode ?? 400) < 400) {
+          final head = await dio.head<dynamic>(
+            tarballUrl,
+            options: Options(
+              validateStatus: (code) =>
+                  code != null && (code < 400 || code == 403 || code == 405),
+            ),
+          );
+          if ((head.statusCode ?? 400) < 400 ||
+              head.statusCode == 403 ||
+              head.statusCode == 405) {
             return tarballUrl;
           }
         }
@@ -1184,10 +1228,18 @@ class DebianContainerService {
   Future<void> _ensureAndroidProotBinary(Dio dio, ContainerConfig cfg) async {
     final prootOut = File(p.join(binDir, 'proot'));
     final tallocOut = File(p.join(binDir, 'libtalloc.so.2'));
+    final loader = File(p.join(binDir, 'loader'));
+    final shmem = File(p.join(binDir, 'libandroid-shmem.so'));
     if (prootOut.existsSync() &&
         prootOut.lengthSync() > 10000 &&
         tallocOut.existsSync() &&
-        tallocOut.lengthSync() > 1000) {
+        tallocOut.lengthSync() > 1000 &&
+        shmem.existsSync() &&
+        shmem.lengthSync() > 0 &&
+        loader.existsSync() &&
+        loader.lengthSync() > 0) {
+      await _prepareAndroidExecutable(loader);
+      await _prepareAndroidExecutable(prootOut);
       return;
     }
 
@@ -1234,6 +1286,16 @@ class DebianContainerService {
                 targetFileToken,
               ),
             );
+            if (pkgPrefix == 'proot') {
+              final loaderBytes = await Isolate.run(
+                () => _extractSingleBinaryFromDeb(
+                  debTmp.path,
+                  '/libexec/proot/loader',
+                ),
+              );
+              if (loaderBytes == null || loaderBytes.isEmpty) continue;
+              await loader.writeAsBytes(loaderBytes);
+            }
             if (debTmp.existsSync()) {
               try {
                 debTmp.deleteSync();
@@ -1248,39 +1310,43 @@ class DebianContainerService {
         return false;
       }
 
-      try {
-        final gotProot = await fetchDebAndExtract(
-          subDir: 'p/proot',
-          pkgPrefix: 'proot',
-          targetFileToken: '/bin/proot',
-          outFile: prootOut,
-        );
-        final gotTalloc = await fetchDebAndExtract(
-          subDir: 'libt/libtalloc',
-          pkgPrefix: 'libtalloc',
-          targetFileToken: 'libtalloc.so',
-          outFile: tallocOut,
-        );
-        if (!gotProot || !gotTalloc) {
-          _appendConsole(
-            '提示: 未能完整拉取 PRoot 依赖，将回退内置或原生兼容模式',
-            isError: false,
-          );
-        }
-      } catch (e) {
-        _appendConsole(
-          '提示: PRoot 二进制拉取未完成 (${_formatContainerError(e)})，将优先使用系统内置运行模式',
-          isError: false,
-        );
+      final gotProot = await fetchDebAndExtract(
+        subDir: 'p/proot',
+        pkgPrefix: 'proot',
+        targetFileToken: '/bin/proot',
+        outFile: prootOut,
+      );
+      final gotTalloc = await fetchDebAndExtract(
+        subDir: 'libt/libtalloc',
+        pkgPrefix: 'libtalloc',
+        targetFileToken: 'libtalloc.so',
+        outFile: tallocOut,
+      );
+      final gotShmem = await fetchDebAndExtract(
+        subDir: 'liba/libandroid-shmem',
+        pkgPrefix: 'libandroid-shmem',
+        targetFileToken: 'libandroid-shmem.so',
+        outFile: shmem,
+      );
+      if (!gotProot || !gotTalloc || !gotShmem) {
+        final missing = [
+          if (!gotProot) 'PRoot/loader',
+          if (!gotTalloc) 'libtalloc',
+          if (!gotShmem) 'libandroid-shmem',
+        ];
+        throw StateError('下载容器依赖失败：${missing.join('、')}。请检查镜像源或网络。');
       }
+      await _prepareAndroidExecutable(loader);
     }
-    if (prootOut.existsSync()) {
-      try {
-        await _channel.invokeMethod<bool>('prepareProot', {
-          'prootPath': prootOut.path,
-        });
-      } catch (_) {}
-    }
+    await _prepareAndroidExecutable(prootOut);
+  }
+
+  Future<void> _prepareAndroidExecutable(File binary) async {
+    final prepared = await _channel.invokeMethod<bool>('prepareProot', {
+      'prootPath': binary.path,
+    });
+    if (prepared != true)
+      throw StateError('无法设置 ${p.basename(binary.path)} 执行权限');
   }
 
   /// 按需从 RuriOSS/ruri GitHub Releases 下载静态 Ruri 二进制（Android Root 容器）
@@ -1375,13 +1441,14 @@ class DebianContainerService {
           final exact = assetUrls.where(
             (u) {
               final b = p.basename(u).toLowerCase();
-              return b.startsWith('$targetToken.') ||
-                  b == '$targetToken.tar';
+              return b.startsWith('$targetToken.') || b == '$targetToken.tar';
             },
           ).toList();
-          final fallback = assetUrls.where(
-            (u) => p.basename(u).toLowerCase().contains(targetToken),
-          ).toList();
+          final fallback = assetUrls
+              .where(
+                (u) => p.basename(u).toLowerCase().contains(targetToken),
+              )
+              .toList();
           final pickedRaw = exact.isNotEmpty
               ? exact.first
               : (fallback.isNotEmpty ? fallback.first : '');
@@ -1395,7 +1462,10 @@ class DebianContainerService {
       }
 
       if (archiveOrBinUrl.isEmpty) {
-        return (ok: false, message: '未找到匹配 ${activeCfg.effectiveArch.gnuArch} 的 Ruri Release 资产');
+        return (
+          ok: false,
+          message: '未找到匹配 ${activeCfg.effectiveArch.gnuArch} 的 Ruri Release 资产',
+        );
       }
 
       final tmpArchive = File(p.join(tmpDir, 'ruri_download.tar'));
@@ -1415,7 +1485,8 @@ class DebianContainerService {
             final base = p.basename(entry.name).toLowerCase();
             final data = entry.content as List<int>;
             if (data.length > 10000 &&
-                (base == 'ruri' || (!base.endsWith('.md') && !base.endsWith('.txt')))) {
+                (base == 'ruri' ||
+                    (!base.endsWith('.md') && !base.endsWith('.txt')))) {
               return data;
             }
           }
@@ -1456,7 +1527,8 @@ class DebianContainerService {
     final debBytes = File(debPath).readAsBytesSync();
     // Unix `ar` archive header: `!<arch>\n` (8 bytes)
     if (debBytes.length < 8 ||
-        ascii.decode(debBytes.sublist(0, 8), allowInvalid: true) != '!<arch>\n') {
+        ascii.decode(debBytes.sublist(0, 8), allowInvalid: true) !=
+            '!<arch>\n') {
       return null;
     }
     var offset = 8;
@@ -1619,7 +1691,8 @@ class DebianContainerService {
       wsDir.createSync(recursive: true);
     }
     final sourcesB64 = base64Encode(utf8.encode(cfg.buildAptSourcesList()));
-    const resolv = 'nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\n';
+    const resolv =
+        'nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\n';
     final resolvB64 = base64Encode(utf8.encode(resolv));
     final wslWorkspace = _toWslPath(workspaceBindDir);
     return exec(
@@ -1690,21 +1763,47 @@ class DebianContainerService {
           n.startsWith('usr/share/info/');
     }
 
-    Archive? archive;
-    final bytes = File(srcPath).readAsBytesSync();
-    if (lower.endsWith('.zip')) {
-      archive = ZipDecoder().decodeBytes(bytes);
-    } else if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
-      final tarBytes = GZipDecoder().decodeBytes(bytes);
-      archive = TarDecoder().decodeBytes(tarBytes);
-    } else if (lower.endsWith('.tar.xz') || lower.endsWith('.txz')) {
-      final tarBytes = XZDecoder().decodeBytes(bytes);
-      archive = TarDecoder().decodeBytes(tarBytes);
-    } else if (lower.endsWith('.tar')) {
-      archive = TarDecoder().decodeBytes(bytes);
+    // A Debian tar can be much larger than its download. Keep the decoded
+    // bytes on disk and stream each entry instead of retaining two full copies.
+    final input = InputFileStream(srcPath);
+    InputFileStream? tarInput;
+    Directory? work;
+    try {
+      final Archive archive;
+      if (lower.endsWith('.zip')) {
+        archive = ZipDecoder().decodeStream(input, verify: true);
+      } else if (lower.endsWith('.tar')) {
+        archive = TarDecoder().decodeStream(input, verify: true);
+      } else {
+        work = File(srcPath).parent.createTempSync('unpack-');
+        final tarPath = p.join(work.path, 'image.tar');
+        final output = OutputFileStream(tarPath);
+        try {
+          final ok = lower.endsWith('.tar.gz') || lower.endsWith('.tgz')
+              ? const GZipDecoder().decodeStream(input, output, verify: true)
+              : XZDecoder().decodeStream(input, output, verify: true);
+          if (!ok) throw const FormatException('Debian 镜像解压失败');
+        } finally {
+          output.closeSync();
+        }
+        tarInput = InputFileStream(tarPath);
+        archive = TarDecoder().decodeStream(tarInput, verify: true);
+      }
+      if (archive.isEmpty) throw const FormatException('无法识别 Debian 镜像');
+      _installEntries(archive, targetRoot, shouldSkip, isPosix);
+    } finally {
+      tarInput?.closeSync();
+      input.closeSync();
+      work?.deleteSync(recursive: true);
     }
+  }
 
-    if (archive == null) return;
+  static void _installEntries(
+    Archive archive,
+    Directory targetRoot,
+    bool Function(String) shouldSkip,
+    bool isPosix,
+  ) {
     final normRoot = p.normalize(targetRoot.path);
     final deferredHardLinks = <({String linkPath, String targetRel})>[];
     final executableFiles = <String>[];
@@ -1718,15 +1817,30 @@ class DebianContainerService {
       }
 
       if (entry.isHardLink) {
-        final target = (entry.symbolicLink ?? '').replaceFirst(RegExp(r'^\.?/+'), '');
+        final target = (entry.symbolicLink ?? '').replaceFirst(
+          RegExp(r'^\.?/+'),
+          '',
+        );
         if (target.isNotEmpty) {
-          deferredHardLinks.add((linkPath: destPath, targetRel: target));
+          // archive 4 returns hard-link targets relative to the link's parent.
+          deferredHardLinks.add((
+            linkPath: destPath,
+            targetRel: p.join(p.dirname(rel), target),
+          ));
         }
         continue;
       }
 
       if (entry.isSymbolicLink || (entry.symbolicLink?.isNotEmpty ?? false)) {
-        final linkTarget = entry.symbolicLink!;
+        final target = entry.symbolicLink!;
+        // Absolute paths in a rootfs are guest paths, never host paths.
+        final resolved = p.normalize(
+          target.startsWith('/')
+              ? p.join(normRoot, target.replaceFirst(RegExp(r'^/+'), ''))
+              : p.join(p.dirname(destPath), target),
+        );
+        if (resolved != normRoot && !p.isWithin(normRoot, resolved)) continue;
+        final linkTarget = p.relative(resolved, from: p.dirname(destPath));
         if (isPosix) {
           try {
             final linkEntity = Link(destPath);
@@ -1741,7 +1855,12 @@ class DebianContainerService {
       if (entry.isFile) {
         final out = File(destPath);
         out.parent.createSync(recursive: true);
-        out.writeAsBytesSync(entry.content as List<int>);
+        final stream = OutputFileStream(destPath);
+        try {
+          entry.writeContent(stream);
+        } finally {
+          stream.closeSync();
+        }
         if (isPosix && (entry.mode & 0x49) != 0) {
           executableFiles.add(destPath);
         }
@@ -1768,10 +1887,19 @@ class DebianContainerService {
 
     if (isPosix && executableFiles.isNotEmpty) {
       for (var i = 0; i < executableFiles.length; i += 80) {
-        final end = (i + 80 < executableFiles.length) ? i + 80 : executableFiles.length;
+        final end = (i + 80 < executableFiles.length)
+            ? i + 80
+            : executableFiles.length;
         try {
-          Process.runSync('chmod', ['+x', ...executableFiles.sublist(i, end)]);
-        } catch (_) {}
+          final result = Process.runSync('chmod', [
+            '+x',
+            ...executableFiles.sublist(i, end),
+          ]);
+          if (result.exitCode != 0)
+            throw FileSystemException('设置镜像执行权限失败：${result.stderr}');
+        } on ProcessException {
+          throw const FileSystemException('系统无法执行 chmod，无法部署 Debian');
+        }
       }
     }
   }
@@ -1780,16 +1908,15 @@ class DebianContainerService {
     final etcDir = Directory(p.join(rootfsDir, 'etc'));
     if (!etcDir.existsSync()) etcDir.createSync(recursive: true);
 
-    await File(p.join(etcDir.path, 'sources.list')).writeAsString(
-      cfg.buildAptSourcesList(),
-    );
-    await File(p.join(etcDir.path, 'resolv.conf')).writeAsString(
-      'nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\n',
-    );
-    final osRel = File(p.join(etcDir.path, 'os-release'));
-    if (!osRel.existsSync()) {
-      await osRel.writeAsString(
-        'NAME="Debian GNU/Linux"\nVERSION_CODENAME=${cfg.suite.codename}\nID=debian\n',
+    final apt = await Directory(p.join(etcDir.path, 'apt'))
+        .create(recursive: true);
+    await File(p.join(apt.path, 'sources.list'))
+        .writeAsString(cfg.buildAptSourcesList());
+    final dns = File(p.join(etcDir.path, 'resolv.conf'));
+    if (await FileSystemEntity.isLink(dns.path)) await Link(dns.path).delete();
+    if (!await dns.exists() || await dns.length() == 0) {
+      await dns.writeAsString(
+        'nameserver 223.5.5.5\nnameserver 119.29.29.29\nnameserver 8.8.8.8\n',
       );
     }
     final rootWorkspace = Directory(p.join(rootfsDir, 'root', 'workspace'));
@@ -1797,6 +1924,12 @@ class DebianContainerService {
   }
 
   Future<({bool ok, String message})> startContainer() async {
+    if (!supportsLocalRuntime) return (ok: false, message: _unsupported);
+    if (lifecycle.value == ContainerLifecycleState.downloading ||
+        lifecycle.value == ContainerLifecycleState.extracting ||
+        lifecycle.value == ContainerLifecycleState.starting) {
+      return (ok: false, message: '容器正在部署或启动，请稍候');
+    }
     if (!config.value.enabled) {
       await setEnabled(true);
     }
@@ -1858,7 +1991,30 @@ class DebianContainerService {
       }
     }
     lifecycle.value = ContainerLifecycleState.starting;
-    await _writeContainerDefaults(config.value);
+    try {
+      await _writeContainerDefaults(config.value);
+      final check = await exec(
+        'test -x /bin/sh && test -x /usr/bin/env && test -d /root/workspace',
+        workingDir: '/',
+        timeout: const Duration(seconds: 15),
+        recordToConsole: false,
+        runAsUserOverride: 'root',
+      );
+      if (!check.ok) {
+        final detail = check.combinedOutput.trim();
+        throw StateError(
+          '${check.backendUsed} (exit ${check.exitCode})：${detail.isEmpty ? "检查工作区挂载与执行权限" : detail}',
+        );
+      }
+    } catch (e) {
+      lifecycle.value = ContainerLifecycleState.error;
+      statusMessage.value = 'Debian 启动失败：$e';
+      _appendConsole(statusMessage.value, isError: true);
+      return (ok: false, message: statusMessage.value);
+    }
+    if (!isEnabled || lifecycle.value != ContainerLifecycleState.starting) {
+      return (ok: false, message: '已取消启动');
+    }
     lifecycle.value = ContainerLifecycleState.running;
     statusMessage.value = 'Debian ${config.value.suite.label} 运行中（工作区已挂载）';
     _appendConsole('Debian 容器已启动 -> ${config.value.workingDir}');
@@ -1874,6 +2030,8 @@ class DebianContainerService {
         await _channel.invokeMethod<bool>('stopAll');
       } catch (_) {}
     }
+    await _androidStreamSub?.cancel();
+    _androidStreamSub = null;
     final ready = Platform.isWindows && testExecutorOverride == null
         ? (capabilities.value?.rootfsInstalled ?? false)
         : _hasRootfsFiles();
@@ -1886,7 +2044,12 @@ class DebianContainerService {
 
   Future<void> deleteContainerRootfs() async {
     await stopContainer();
-    final cleanupPaths = <String>{rootfsDir, tmpDir, _defaultWslStorageDir, _wslStorageDir};
+    final cleanupPaths = <String>{
+      rootfsDir,
+      tmpDir,
+      _defaultWslStorageDir,
+      _wslStorageDir,
+    };
     if (Platform.isWindows &&
         !Platform.environment.containsKey('FLUTTER_TEST')) {
       final cfg = config.value;
@@ -1950,8 +2113,7 @@ class DebianContainerService {
       'TERM': 'xterm-256color',
       'LANG': 'C.UTF-8',
       'DEBIAN_FRONTEND': 'noninteractive',
-      'PATH':
-          '/usr/local/sbin:/usr/local/bin:/root/.local/bin:/root/.antigravity/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+      'PATH': '/usr/local/sbin:/usr/local/bin:/root/.local/bin:/root/.antigravity/bin:/usr/sbin:/usr/bin:/sbin:/bin',
       'PROOT_TMP_DIR': tmpDir,
       if (cfg.autoInjectProxy)
         ...AgentProxyService.instance.envVarsForSubprocess(
@@ -2042,15 +2204,20 @@ class DebianContainerService {
       )
       ..writeln(
         r'printf "\n__PILI_STATE__:%d:%s\n" "$__pili_ec" "$__pili_pwd"',
-      );
+      )
+      ..writeln(r'exit "$__pili_ec"');
     final b64 = base64Encode(utf8.encode(script.toString()));
     return "printf %s '$b64' | base64 -d | /bin/sh";
   }
 
   /// 将多行脚本转为纯 Base64 单行封装，彻底规避 wsl.exe / sh -c 嵌套引号与换行转义破坏
-  static String _wrapMultilineScript(String script, {String workingDir = '/root/workspace'}) {
+  static String _wrapMultilineScript(
+    String script, {
+    String workingDir = '/root/workspace',
+  }) {
     final safeCwd = workingDir.replaceAll("'", "'\\''");
-    final fullScript = "mkdir -p '$safeCwd' 2>/dev/null || true\ncd '$safeCwd' 2>/dev/null || cd /root 2>/dev/null || cd /\n$script\n";
+    final fullScript =
+        "mkdir -p '$safeCwd' 2>/dev/null || true\ncd '$safeCwd' 2>/dev/null || cd /root 2>/dev/null || cd /\n$script\n";
     final b64 = base64Encode(utf8.encode(fullScript));
     return "if command -v bash >/dev/null 2>&1; then printf %s '$b64' | base64 -d | bash; else printf %s '$b64' | base64 -d | /bin/sh; fi";
   }
@@ -2080,7 +2247,7 @@ class DebianContainerService {
         if (event is! Map) return;
         final type = event['type']?.toString() ?? '';
         final sid = event['sessionId']?.toString() ?? '';
-        if (sid.isEmpty) return;
+        if (sid.isEmpty || !_pendingStreamCompleters.containsKey(sid)) return;
 
         if (type == 'stdout' || type == 'stderr') {
           final isErr = type == 'stderr';
@@ -2088,7 +2255,8 @@ class DebianContainerService {
           if (chunk.isEmpty) return;
           final carryMap = isErr ? _streamStderrCarry : _streamStdoutCarry;
           final accumMap = isErr ? _streamStderrAccum : _streamStdoutAccum;
-          final combined = (carryMap[sid] ?? '') + chunk.replaceAll('\r\n', '\n');
+          final combined =
+              (carryMap[sid] ?? '') + chunk.replaceAll('\r\n', '\n');
           final parts = combined.split('\n');
           carryMap[sid] = parts.removeLast();
           for (final rawLine in parts) {
@@ -2114,7 +2282,10 @@ class DebianContainerService {
             final carry = (isErr ? _streamStderrCarry : _streamStdoutCarry)
                 .remove(sid);
             if (carry != null && carry.isNotEmpty) {
-              final cleanCarry = _stripSentinelAndCaptureState(carry, (ec, pwd) {
+              final cleanCarry = _stripSentinelAndCaptureState(carry, (
+                ec,
+                pwd,
+              ) {
                 if (pwd.isNotEmpty) _streamWorkingDirUpdates[sid] = pwd;
               });
               if (cleanCarry.trim().isNotEmpty) {
@@ -2272,7 +2443,8 @@ class DebianContainerService {
     if (trimmed == 'exit' || trimmed == 'logout') {
       if (session.userStack.isEmpty) {
         const msg = '当前已在顶层 root 会话（如需关闭当前终端标签，请点击标签栏右上角 ×）';
-        if (recordToConsole) _appendConsole(msg, isSystem: true, sessionId: sid);
+        if (recordToConsole)
+          _appendConsole(msg, isSystem: true, sessionId: sid);
         return const ContainerExecResult(
           exitCode: 0,
           stdout: msg,
@@ -2320,7 +2492,8 @@ class DebianContainerService {
       targetUser = suMatch.group(2)?.trim();
       targetUser ??= 'root';
     } else if (sudoMatch != null) {
-      loginShell = sudoMatch.group(1) == '-i' || sudoMatch.group(1) == '--login';
+      loginShell =
+          sudoMatch.group(1) == '-i' || sudoMatch.group(1) == '--login';
       targetUser = sudoMatch.group(2)?.trim() ?? 'root';
     } else {
       return null;
@@ -2424,8 +2597,11 @@ class DebianContainerService {
     }
 
     final curSessionIdx = terminalSessions.indexWhere((s) => s.id == targetSid);
-    final curSession = curSessionIdx >= 0 ? terminalSessions[curSessionIdx] : null;
-    final targetUser = (runAsUserOverride ?? curSession?.currentUser ?? 'root').trim();
+    final curSession = curSessionIdx >= 0
+        ? terminalSessions[curSessionIdx]
+        : null;
+    final targetUser = (runAsUserOverride ?? curSession?.currentUser ?? 'root')
+        .trim();
     final env = buildContainerEnv({
       if (curSession != null) ...curSession.sessionEnv,
       ...?extraEnv,
@@ -2471,8 +2647,11 @@ class DebianContainerService {
 
     final sw = Stopwatch()..start();
     try {
-      if (Platform.isAndroid || Platform.isIOS) {
+      if (Platform.isAndroid) {
         if (streamOutputToSession || trackSessionState) {
+          if (_pendingStreamCompleters.containsKey(targetSid)) {
+            throw StateError('当前终端正在运行命令，请等待完成或新建终端');
+          }
           _ensureAndroidStreamSubscription();
           final sentinelCmd = applyUserContext(
             _wrapShellCommandWithSentinel(
@@ -2488,63 +2667,88 @@ class DebianContainerService {
           _streamStdoutAccum[targetSid] = StringBuffer();
           _streamStderrAccum[targetSid] = StringBuffer();
 
-          final launchRaw = await _channel.invokeMapMethod<String, dynamic>(
-            'startContainerStream',
-            {
-              'sessionId': targetSid,
-              'command': sentinelCmd,
-              'rootfsDir': rootfsDir,
-              'binDir': binDir,
-              'tmpDir': tmpDir,
-              'workspaceDir': workspaceBindDir,
-              'workingDir': effectiveCwd,
-              'backend': cfg.androidBackend.id,
-              'env': env,
-              'timeoutMs': timeout.inMilliseconds,
-            },
-          );
-          final started = launchRaw?['started'] == true;
-          final rawRes = await completer.future.timeout(
-            timeout + const Duration(seconds: 2),
-            onTimeout: () {
-              unawaited(interruptSession(targetSid));
-              return ContainerExecResult(
-                exitCode: 124,
-                stdout: _streamStdoutAccum.remove(targetSid)?.toString() ?? '',
-                stderr: '命令执行超时 (${timeout.inSeconds}s)',
-                durationMs: timeout.inMilliseconds,
-                backendUsed:
-                    launchRaw?['backendUsed']?.toString() ?? 'mobile_channel',
-              );
-            },
-          );
-          if (started && curSession != null && rawRes.ok) {
-            _applyBuiltinSessionStateLocally(
-              trimmed,
-              terminalSessions
-                  .firstWhere((s) => s.id == targetSid, orElse: () => curSession)
-                  .workingDir,
-              curSession.sessionEnv,
-              (_, nextEnv) => _updateSession(
-                targetSid,
-                (s) => s.copyWith(sessionEnv: nextEnv),
-              ),
+          try {
+            final launchRaw = await _channel.invokeMapMethod<String, dynamic>(
+              'startContainerStream',
+              {
+                'sessionId': targetSid,
+                'command': sentinelCmd,
+                'rootfsDir': rootfsDir,
+                'binDir': binDir,
+                'tmpDir': tmpDir,
+                'workspaceDir': workspaceBindDir,
+                'workingDir': effectiveCwd,
+                'backend': cfg.androidBackend.id,
+                'env': env,
+                'timeoutMs': timeout.inMilliseconds,
+              },
             );
+            final started = launchRaw?['started'] == true;
+            if (!started && !completer.isCompleted) {
+              return ContainerExecResult(
+                exitCode: (launchRaw?['exitCode'] as num?)?.toInt() ?? 1,
+                stdout: '',
+                stderr: launchRaw?['stderr']?.toString() ?? '容器进程启动失败',
+                durationMs: sw.elapsedMilliseconds,
+                backendUsed: launchRaw?['backendUsed']?.toString() ?? 'android',
+              );
+            }
+            final rawRes = await completer.future.timeout(
+              timeout + const Duration(seconds: 2),
+              onTimeout: () {
+                unawaited(interruptSession(targetSid));
+                return ContainerExecResult(
+                  exitCode: 124,
+                  stdout:
+                      _streamStdoutAccum.remove(targetSid)?.toString() ?? '',
+                  stderr: '命令执行超时 (${timeout.inSeconds}s)',
+                  durationMs: timeout.inMilliseconds,
+                  backendUsed:
+                      launchRaw?['backendUsed']?.toString() ?? 'mobile_channel',
+                );
+              },
+            );
+            if (started && curSession != null && rawRes.ok) {
+              _applyBuiltinSessionStateLocally(
+                trimmed,
+                terminalSessions
+                    .firstWhere(
+                      (s) => s.id == targetSid,
+                      orElse: () => curSession,
+                    )
+                    .workingDir,
+                curSession.sessionEnv,
+                (_, nextEnv) => _updateSession(
+                  targetSid,
+                  (s) => s.copyWith(sessionEnv: nextEnv),
+                ),
+              );
+            }
+            sw.stop();
+            return ContainerExecResult(
+              exitCode: rawRes.exitCode,
+              stdout: rawRes.stdout,
+              stderr: rawRes.stderr,
+              durationMs: sw.elapsedMilliseconds,
+              backendUsed: rawRes.backendUsed,
+            );
+          } finally {
+            if (identical(_pendingStreamCompleters[targetSid], completer)) {
+              _pendingStreamCompleters.remove(targetSid);
+              _streamStdoutCarry.remove(targetSid);
+              _streamStderrCarry.remove(targetSid);
+              _streamStdoutAccum.remove(targetSid);
+              _streamStderrAccum.remove(targetSid);
+              _streamWorkingDirUpdates.remove(targetSid);
+              _streamBackendUsed.remove(targetSid);
+            }
           }
-          sw.stop();
-          return ContainerExecResult(
-            exitCode: rawRes.exitCode,
-            stdout: rawRes.stdout,
-            stderr: rawRes.stderr,
-            durationMs: sw.elapsedMilliseconds,
-            backendUsed: rawRes.backendUsed,
-          );
         }
 
         final raw = await _channel.invokeMapMethod<String, dynamic>(
           'execInContainer',
           {
-            'command': trimmed,
+            'command': applyUserContext(trimmed),
             'rootfsDir': rootfsDir,
             'binDir': binDir,
             'tmpDir': tmpDir,
@@ -2611,7 +2815,7 @@ class DebianContainerService {
         final wslArgs = <String>[
           '-d',
           activeDistro,
-          if (targetUser.isNotEmpty && targetUser != 'root') ...['-u', targetUser],
+          if (targetUser.isNotEmpty) ...['-u', targetUser],
           '--',
           'sh',
           '-lc',
@@ -2646,7 +2850,8 @@ class DebianContainerService {
       }
 
       if (Platform.isLinux && _hasRootfsFiles()) {
-        final hasProot = File('/usr/bin/proot').existsSync();
+        if (!File('/usr/bin/proot').existsSync())
+          throw StateError('请先安装 PRoot');
         final wrappedCmd = applyUserContext(
           trackSessionState
               ? _wrapShellCommandWithSentinel(
@@ -2658,27 +2863,25 @@ class DebianContainerService {
                     ? _wrapMultilineScript(trimmed, workingDir: effectiveCwd)
                     : trimmed),
         );
-        final executable = hasProot ? '/usr/bin/proot' : '/bin/sh';
-        final args = hasProot
-            ? [
-                '-S',
-                rootfsDir,
-                '-b',
-                '$workspaceBindDir:/root/workspace',
-                '-w',
-                effectiveCwd,
-                '/bin/sh',
-                '-lc',
-                wrappedCmd,
-              ]
-            : ['-lc', wrappedCmd];
+        const executable = '/usr/bin/proot';
+        final args = [
+          '-S',
+          rootfsDir,
+          '-b',
+          '$workspaceBindDir:/root/workspace',
+          '-w',
+          effectiveCwd,
+          '/bin/sh',
+          '-lc',
+          wrappedCmd,
+        ];
         final res = await _runStreamingProcess(
           executable: executable,
           arguments: args,
           environment: env,
           timeout: timeout,
           sessionId: targetSid,
-          backendUsed: hasProot ? 'linux_proot' : 'linux_shell',
+          backendUsed: 'linux_proot',
           streamToConsole: streamOutputToSession || recordToConsole,
           trackState: trackSessionState,
         );
@@ -2697,42 +2900,7 @@ class DebianContainerService {
         }
         return res;
       }
-
-      final wrappedCmd = applyUserContext(
-        trackSessionState
-            ? _wrapShellCommandWithSentinel(
-                trimmed,
-                effectiveCwd,
-                curSession?.sessionEnv ?? const {},
-              )
-            : (trimmed.contains('\n')
-                  ? _wrapMultilineScript(trimmed, workingDir: effectiveCwd)
-                  : trimmed),
-      );
-      final res = await _runStreamingProcess(
-        executable: '/bin/sh',
-        arguments: ['-lc', wrappedCmd],
-        environment: env,
-        timeout: timeout,
-        sessionId: targetSid,
-        backendUsed: PlatformUtils.isDesktop ? 'desktop_posix' : 'fallback',
-        streamToConsole: streamOutputToSession || recordToConsole,
-        trackState: trackSessionState,
-      );
-      if (trackSessionState && curSession != null && res.ok) {
-        _applyBuiltinSessionStateLocally(
-          trimmed,
-          terminalSessions
-              .firstWhere((s) => s.id == targetSid, orElse: () => curSession)
-              .workingDir,
-          curSession.sessionEnv,
-          (_, nextEnv) => _updateSession(
-            targetSid,
-            (s) => s.copyWith(sessionEnv: nextEnv),
-          ),
-        );
-      }
-      return res;
+      throw UnsupportedError('未检测到可用的 Debian 运行时，未在宿主系统执行命令');
     } catch (e) {
       sw.stop();
       final msg = '容器命令执行失败: $e';
@@ -2864,10 +3032,16 @@ class DebianContainerService {
     var finalStdout = outTextBuf.toString().trimRight();
     var finalStderr = errTextBuf.toString().trimRight();
     final effectiveExit = timedOut ? 124 : (sentinelExitCode ?? procExitCode);
-    if (rawBytesMode && outBytes.isNotEmpty && finalStdout.isEmpty && !trackState) {
+    if (rawBytesMode &&
+        outBytes.isNotEmpty &&
+        finalStdout.isEmpty &&
+        !trackState) {
       finalStdout = _decodeWslBytes(outBytes).trimRight();
     }
-    if (rawBytesMode && errBytes.isNotEmpty && effectiveExit != 0 && finalStderr.isEmpty) {
+    if (rawBytesMode &&
+        errBytes.isNotEmpty &&
+        effectiveExit != 0 &&
+        finalStderr.isEmpty) {
       finalStderr = _decodeWslBytes(errBytes).trimRight();
     }
     if (timedOut) {
@@ -2912,7 +3086,7 @@ class DebianContainerService {
     final agyConfDir = Directory(
       p.join(rootfsDir, 'root', '.config', 'agy'),
     );
-    if (!agyConfDir.existsSync()) agyConfDir.createSync(recursive: true);
+
     final agyConf = <String, dynamic>{
       'acpMode': 'stdio',
       'mirrorNpmRegistry': registry,
@@ -2922,15 +3096,21 @@ class DebianContainerService {
         'apiKey': customApiKey.trim(),
     };
     final confJson = const JsonEncoder.withIndent('  ').convert(agyConf);
-    await File(p.join(agyConfDir.path, 'config.json')).writeAsString(confJson);
-    if (Platform.isWindows) {
+    if (testExecutorOverride != null) {
+      await agyConfDir.create(recursive: true);
+      await File(p.join(agyConfDir.path, 'config.json'))
+          .writeAsString(confJson);
+    } else if (agyConf.containsKey('apiKey') ||
+        agyConf.containsKey('apiBaseUrl')) {
       final confB64 = base64Encode(utf8.encode(confJson));
-      await exec(
-        'mkdir -p /root/.config/agy && echo "$confB64" | base64 -d > /root/.config/agy/config.json',
+      final saved = await exec(
+        'umask 077; mkdir -p /root/.config/agy && echo "$confB64" | base64 -d > /root/.config/agy/config.json',
         workingDir: '/root',
+        runAsUserOverride: 'root',
         timeout: const Duration(seconds: 15),
         recordToConsole: false,
       );
+      if (!saved.ok) return (ok: false, version: '', message: '容器内 AGY 配置写入失败');
     }
 
     // 通过官方原生 Linux 二进制安装脚本 + Manifest JSON 直链双重回退安装，避免过时的 npm 404 与多行引号转义报错
@@ -2993,10 +3173,13 @@ if ! command -v agy >/dev/null 2>&1 && [ ! -x /usr/local/bin/agy ]; then
   rm -rf /tmp/agy_dl
 fi
 chmod +x /usr/local/bin/agy /root/.local/bin/agy 2>/dev/null || true
+agy acp --help >/dev/null
 agy --version
 ''';
     final res = await exec(
       script,
+      workingDir: '/root',
+      runAsUserOverride: 'root',
       timeout: const Duration(minutes: 5),
       streamOutputToSession: true,
     );
@@ -3007,7 +3190,9 @@ agy --version
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty)
           .toList();
-      final ver = verLines.isNotEmpty ? verLines.last : 'installed';
+      if (verLines.isEmpty)
+        return (ok: false, version: '', message: 'AGY 未返回版本号，请检查安装日志');
+      final ver = verLines.last;
       await _saveConfig(
         config.value.copyWith(
           antigravityInstalled: true,
@@ -3029,6 +3214,8 @@ agy --version
     );
   }
 
+  bool _requiresStdioFlag = false;
+
   /// 探测容器内 `agy acp --help` 是否可直接联动调用
   Future<({bool available, String detail})> probeAntigravityAcp() async {
     if (!isEnabled || lifecycle.value == ContainerLifecycleState.uninstalled) {
@@ -3042,13 +3229,16 @@ agy --version
       timeout: const Duration(seconds: 10),
     );
     final out = res.combinedOutput;
-    final ok = res.ok && (out.contains('stdio') || out.contains('acp'));
+    final ok = res.ok && out.toLowerCase().contains('acp');
+    _requiresStdioFlag = ok && out.contains('--stdio');
     if (ok) {
       await _saveConfig(config.value.copyWith(antigravityInstalled: true));
     }
     return (
       available: ok,
-      detail: out.isNotEmpty ? out.split('\n').first.trim() : 'exit=${res.exitCode}',
+      detail: out.isNotEmpty
+          ? out.split('\n').first.trim()
+          : 'exit=${res.exitCode}',
     );
   }
 
@@ -3061,10 +3251,15 @@ agy --version
     final bin = config.value.antigravityBinPath.isNotEmpty
         ? config.value.antigravityBinPath
         : 'agy';
-    final argsList = ['acp', '--stdio', ...extraAgyArgs];
+    final argsList = [
+      'acp',
+      if (_requiresStdioFlag) '--stdio',
+      ...extraAgyArgs.where((arg) => arg != 'acp' && arg != '--stdio'),
+    ];
     final joinedPayload = jsonRpcLines.join('\n');
     // 在单元测试或不含 $SESSION_ID 占位符的简单流下直接管道透传
-    if (testExecutorOverride != null || !joinedPayload.contains(r'$SESSION_ID')) {
+    if (testExecutorOverride != null ||
+        !joinedPayload.contains(r'$SESSION_ID')) {
       final payloadB64 = base64Encode(utf8.encode('$joinedPayload\n'));
       final argsJoined = argsList
           .map((a) => "'${a.replaceAll("'", "'\\''")}'")
@@ -3075,11 +3270,15 @@ agy --version
     }
 
     // 真实环境优先使用轻量 Python 3 驱动交互读取 session/new 的 sessionId（不再强依赖 nodejs/npm）
-    final reqBundleB64 = base64Encode(utf8.encode(jsonEncode({
-      'bin': bin,
-      'args': argsList,
-      'lines': jsonRpcLines,
-    })));
+    final reqBundleB64 = base64Encode(
+      utf8.encode(
+        jsonEncode({
+          'bin': bin,
+          'args': argsList,
+          'lines': jsonRpcLines,
+        }),
+      ),
+    );
     const driverPy = r'''
 import base64, json, subprocess, sys, threading
 spec = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))

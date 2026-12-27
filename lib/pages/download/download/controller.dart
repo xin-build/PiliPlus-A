@@ -6,7 +6,8 @@ import 'package:PiliPlus/pages/common/multi_select/base.dart'
     show BaseMultiSelectMixin;
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/storage.dart';
-import 'package:collection/collection.dart';
+import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart'
+    show SeasonInfo;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' show Text;
@@ -44,14 +45,15 @@ class DownloadController extends GetxController
       return;
     }
     final list = <DownloadSeasonInfo>[];
+    final bySeason = <Object, DownloadSeasonInfo>{};
+    final pages = <(SeasonInfo?, String), DownloadPageInfo>{};
     for (final entry in _downloadService.downloadList) {
       final pageId = entry.pageId;
       final seasonInfo = entry.seasonInfo;
-      final season = seasonInfo != null
-          ? list.firstWhereOrNull((e) => e.seasonInfo == seasonInfo)
-          : list.firstWhereOrNull((e) => e.pageId == pageId);
+      final key = seasonInfo ?? pageId;
+      final season = bySeason[key];
       if (season != null) {
-        final page = season.pages.firstWhereOrNull((e) => e.pageId == pageId);
+        final page = pages[(seasonInfo, pageId)];
         if (page != null) {
           final aSortKey = entry.sortKey;
           final bSortKey = page.sortKey;
@@ -62,20 +64,26 @@ class DownloadController extends GetxController
           }
           page.entries.add(entry);
         } else {
-          season.pages.add(
-            entry.toDownloadPageInfo(pageId, sortKey: seasonInfo!.index),
+          final next = entry.toDownloadPageInfo(
+            pageId,
+            sortKey: seasonInfo?.index,
           );
+          pages[(seasonInfo, pageId)] = next;
+          season.pages.add(next);
         }
       } else {
-        list.add(
-          DownloadSeasonInfo(
-            pageId: pageId,
-            seasonInfo: seasonInfo,
-            pages: [
-              entry.toDownloadPageInfo(pageId, sortKey: seasonInfo?.index),
-            ],
-          ),
+        final page = entry.toDownloadPageInfo(
+          pageId,
+          sortKey: seasonInfo?.index,
         );
+        pages[(seasonInfo, pageId)] = page;
+        final group = DownloadSeasonInfo(
+          pageId: pageId,
+          seasonInfo: seasonInfo,
+          pages: [page],
+        );
+        bySeason[key] = group;
+        list.add(group);
       }
     }
     seasons.value = list;

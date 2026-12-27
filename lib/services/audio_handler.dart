@@ -62,6 +62,19 @@ typedef _StatusConfig = (
   bool isBuffering,
   bool isLive,
   double speed,
+  bool hasEp,
+);
+
+const _skipToPrevious = MediaControl(
+  androidIcon: 'drawable/ic_player_skip_previous',
+  label: 'Previous',
+  action: .skipToPrevious,
+);
+
+const _skipToNext = MediaControl(
+  androidIcon: 'drawable/ic_player_skip_next',
+  label: 'Next',
+  action: .skipToNext,
 );
 
 class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
@@ -93,6 +106,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
   Future<void>? Function(Duration position)? onSeek;
   void Function()? onSkipToNext;
   void Function()? onSkipToPrevious;
+  bool Function()? hasEpisodes;
 
   @override
   Future<void> play() {
@@ -114,10 +128,12 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
       final tag = playOwner.tag;
       try {
         return switch (playOwner.type) {
-          UgcIntroController _ => Get.find<UgcIntroController>(tag: tag),
-          PgcIntroController _ => Get.find<PgcIntroController>(tag: tag),
-          LocalIntroController _ => Get.find<LocalIntroController>(tag: tag),
-          _ => throw UnimplementedError(playOwner.type.toString()),
+          const (UgcIntroController) => Get.find<UgcIntroController>(tag: tag),
+          const (PgcIntroController) => Get.find<PgcIntroController>(tag: tag),
+          const (LocalIntroController) => Get.find<LocalIntroController>(
+            tag: tag,
+          ),
+          _ => null,
         };
       } catch (_) {
         if (kDebugMode) rethrow;
@@ -188,7 +204,8 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
 
     if (onPlay != null && debugLabel == 'onVideoPaused') return;
 
-    final newConfig = (status, isBuffering, isLive, speed);
+    final hasEp = !isLive && _hasEpisodes;
+    final newConfig = (status, isBuffering, isLive, speed, hasEp);
     if (_lastConfig == newConfig) {
       if (_lastPos != null) {
         final pos = position.inSeconds;
@@ -218,7 +235,12 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
       isLive,
       position: position,
       speed: speed,
+      hasEp: hasEp,
     );
+  }
+
+  bool get _hasEpisodes {
+    return hasEpisodes?.call() ?? _findIntroController()?.hasEpisodes ?? false;
   }
 
   void _updateState(
@@ -227,6 +249,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     bool isLive, {
     required Duration position,
     required double speed,
+    required bool hasEp,
   }) {
     playbackState.add(
       playbackState.value.copyWith(
@@ -234,9 +257,11 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
         updatePosition: position,
         speed: speed,
         controls: [
+          if (hasEp) _skipToPrevious,
           if (isLive) _refresh else _rewind,
           if (playing) _pause else _play,
           if (isLive) _dm else _fastForward,
+          if (hasEp) _skipToNext,
         ],
         playing: playing,
         systemActions: const {.seek},

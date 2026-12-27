@@ -100,15 +100,15 @@ class LiveRoomController extends GetxController
   @override
   final plPlayerController = PlPlayerController.getOrCreateForScope(isLive: true);
 
-  void startService({bool startDM = true}) {
+  void startService({bool startTrace = true, bool startDM = true}) {
     _startLiveTimeTimer();
-    _startLiveTraceTimer();
+    if (startTrace) _startLiveTraceTimer();
     if (startDM) startLiveMsgStream();
   }
 
-  void stopService({bool stopDM = true}) {
+  void stopService({bool stopTrace = true, bool stopDM = true}) {
     _stopLiveTimeTimer();
-    _stopLiveTraceTimer();
+    if (stopTrace) _stopLiveTraceTimer();
     if (stopDM) stopLiveMsgStream();
   }
 

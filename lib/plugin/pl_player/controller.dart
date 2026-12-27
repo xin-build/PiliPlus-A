@@ -32,6 +32,7 @@ import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/services/gpu/gpu_device_manager.dart';
+import 'package:PiliPlus/services/multitask_window_manager.dart';
 import 'package:PiliPlus/services/playback_device_manager.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart';
@@ -500,7 +501,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   // 弹幕相关配置
-  late final enableTapDm = PlatformUtils.isMobile && Pref.enableTapDm;
+  late final enableTapDm = Pref.enableTapDm;
+  late final enableTwoFingerDoubleTapDm =
+      PlatformUtils.isMobile && Pref.enableTwoFingerDoubleTapDm;
   late RuleFilter filters = Pref.danmakuFilterRule;
   // 关联弹幕控制器
   DanmakuController<DanmakuExtra>? danmakuController;
@@ -806,7 +809,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void _onUserLeaveHint() {
-    if (playerStatus.isPlaying && _isCurrVideoPage) {
+    if (!playerStatus.isPlaying || !_isCurrVideoPage) return;
+    final manager = MultitaskWindowManager.maybeInstance;
+    if (manager != null) {
+      // System PiP requests are asynchronous. Verify the native callback and
+      // create the in-app video window when Android rejects the transition.
+      unawaited(
+        manager.triggerPipWithAutoFallback(playerController: this),
+      );
+    } else {
       enterPip();
     }
   }
@@ -875,7 +886,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     try {
       _processing = true;
       final isSameMedia =
-          (cid != null && cid == this.cid && _aid == aid && isLive == this.isLive) ||
+          (cid != null &&
+              cid == this.cid &&
+              _aid == aid &&
+              isLive == this.isLive) ||
           (isLive && this.isLive && bvid != null && bvid == _bvid);
       if (!isSameMedia) {
         flipX.value = false;
@@ -1584,6 +1598,19 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   @visibleForTesting
   PlaybackSpeedCoordinator get speedCoordinator => _speedCoordinator;
 
+  void toggleDanmaku() {
+    final newVal = !enableShowDanmakuAdaptive.value;
+    enableShowDanmakuAdaptive.value = newVal;
+    if (!tempPlayerConf) {
+      setting.put(
+        isLive
+            ? SettingBoxKey.enableShowLiveDanmaku
+            : SettingBoxKey.enableShowDanmaku,
+        newVal,
+      );
+    }
+  }
+
   /// 设置倍速
   Future<void> setPlaybackSpeed(double speed) async {
     if (!longPressStatus.value) {
@@ -1753,7 +1780,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   void updateSwipeUpLockProgress(double dyDeltaFromStart) {
     if (!enableSwipeUpSpeedLock || !longPressStatus.value || isLive) return;
     final upward = (-dyDeltaFromStart).clamp(0.0, kSwipeUpLockThreshold * 1.5);
-    swipeUpLockProgress.value = (upward / kSwipeUpLockThreshold).clamp(0.0, 1.0);
+    swipeUpLockProgress.value = (upward / kSwipeUpLockThreshold).clamp(
+      0.0,
+      1.0,
+    );
     final bool nextReady;
     if (isSwipeUpReadyToLock.value) {
       // 滞回防抖：进入就绪态后需下滑回退超过 18px 才取消

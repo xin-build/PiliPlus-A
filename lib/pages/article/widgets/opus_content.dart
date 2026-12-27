@@ -228,8 +228,25 @@ class OpusContent extends StatelessWidget {
           ),
         );
       default:
+        if (item.link case final link?) {
+          final target = link.link;
+          final hasTarget = target != null && target.isNotEmpty;
+          return TextSpan(
+            text: link.showText,
+            style: _getStyle(
+              link.style,
+              color: hasTarget ? colorScheme.primary : null,
+              fontSize: link.effectiveFontSize,
+            ),
+            recognizer: hasTarget
+                ? (NoDeadlineTapGestureRecognizer()
+                    ..onTap = () => PiliScheme.routePushFromUrl(target))
+                : null,
+          );
+        }
         return _getSpan(
           item.word,
+          brightness: colorScheme.brightness,
           surfaceLuminance: surfaceLuminance,
           defaultColor: isQuote ? colorScheme.onSurfaceVariant : null,
         );
@@ -254,10 +271,11 @@ class OpusContent extends StatelessWidget {
   static TextSpan _getSpan(
     Word? word, {
     Color? defaultColor,
+    required Brightness brightness,
     required ValueGetter<double> surfaceLuminance,
   }) {
     Color? color;
-    if (word?.color case final c?) {
+    if (word?.adaptiveColor(brightness) case final c?) {
       final tmpColor = Color(c);
       double max = tmpColor.computeLuminance();
       double min = surfaceLuminance();
@@ -448,7 +466,7 @@ class OpusContent extends StatelessWidget {
                                 .toList(),
                           );
                         }),
-                        if (i < element.list!.items!.length - 1)
+                        if (i < element.list!.children!.length - 1)
                           const TextSpan(text: '\n'),
                       ],
                     );
@@ -471,7 +489,26 @@ class OpusContent extends StatelessWidget {
                           if (item.word != null) {
                             return _getSpan(
                               item.word,
+                              brightness: colorScheme.brightness,
                               surfaceLuminance: getSurfaceLuminance,
+                            );
+                          }
+                          if (item.link case final link?) {
+                            final target = link.link;
+                            final hasTarget =
+                                target != null && target.isNotEmpty;
+                            return TextSpan(
+                              text: link.showText,
+                              style: _getStyle(
+                                link.style,
+                                color: hasTarget ? colorScheme.primary : null,
+                                fontSize: link.effectiveFontSize,
+                              ),
+                              recognizer: hasTarget
+                                  ? (NoDeadlineTapGestureRecognizer()
+                                      ..onTap = () =>
+                                          PiliScheme.routePushFromUrl(target))
+                                  : null,
                             );
                           }
                           if (item.rich case Rich(
@@ -1224,6 +1261,7 @@ class OpusContent extends StatelessWidget {
                         .map<TextSpan>(
                           (item) => _getSpan(
                             item.word,
+                            brightness: colorScheme.brightness,
                             surfaceLuminance: getSurfaceLuminance,
                           ),
                         )

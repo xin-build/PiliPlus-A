@@ -107,6 +107,11 @@ class RenderProgressBar extends RenderBox {
     markNeedsLayout();
   }
 
+  final Paint _paint = Paint()..style = .fill;
+
+  @override
+  bool get isRepaintBoundary => true;
+
   @override
   void performLayout() {
     size = constraints.constrainDimensions(constraints.maxWidth, _height);
@@ -119,7 +124,7 @@ class RenderProgressBar extends RenderBox {
       ..save()
       ..translate(offset.dx, offset.dy);
 
-    final paint = Paint()..style = .fill;
+    final paint = _paint;
 
     final Radius radius = .circular(_radius);
     final rect = Rect.fromLTWH(

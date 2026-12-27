@@ -1,4 +1,4 @@
-import 'package:PiliPlus/common/widgets/animated_multi_height.dart';
+import 'package:PiliPlus/utils/motion_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ExpandablePanel extends StatelessWidget {
@@ -17,124 +17,65 @@ class ExpandablePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _AnimatedCross(
-      alignment: .topLeft,
+    if (MediaQuery.disableAnimationsOf(context) || AppMotion.isReduced) {
+      return expand ? expanded : collapsed;
+    }
+    return AnimatedCrossFade(
+      alignment: Alignment.topLeft,
       firstChild: collapsed,
       secondChild: expanded,
-      sizeCurve: Curves.linear,
+      sizeCurve: Curves.easeInOutCubic,
+      firstCurve: const Interval(0, .6),
+      secondCurve: const Interval(.25, 1, curve: Curves.easeOut),
       crossFadeState: expand ? .showSecond : .showFirst,
-      duration: const Duration(milliseconds: 300),
+      duration: AppMotion.scaleDuration(const Duration(milliseconds: 280)),
+      reverseDuration: AppMotion.mediumDuration,
     );
   }
 }
 
-/// ref [AnimatedCrossFade]
-class _AnimatedCross extends StatefulWidget {
-  const _AnimatedCross({
-    required this.firstChild,
-    required this.secondChild,
-    this.sizeCurve = Curves.linear,
-    this.alignment = Alignment.topCenter,
-    required this.crossFadeState,
-    required this.duration,
+/// Avoid layout, paint and hit tests for a collapsed description. Reversing
+/// mid-transition continues from the currently displayed fraction.
+class MotionDisclosure extends StatelessWidget {
+  const MotionDisclosure({
+    super.key,
+    required this.expanded,
+    required this.child,
   });
-
-  final Widget firstChild;
-
-  final Widget secondChild;
-
-  final CrossFadeState crossFadeState;
-
-  final Duration duration;
-
-  final Curve sizeCurve;
-
-  final AlignmentGeometry alignment;
-
-  @override
-  State<_AnimatedCross> createState() => _AnimatedCrossState();
-}
-
-class _AnimatedCrossState extends State<_AnimatedCross> {
-  late bool _showFirst;
-  AnimationStatus? _status;
-
-  @override
-  void initState() {
-    super.initState();
-    switch (widget.crossFadeState) {
-      case .showFirst:
-        _showFirst = true;
-      case .showSecond:
-        _showFirst = false;
-    }
-  }
-
-  @override
-  void didUpdateWidget(_AnimatedCross oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.crossFadeState != oldWidget.crossFadeState) {
-      switch (widget.crossFadeState) {
-        case .showFirst:
-          _status = .reverse;
-        case .showSecond:
-          _status = .forward;
-      }
-      _showFirst = false;
-    }
-  }
-
-  void _onEnd() {
-    if (_status == .reverse) {
-      _showFirst = true;
-    }
-    setState(() {});
-  }
-
-  Widget get firstChild => _widgetBuilder(_showFirst, widget.firstChild);
-
-  Widget get secondChild => _widgetBuilder(!_showFirst, widget.secondChild);
-
-  static Widget _widgetBuilder(bool visible, Widget child) =>
-      Opacity(opacity: visible ? 1.0 : 0.0, child: child);
+  final bool expanded;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    const Key kFirstChildKey = ValueKey<CrossFadeState>(.showFirst);
-    const Key kSecondChildKey = ValueKey<CrossFadeState>(.showSecond);
-
-    final bool expand;
-    final Key topKey;
-    Widget topChild;
-    final Key bottomKey;
-    Widget bottomChild;
-
-    switch (widget.crossFadeState) {
-      case .showFirst:
-        expand = false;
-        topKey = kFirstChildKey;
-        topChild = firstChild;
-        bottomKey = kSecondChildKey;
-        bottomChild = secondChild;
-      case .showSecond:
-        expand = true;
-        topKey = kSecondChildKey;
-        topChild = secondChild;
-        bottomKey = kFirstChildKey;
-        bottomChild = firstChild;
-    }
-
-    return AnimatedMultiHeight(
-      duration: widget.duration,
-      curve: widget.sizeCurve,
-      onEnd: _onEnd,
-      expand: expand,
-      child: AnimatedCrossFade.defaultLayoutBuilder(
-        topChild,
-        topKey,
-        bottomChild,
-        bottomKey,
-      ),
+    final duration =
+        MediaQuery.disableAnimationsOf(context) || AppMotion.isReduced
+        ? Duration.zero
+        : AppMotion.scaleDuration(Duration(milliseconds: expanded ? 290 : 210));
+    final value = expanded ? 1.0 : 0.0;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: value, end: value),
+      curve: Curves.easeInOutCubic,
+      duration: duration,
+      child: child,
+      builder: (context, t, child) {
+        if (t <= 0) return const SizedBox.shrink();
+        return IgnorePointer(
+          ignoring: !expanded,
+          child: ClipRect(
+            child: Align(
+              alignment: Alignment.topLeft,
+              heightFactor: t,
+              child: Opacity(
+                opacity: (t * 1.8).clamp(0, 1),
+                child: Transform.translate(
+                  offset: Offset(0, (1 - t) * 8),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

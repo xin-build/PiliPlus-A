@@ -63,9 +63,10 @@ void main() {
 
   setUpAll(() async {
     tempDir = await Directory.systemTemp.createTemp('piliplus-cdn-test-');
-    Hive.init(tempDir.path);
-    GStorage.setting = await Hive.openBox('setting');
-    GStorage.video = await Hive.openBox('video');
+    // Widget taps run in fake time; keep Hive writes in memory to avoid
+    // disk-flush deadlocks during Hive.close().
+    GStorage.setting = await Hive.openBox('setting', bytes: Uint8List(0));
+    GStorage.video = await Hive.openBox('video', bytes: Uint8List(0));
   });
 
   setUp(() async {
@@ -362,5 +363,117 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+
+    testWidgets(
+      'serial mode runs one request at a time by default and toggles to concurrent mode',
+      (tester) async {
+        await tester.runAsync(() async {
+          await GStorage.setting.put(SettingBoxKey.cdnSpeedTest, true);
+          await GStorage.setting.delete(SettingBoxKey.cdnSpeedTestSerial);
+        });
+        final sample = VideoItem(
+          id: VideoQuality.high1080.code,
+          quality: VideoQuality.high1080,
+          baseUrl:
+              'https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/01/video.m4s',
+          backupUrl: const [
+            'https://upos-sz-mirrorali.bilivideo.com/upgcxcode/01/video.m4s',
+          ],
+        );
+        final serialAdapter = _TrackingConcurrencyAdapter();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CdnSelectDialog(
+                sample: sample,
+                dioBuilder: () => Dio()..httpClientAdapter = serialAdapter,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(serialAdapter.maxInFlight, 1);
+        expect(find.textContaining('串行测速'), findsOneWidget);
+
+        // Drain serial requests
+        for (int i = 0; i < 40 && serialAdapter.pending.isNotEmpty; i++) {
+          serialAdapter.completeAll();
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        expect(serialAdapter.maxInFlight, 1);
+
+        // Toggle to concurrent mode and verify persistence + parallel requests
+        await tester.tap(find.text('串行'));
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(
+          GStorage.setting.get(SettingBoxKey.cdnSpeedTestSerial),
+          isFalse,
+        );
+        expect(find.textContaining('并发测速中'), findsOneWidget);
+        expect(serialAdapter.maxInFlight, greaterThan(1));
+
+        for (int i = 0; i < 40 && serialAdapter.pending.isNotEmpty; i++) {
+          serialAdapter.completeAll();
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
+}
+
+class _TrackingConcurrencyAdapter implements HttpClientAdapter {
+  int _inFlight = 0;
+  int maxInFlight = 0;
+  final List<Completer<ResponseBody>> pending = [];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    _inFlight++;
+    if (_inFlight > maxInFlight) {
+      maxInFlight = _inFlight;
+    }
+    final completer = Completer<ResponseBody>();
+    pending.add(completer);
+    cancelFuture?.whenComplete(() {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          DioException.requestCancelled(
+            requestOptions: options,
+            reason: 'cancelled',
+          ),
+        );
+      }
+    });
+    return completer.future.whenComplete(() {
+      _inFlight--;
+    });
+  }
+
+  void completeAll() {
+    final batch = List<Completer<ResponseBody>>.from(pending);
+    pending.clear();
+    for (final c in batch) {
+      if (!c.isCompleted) {
+        c.complete(
+          ResponseBody(
+            Stream<Uint8List>.value(Uint8List(64 * 1024)),
+            206,
+            headers: {
+              Headers.contentTypeHeader: ['application/octet-stream'],
+            },
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  void close({bool force = false}) {
+    completeAll();
+  }
 }

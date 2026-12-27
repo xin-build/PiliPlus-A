@@ -164,7 +164,7 @@ class CustomToast extends StatelessWidget {
   }
 }
 
-class _SmartPopupEntrance extends StatelessWidget {
+class _SmartPopupEntrance extends StatefulWidget {
   const _SmartPopupEntrance({
     required this.child,
     this.slideY = 8.0,
@@ -174,59 +174,97 @@ class _SmartPopupEntrance extends StatelessWidget {
   final double slideY;
 
   @override
-  Widget build(BuildContext context) {
-    if (!AppMotion.enabled || AppMotion.scale <= 0.01) {
-      return child;
-    }
-    if (AppMotion.isReduced) {
-      return TweenAnimationBuilder<double>(
-        tween: Tween<double>(begin: 0, end: 1),
-        duration: AppMotion.shortDuration,
-        curve: Curves.easeOut,
-        builder: (context, t, inner) => Opacity(
-          opacity: t.clamp(0.0, 1.0),
-          child: inner,
-        ),
-        child: child,
-      );
-    }
+  State<_SmartPopupEntrance> createState() => _SmartPopupEntranceState();
+}
+
+class _SmartPopupEntranceState extends State<_SmartPopupEntrance>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _controller;
+  Animation<double>? _fadeAnim;
+  Animation<double>? _scaleAnim;
+  Animation<double>? _curved;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    if (!AppMotion.enabled || AppMotion.scale <= 0.01) return;
+    final reduced = AppMotion.isReduced;
     final tokens = AppDesign.of(context);
-    final Duration duration = tokens.isFluent
-        ? AppMotion.scaleDuration(
-            const Duration(milliseconds: 135),
-            minMs: 40,
-            maxMs: 220,
-          )
-        : AppMotion.shortDuration;
-    final Curve curve = tokens.isFluent
-        ? AppMotion.fluentDecelerate
-        : (tokens.isMiuix ? AppMotion.overshootCrisp : AppMotion.popCurve);
+    final Duration duration = reduced
+        ? AppMotion.shortDuration
+        : (tokens.isFluent
+              ? AppMotion.scaleDuration(
+                  const Duration(milliseconds: 135),
+                  minMs: 40,
+                  maxMs: 220,
+                )
+              : AppMotion.shortDuration);
+    final Curve curve = reduced
+        ? Curves.easeOut
+        : (tokens.isFluent
+              ? AppMotion.fluentDecelerate
+              : (tokens.isMiuix
+                    ? AppMotion.overshootCrisp
+                    : AppMotion.popCurve));
     final double beginScale = tokens.isFluent
         ? 0.96
         : (tokens.isMiuix ? 0.89 : 0.94);
 
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: 1),
-      duration: duration,
-      curve: curve,
-      builder: (context, t, inner) {
-        final double clamped = t.clamp(0.0, 1.0);
-        final double scale = beginScale + (1.0 - beginScale) * t;
-        final double dy = slideY * (1.0 - clamped);
-        return Opacity(
-          opacity: clamped,
-          child: Transform.translate(
-            offset: Offset(0, dy),
-            child: Transform.scale(
-              scale: scale,
-              child: inner,
-            ),
-          ),
-        );
-      },
-      child: child,
+    final ctrl = AnimationController(vsync: this, duration: duration);
+    final curved = ctrl.drive(CurveTween(curve: curve));
+    _controller = ctrl;
+    _curved = curved;
+    _fadeAnim = _ClampedPopupAnimation(curved);
+    if (!reduced) {
+      _scaleAnim = Tween<double>(begin: beginScale, end: 1.0).animate(curved);
+    }
+    ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fade = _fadeAnim;
+    final curved = _curved;
+    if (fade == null || curved == null) {
+      return widget.child;
+    }
+    final isolated = RepaintBoundary(child: widget.child);
+    final scale = _scaleAnim;
+    if (scale == null) {
+      return FadeTransition(opacity: fade, child: isolated);
+    }
+    return FadeTransition(
+      opacity: fade,
+      child: AnimatedBuilder(
+        animation: fade,
+        child: ScaleTransition(scale: scale, child: isolated),
+        builder: (context, inner) => Transform.translate(
+          offset: Offset(0, widget.slideY * (1.0 - fade.value)),
+          child: inner,
+        ),
+      ),
     );
   }
+}
+
+class _ClampedPopupAnimation extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  _ClampedPopupAnimation(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value => parent.value.clamp(0.0, 1.0);
 }
 
 class LoadingWidget extends StatelessWidget {

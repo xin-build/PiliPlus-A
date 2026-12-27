@@ -156,16 +156,20 @@ class _WhisperPageState extends State<WhisperPage> {
       appBar: AppBar(
         title: const Text('消息'),
         actions: [
-          IconButton(
+          DesignIconTile(
             tooltip: '新增粉丝',
-            onPressed: () => Get.toNamed(
+            onTap: () => Get.toNamed(
               '/webview',
               parameters: {
                 'url':
                     'https://www.bilibili.com/h5/follow/newFans?navhide=1&${ThemeUtils.themeUrl(theme.isDark)}',
               },
             ),
-            icon: const Icon(Icons.account_circle_outlined),
+            icon: DesignThemeIcon(
+              icon: Icons.account_circle_outlined,
+              size: 20,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
           ),
           Obx(() {
             final outsideItem = _controller.outsideItem.value;
@@ -173,14 +177,14 @@ class _WhisperPageState extends State<WhisperPage> {
               return Row(
                 mainAxisSize: .min,
                 children: outsideItem.map((e) {
-                  return IconButton(
+                  return DesignIconTile(
                     tooltip: e.hasTitle() ? e.title : null,
-                    onPressed: () => e.type.action(
+                    onTap: () => e.type.action(
                       context: context,
                       controller: _controller,
                       item: e,
                     ),
-                    icon: e.type.icon,
+                    icon: DesignThemeIcon.adapt(e.type.icon),
                   );
                 }).toList(),
               );
@@ -191,6 +195,11 @@ class _WhisperPageState extends State<WhisperPage> {
             final threeDotItems = _controller.threeDotItems.value;
             if (threeDotItems != null && threeDotItems.isNotEmpty) {
               return DesignPopupMenuButton(
+                icon: DesignThemeIcon(
+                  role: AppIconRole.more,
+                  size: 20,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
                 itemBuilder: (context) {
                   return threeDotItems
                       .map(
@@ -202,7 +211,7 @@ class _WhisperPageState extends State<WhisperPage> {
                           ),
                           child: Row(
                             children: [
-                              e.type.icon,
+                              DesignThemeIcon.adapt(e.type.icon),
                               Text('  ${e.title}'),
                             ],
                           ),
@@ -214,24 +223,35 @@ class _WhisperPageState extends State<WhisperPage> {
             }
             return const SizedBox.shrink();
           }),
-          IconButton(
-            tooltip: '主动消息提醒设置',
-            onPressed: () => _showNoticePollingDialog(context),
-            icon: Obx(
-              () => Icon(
-                MessageNoticeService.instance.pollingEnabled.value
-                    ? Icons.notifications_active_outlined
-                    : Icons.notifications_off_outlined,
+          Obx(() {
+            final enabled = MessageNoticeService.instance.pollingEnabled.value;
+            return DesignIconTile(
+              tooltip: '主动消息提醒设置',
+              filled: enabled,
+              onTap: () => _showNoticePollingDialog(context),
+              icon: DesignThemeIcon(
+                role: enabled
+                    ? AppIconRole.notifications
+                    : AppIconRole.notificationsOff,
+                selected: enabled,
+                size: 20,
+                color: enabled
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
               ),
-            ),
-          ),
-          const SizedBox(width: 5),
+            );
+          }),
+          const SizedBox(width: 8),
         ],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth >= 800) {
-            return _buildDesktopSplitLayout(context, theme, constraints.maxWidth);
+            return _buildDesktopSplitLayout(
+              context,
+              theme,
+              constraints.maxWidth,
+            );
           }
           return refreshIndicator(
             onRefresh: _controller.onRefresh,
@@ -338,7 +358,9 @@ class _WhisperPageState extends State<WhisperPage> {
         child: Padding(
           padding: const EdgeInsets.all(4),
           child: Row(
-            children: List.generate(_controller.msgFeedTopItems.length, (index) {
+            children: List.generate(_controller.msgFeedTopItems.length, (
+              index,
+            ) {
               final item = _controller.msgFeedTopItems[index];
               final targetKind = routeToKind[item.route];
               final selected = targetKind != null && _paneKind == targetKind;
@@ -357,12 +379,7 @@ class _WhisperPageState extends State<WhisperPage> {
                       borderRadius: BorderRadius.circular(tokens.controlRadius),
                       shape: tokens.cardShape(
                         radius: tokens.controlRadius,
-                        borderColor: selected
-                            ? cs.primary.withValues(
-                                alpha: tokens.isFluent ? 0.45 : 0.28,
-                              )
-                            : Colors.transparent,
-                        borderWidth: selected ? 1.1 : 0,
+                        borderColor: Colors.transparent,
                       ),
                       child: AnimatedContainer(
                         duration: dur,
@@ -373,15 +390,13 @@ class _WhisperPageState extends State<WhisperPage> {
                             radius: tokens.controlRadius,
                             borderColor: selected
                                 ? cs.primary.withValues(
-                                    alpha: tokens.isFluent ? 0.45 : 0.28,
+                                    alpha: tokens.isFluent ? 0.42 : 0.28,
                                   )
                                 : Colors.transparent,
+                            borderWidth: selected ? 1.0 : 0.0,
                           ),
                         ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 7,
-                        ),
+                        padding: const EdgeInsets.fromLTRB(4, 9, 4, 6),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -588,7 +603,6 @@ class _WhisperPageState extends State<WhisperPage> {
     ColorScheme cs,
     AppDesignTokens tokens,
   ) {
-
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
@@ -635,15 +649,30 @@ class _WhisperPageState extends State<WhisperPage> {
                 spacing: 8,
                 runSpacing: 8,
                 alignment: WrapAlignment.center,
-                children: List.generate(_controller.msgFeedTopItems.length, (i) {
+                children: List.generate(_controller.msgFeedTopItems.length, (
+                  i,
+                ) {
                   final item = _controller.msgFeedTopItems[i];
-                  return DesignActionChip(
-                    avatar: DesignThemeIcon.adapt(
-                      Icon(item.icon, size: 15),
-                    ),
-                    label: Text(item.name),
-                    onPressed: () => _openFeedCategoryInPane(i),
-                  );
+                  return Obx(() {
+                    final count = _controller.unreadCounts[i];
+                    return DesignActionChip(
+                      selected: count > 0,
+                      avatar: DesignThemeIcon.adapt(
+                        Icon(
+                          item.icon,
+                          size: 15,
+                          color: count > 0 ? cs.primary : cs.onSurfaceVariant,
+                        ),
+                        selected: count > 0,
+                      ),
+                      label: Text(
+                        count > 0
+                            ? '${item.name} (${count > 99 ? '99+' : count})'
+                            : item.name,
+                      ),
+                      onPressed: () => _openFeedCategoryInPane(i),
+                    );
+                  });
                 }),
               ),
             ],

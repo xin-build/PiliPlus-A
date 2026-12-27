@@ -2,7 +2,6 @@ import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/ai_account_badge.dart';
-import 'package:PiliPlus/common/widgets/animated_height.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/expandable.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
@@ -66,7 +65,7 @@ class UgcIntroPanel extends StatefulWidget {
   final String heroTag;
   final Function showAiBottomSheet;
   final ShowEpisodes showEpisodes;
-  final ValueChanged<int?> onShowMemberPage;
+  final ValueChanged<int> onShowMemberPage;
   final bool isPortrait;
   final bool isHorizontal;
 
@@ -111,11 +110,12 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
           final isLoading = videoDetail.bvid == null;
           return SliverToBoxAdapter(
             child: GestureDetector(
-              onTap: () {
-                if (isLoading) return;
-                feedBack();
-                introController.expand.toggle();
-              },
+              onTap: isLoading
+                  ? null
+                  : () {
+                      feedBack();
+                      introController.expand.toggle();
+                    },
               child: TranslucentColumn(
                 crossAxisAlignment: .start,
                 children: [
@@ -161,9 +161,8 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                     ..._infos(videoDetail)
                   else
                     Obx(
-                      () => AnimatedHeightWidgetExt(
-                        expand: introController.expand.value,
-                        duration: const Duration(milliseconds: 300),
+                      () => MotionDisclosure(
+                        expanded: introController.expand.value,
                         child: TranslucentColumn(
                           mainAxisSize: .min,
                           crossAxisAlignment: .start,
@@ -820,7 +819,8 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     return GestureDetector(
       behavior: .opaque,
       onTap: () {
-        if (item.mid == ownerMid &&
+        if (ownerMid != null &&
+            item.mid == ownerMid &&
             !isPortrait &&
             introController.horizontalMemberPage) {
           widget.onShowMemberPage(ownerMid);

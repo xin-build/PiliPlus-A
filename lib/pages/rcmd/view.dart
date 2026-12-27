@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/motion_widgets.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
@@ -102,7 +103,7 @@ class _RcmdPageState extends State<RcmdPage>
                       return GestureDetector(
                         onTap: () => controller
                           ..animateToTop()
-                          ..onRefresh(),
+                          ..showRefresh(),
                         child: Card(
                           child: Container(
                             alignment: Alignment.center,
@@ -121,8 +122,13 @@ class _RcmdPageState extends State<RcmdPage>
                     final actualIndex = index > controller.lastRefreshAt!
                         ? index - 1
                         : index;
+                    final item =
+                        response[actualIndex] as BaseRcmdVideoItemModel;
+                    final itemKey =
+                        item.bvid ?? item.aid ?? item.param ?? actualIndex;
                     final card = VideoCardV(
-                      videoItem: response[actualIndex],
+                      key: ValueKey(itemKey),
+                      videoItem: item,
                       onRemove: () {
                         if (controller.lastRefreshAt != null &&
                             actualIndex < controller.lastRefreshAt!) {
@@ -135,17 +141,31 @@ class _RcmdPageState extends State<RcmdPage>
                       },
                     );
                     return actualIndex < 12
-                        ? MotionFadeSlideItem(index: actualIndex, child: card)
+                        ? MotionFadeSlideItem(
+                            key: ValueKey('rcmd_$itemKey'),
+                            trackKey: itemKey,
+                            index: actualIndex,
+                            child: card,
+                          )
                         : card;
                   } else {
+                    final item = response[index] as BaseRcmdVideoItemModel;
+                    final itemKey =
+                        item.bvid ?? item.aid ?? item.param ?? index;
                     final card = VideoCardV(
-                      videoItem: response[index],
+                      key: ValueKey(itemKey),
+                      videoItem: item,
                       onRemove: () => controller.loadingState
                         ..value.data!.removeAt(index)
                         ..refresh(),
                     );
                     return index < 12
-                        ? MotionFadeSlideItem(index: index, child: card)
+                        ? MotionFadeSlideItem(
+                            key: ValueKey('rcmd_$itemKey'),
+                            trackKey: itemKey,
+                            index: index,
+                            child: card,
+                          )
                         : card;
                   }
                 },

@@ -22,6 +22,7 @@ import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dar
 import 'package:PiliPlus/pages/whisper_detail/controller.dart';
 import 'package:PiliPlus/pages/whisper_detail/widget/chat_item.dart';
 import 'package:PiliPlus/pages/whisper_link_setting/view.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/services/ai_account_flag_service.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
@@ -172,7 +173,7 @@ class _WhisperDetailPageState
     final actionWidgets = <Widget>[
       DesignIconTile(
         tooltip: '消息设置',
-        onTap: () => Get.to(
+        onTap: () => pushPage(
           WhisperLinkSettingPage(
             talkerUid: _whisperDetailController.talkerId,
           ),

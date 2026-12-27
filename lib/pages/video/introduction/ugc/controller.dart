@@ -78,6 +78,14 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   int _introRequestToken = 0;
 
   @override
+  bool get hasEpisodes {
+    if (videoDetailCtr.isPlayAll) {
+      return videoDetailCtr.mediaList.length > 1;
+    }
+    return videoDetail.rawValue.hasSeasonOrParts;
+  }
+
+  @override
   void onInit() {
     super.onInit();
     final alwaysExpandIntroPanel = Pref.alwaysExpandIntroPanel;

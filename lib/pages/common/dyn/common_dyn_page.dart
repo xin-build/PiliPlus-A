@@ -18,6 +18,7 @@ import 'package:PiliPlus/pages/common/reply/reply_footer_mixin.dart';
 import 'package:PiliPlus/pages/common/reply/vote/reply_vote_item.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -320,7 +321,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
       }
     }
 
-    Get.to(
+    pushPage(
       replyReplyPage,
       routeName: 'dynamicDetail-Copy',
       arguments: arguments,

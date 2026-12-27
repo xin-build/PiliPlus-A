@@ -46,6 +46,7 @@ class DynamicsController
   final RxBool showFilterBar = Pref.dynShowFilterBar.obs;
   final RxBool compactMode = Pref.dynCompactMode.obs;
   final RxBool waterfallFlow = GlobalData().dynamicsWaterfallFlow.obs;
+
   final RxInt selectedUpMid = (-1).obs;
   final RxString selectedUpName = ''.obs;
 
@@ -366,8 +367,7 @@ class DynamicsController
           ..value.dataOrNull?.addAllUpList(newItems)
           ..refresh();
       }
-      final reachedTotal =
-          res.total != null && (_page - 1) * 50 >= res.total!;
+      final reachedTotal = res.total != null && (_page - 1) * 50 >= res.total!;
       if (rawList.isEmpty || rawList.length < 50 || reachedTotal) {
         _isEnd = true;
         allFollowingsLoaded.value = true;

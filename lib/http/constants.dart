@@ -16,6 +16,4 @@ abstract final class HttpString {
   static const String mallBaseUrl = 'https://mall.bilibili.com';
   static const String showBaseUrl = 'https://show.bilibili.com';
   static const String grpcBaseUrl = 'https://grpc.biliapi.net';
-
-  static const String sponsorBlockBaseUrl = 'https://www.bsbsb.top';
 }

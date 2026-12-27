@@ -13,10 +13,12 @@ import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/mine/view.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -37,7 +39,8 @@ class MainController extends GetxController with AccountMixin {
   RxBool? showBottomBar;
   late final bool hideBottomBar;
   late final barHideType = Pref.barHideType;
-  bool useBottomNav = true;
+  bool isPortrait = true;
+  bool get useBottomNav => !useSideBar && (PlatformUtils.isDesktop || isPortrait);
 
   /// 单一真实导航状态源：任何底部栏、侧边栏或内容视口都只跟随 [selectedIndex]。
   final RxInt selectedIndex = 0.obs;
@@ -307,7 +310,7 @@ class MainController extends GetxController with AccountMixin {
 
   void toMinePage() {
     if (!jumpToNav(NavigationBarType.mine)) {
-      Get.to(
+      pushPage(
         const Material(
           child: ViewSafeArea(
             top: true,

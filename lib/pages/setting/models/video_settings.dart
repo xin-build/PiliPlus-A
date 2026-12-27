@@ -116,8 +116,15 @@ List<SettingsModel> get videoSettings => [
   const SwitchModel(
     title: 'CDN 测速',
     leading: Icon(Icons.speed),
-    subtitle: '打开 CDN 设置弹窗时自动并发测速并推荐最快节点',
+    subtitle: '打开 CDN 设置弹窗时自动测速并推荐最快节点',
     setKey: SettingBoxKey.cdnSpeedTest,
+    defaultVal: true,
+  ),
+  const SwitchModel(
+    title: 'CDN 串行测速',
+    leading: Icon(Icons.format_list_numbered_rounded),
+    subtitle: '逐个节点独立测速，低带宽下结果更严谨；关闭后 4 路并发测速',
+    setKey: SettingBoxKey.cdnSpeedTestSerial,
     defaultVal: true,
   ),
   SwitchModel(

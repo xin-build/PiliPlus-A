@@ -4,7 +4,7 @@ import FlutterMacOS
 @main
 class AppDelegate: FlutterAppDelegate {
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return false
+    return CommandLine.arguments.contains("--pili-video")
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
@@ -13,11 +13,10 @@ class AppDelegate: FlutterAppDelegate {
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if !flag {
-      for window in NSApp.windows {
-        if !window.isVisible {
-          window.setIsVisible(true)
-        }
-        window.makeKeyAndOrderFront(self)
+      let mainWindow = NSApp.windows.first(where: { $0 is MainFlutterWindow })
+      if let mainWindow {
+        mainWindow.setIsVisible(true)
+        mainWindow.makeKeyAndOrderFront(self)
         NSApp.activate(ignoringOtherApps: true)
       }
     }

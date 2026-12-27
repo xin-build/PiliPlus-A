@@ -12,6 +12,7 @@ import 'package:PiliPlus/models/model_hot_video_item.dart';
 import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/models_new/creator/creator_models.dart';
 import 'package:PiliPlus/pages/rank/view.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
@@ -325,7 +326,7 @@ abstract final class PartitionUtils {
         PartitionCatalog.resolveDisplayName(tid: tid, tname: tname);
     final page = buildPartitionFeedPage(tid: tid, tname: effectiveName);
     if (page != null) {
-      Get.to(() => page);
+      pushPage(() => page);
       return;
     }
     if (effectiveName != null && effectiveName.isNotEmpty) {

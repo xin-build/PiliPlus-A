@@ -2,6 +2,7 @@ import 'dart:async' show unawaited;
 import 'dart:io';
 
 import 'package:PiliPlus/build_config.dart';
+import 'package:PiliPlus/pages/video/desktop_video_window.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/widgets/back_detector.dart';
 import 'package:PiliPlus/common/widgets/custom_toast.dart';
@@ -12,6 +13,7 @@ import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/router/app_pages.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/services/background_task_service.dart';
@@ -26,6 +28,7 @@ import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:PiliPlus/utils/desktop_video_launch.dart';
 import 'package:PiliPlus/utils/extension/core_palettes_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
@@ -67,8 +70,12 @@ Future<WebViewEnvironment?> initWebViewEnvironment() async {
       if (await WebViewEnvironment.getAvailableVersion() != null) {
         webViewEnvironment = await WebViewEnvironment.create(
           settings: WebViewEnvironmentSettings(
-            userDataFolder: path.join(appSupportDirPath, 'flutter_inappwebview'),
-            additionalBrowserArguments: '--disable-gpu --disable-gpu-compositing',
+            userDataFolder: path.join(
+              appSupportDirPath,
+              'flutter_inappwebview',
+            ),
+            additionalBrowserArguments:
+                '--disable-gpu --disable-gpu-compositing',
           ),
         );
       }
@@ -137,16 +144,22 @@ Future<void> _initAppPath() async {
   appSupportDirPath = (await getApplicationSupportDirectory()).path;
 }
 
-void main() async {
+void main(List<String> args) async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
   if (PlatformUtils.isMobile) {
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 64 * 1024 * 1024; // 64MB limit on mobile
+    PaintingBinding.instance.imageCache.maximumSizeBytes =
+        64 * 1024 * 1024; // 64MB limit on mobile
     PaintingBinding.instance.imageCache.maximumSize = 150;
   } else {
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 48 * 1024 * 1024; // 48MB limit on desktop
+    PaintingBinding.instance.imageCache.maximumSizeBytes =
+        48 * 1024 * 1024; // 48MB limit on desktop
     PaintingBinding.instance.imageCache.maximumSize = 100;
   }
   MediaKit.ensureInitialized();
+  if (PlatformUtils.isDesktop && DesktopVideoLaunch.isChild(args)) {
+    await runDesktopVideoWindow();
+    return;
+  }
   await _initAppPath();
   try {
     await GStorage.init();
@@ -282,6 +295,7 @@ void main() async {
           ..show();
         unawaited(GpuDeviceManager.instance.probeAdapters());
       }
+
       switch (WidgetsBinding.instance.schedulerPhase) {
         case .idle || .postFrameCallbacks:
           WidgetsBinding.instance.scheduleFrameCallback(show);
@@ -407,21 +421,24 @@ class MyApp extends StatelessWidget {
           fallbackLocale: const Locale("zh", "CN"),
           supportedLocales: const [Locale("zh", "CN"), Locale("en", "US")],
           initialRoute: '/',
-          getPages: Routes.getPages,
+          // Keep the GetX route tree for middleware/parameter resolution while
+          // routing the actual Navigator push through our adaptive route type.
+          onInit: () => Get.addPages(Routes.getPages),
+          onGenerateRoute: AppGetPageRoute.generate,
           defaultTransition: transition,
-      builder: FlutterSmartDialog.init(
-        toastBuilder: CustomToast.new,
-        loadingBuilder: LoadingWidget.new,
-        notifyStyle: const FlutterSmartNotifyStyle(
-          warningBuilder: NotifyWarning.new,
-        ),
-        builder: _builder,
-      ),
-      navigatorObservers: [
-        routeObserver,
-        FlutterSmartDialog.observer,
-        MultitaskWindowManager.routeObserver,
-      ],
+          builder: FlutterSmartDialog.init(
+            toastBuilder: CustomToast.new,
+            loadingBuilder: LoadingWidget.new,
+            notifyStyle: const FlutterSmartNotifyStyle(
+              warningBuilder: NotifyWarning.new,
+            ),
+            builder: _builder,
+          ),
+          navigatorObservers: [
+            routeObserver,
+            FlutterSmartDialog.observer,
+            MultitaskWindowManager.routeObserver,
+          ],
           scrollBehavior: const CustomScrollBehavior(),
         );
       },
@@ -462,12 +479,15 @@ class MyApp extends StatelessWidget {
       ],
     );
     if (PlatformUtils.isDesktop) {
-      return BackDetector(
+      child = BackDetector(
         onBack: _onBack,
         child: withMultitask,
       );
+    } else {
+      child = withMultitask;
     }
-    return withMultitask;
+    tmpPadding = null;
+    return child;
   }
 
   /// from [DynamicColorBuilderState.initPlatformState]

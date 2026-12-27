@@ -48,7 +48,17 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final actions = <Widget>[
+      DesignIconTile(
+        tooltip: '刷新',
+        onTap: _controller.onRefresh,
+        icon: DesignThemeIcon(
+          role: AppIconRole.refresh,
+          size: 19,
+          color: cs.onSurfaceVariant,
+        ),
+      ),
       Obx(() {
         final threeDotItems = _controller.threeDotItems.value;
         if (threeDotItems != null && threeDotItems.isNotEmpty) {
@@ -83,13 +93,21 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: widget.embedded
-                  ? 24
-                  : MediaQuery.viewPaddingOf(context).bottom + 100,
-            ),
-            sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final pad = msgFeedHorizontalPadding(
+                constraints.crossAxisExtent,
+                minPadding: 8,
+                top: 8,
+                bottom: widget.embedded
+                    ? 24
+                    : MediaQuery.viewPaddingOf(context).bottom + 100,
+              );
+              return SliverPadding(
+                padding: pad,
+                sliver: Obx(() => _buildBody(_controller.loadingState.value)),
+              );
+            },
           ),
         ],
       ),
@@ -97,17 +115,17 @@ class _WhisperSecPageState extends State<WhisperSecPage> {
     if (widget.embedded) {
       return EmbeddedMsgPaneShell(
         title: Text(widget.name),
+        leadingIcon: const DesignThemeIcon(role: AppIconRole.folder),
         actions: actions,
-        maxBodyWidth: 880,
         child: body,
       );
     }
     return SimpleScaffold(
       appBar: AppBar(
         title: Text(widget.name),
-        actions: actions,
+        actions: [...actions, const SizedBox(width: 6)],
       ),
-      body: constrainWideMsgBody(context, body),
+      body: body,
     );
   }
 

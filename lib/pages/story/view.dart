@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:PiliPlus/router/media_workspace.dart';
 import 'package:PiliPlus/common/widgets/custom_arc.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
 import 'package:PiliPlus/models_new/story/story_models.dart';
@@ -42,20 +44,102 @@ class StoryPage extends StatefulWidget {
   State<StoryPage> createState() => _StoryPageState();
 }
 
-/// 定制短视频翻页物理特性：滑动超过 16% 屏高或轻甩 (>160px/s) 即干脆翻页，阻尼干爽不回弹抖动
+/// 解析短视频翻页松手后的目标页索引（相对起滑页判定，彻底修复翻过 50% 后反向回弹的 Bug）
+@visibleForTesting
+double resolveStorySnapTargetPage({
+  required double currentPage,
+  double? originPage,
+  required double velocity,
+  double minFlingVelocity = 160.0,
+  double threshold = 0.16,
+}) {
+  if (velocity < -minFlingVelocity) {
+    return currentPage.floorToDouble();
+  }
+  if (velocity > minFlingVelocity) {
+    return currentPage.ceilToDouble();
+  }
+  if (originPage != null && (currentPage - originPage).abs() <= 1.0) {
+    final deltaFromOrigin = currentPage - originPage;
+    if (deltaFromOrigin > threshold) {
+      return originPage + 1.0;
+    }
+    if (deltaFromOrigin < -threshold) {
+      return originPage - 1.0;
+    }
+    return originPage;
+  }
+  return currentPage.roundToDouble();
+}
+
+class _StoryDragOriginHolder {
+  double? page;
+}
+
+double _storyPanelRadius(AppDesignTokens tokens) =>
+    tokens.isFluent ? 8.0 : (tokens.isMiuix ? 20.0 : 16.0);
+
+double _storyPillRadius(AppDesignTokens tokens) =>
+    tokens.isFluent ? 4.0 : (tokens.isMiuix ? 10.0 : 999.0);
+
+OutlinedBorder _storyPillShape(
+  AppDesignTokens tokens, {
+  required BorderSide side,
+}) {
+  if (tokens.isMaterial) return StadiumBorder(side: side);
+  final r = _storyPillRadius(tokens);
+  if (tokens.useSquircle) {
+    return RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.all(Radius.circular(r)),
+      side: side,
+    );
+  }
+  return RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(r)),
+    side: side,
+  );
+}
+
+OutlinedBorder _storyActionTileShape(
+  AppDesignTokens tokens, {
+  required BorderSide side,
+}) {
+  if (tokens.isMaterial) return CircleBorder(side: side);
+  final r = tokens.isFluent ? 6.0 : 12.0;
+  if (tokens.useSquircle) {
+    return RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.all(Radius.circular(r)),
+      side: side,
+    );
+  }
+  return RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(r)),
+    side: side,
+  );
+}
+
+/// 定制短视频翻页物理特性：滑动超过起滑页 16% 屏高或轻甩 (>160px/s) 即干脆翻页，阻尼干爽不回弹抖动
 class _StoryPageScrollPhysics extends PageScrollPhysics {
-  const _StoryPageScrollPhysics({super.parent});
+  const _StoryPageScrollPhysics({
+    super.parent,
+    this.originHolder,
+  });
+
+  final _StoryDragOriginHolder? originHolder;
 
   @override
   _StoryPageScrollPhysics applyTo(ScrollPhysics? ancestor) {
-    return _StoryPageScrollPhysics(parent: buildParent(ancestor));
+    return _StoryPageScrollPhysics(
+      parent: buildParent(ancestor),
+      originHolder: originHolder,
+    );
   }
 
   @override
   double get minFlingVelocity => 160.0;
 
   @override
-  double get dragStartDistanceMotionThreshold => 4.0;
+  double get dragStartDistanceMotionThreshold => 8.0;
 
   @override
   SpringDescription get spring => SpringDescription.withDampingRatio(
@@ -77,25 +161,12 @@ class _StoryPageScrollPhysics extends PageScrollPhysics {
     final double dim = position.viewportDimension;
     if (dim <= 0) return super.createBallisticSimulation(position, velocity);
     final double currentPage = position.pixels / dim;
-    final double settledBase = currentPage.roundToDouble();
-    final double frac = currentPage - currentPage.floorToDouble();
-
-    double targetPage;
-    if (velocity < -minFlingVelocity) {
-      targetPage = currentPage.floorToDouble();
-    } else if (velocity > minFlingVelocity) {
-      targetPage = currentPage.ceilToDouble();
-    } else {
-      // 无明显初速度时，只需拖动超过 16% 即顺滑切往目标方向
-      final double deltaFromRound = currentPage - settledBase;
-      if (deltaFromRound.abs() > 0.16 && frac > 0.01 && frac < 0.99) {
-        targetPage = deltaFromRound > 0
-            ? (settledBase + 1.0)
-            : (settledBase - 1.0);
-      } else {
-        targetPage = settledBase;
-      }
-    }
+    final double targetPage = resolveStorySnapTargetPage(
+      currentPage: currentPage,
+      originPage: originHolder?.page,
+      velocity: velocity,
+      minFlingVelocity: minFlingVelocity,
+    );
     final double target = (targetPage * dim).clamp(
       position.minScrollExtent,
       position.maxScrollExtent,
@@ -117,6 +188,8 @@ class _StoryPageState extends State<StoryPage> {
   late final StoryController _ctr;
   late final bool _ownsController;
   final FocusNode _focusNode = FocusNode();
+  final _StoryDragOriginHolder _dragOrigin = _StoryDragOriginHolder();
+  bool? _settledIsLandscape;
 
   DateTime _lastWheelTrigger = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastWheelEventAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -127,18 +200,40 @@ class _StoryPageState extends State<StoryPage> {
       'story_pc_reply_${DateTime.now().microsecondsSinceEpoch}';
   Worker? _indexWorker;
   Worker? _drawerWorker;
+  Size? _lastLayoutSize;
+
+  late final String? _scopedControllerTag;
+  int? _rotationAnchor;
+  int _layoutEpoch = 0;
 
   @override
   void initState() {
     super.initState();
+    final scope = RouteScope.scopeTagOf(context);
+    final scopedTag = _scopedControllerTag = scope == null
+        ? null
+        : 'story_$scope';
     if (widget.controller != null) {
       _ctr = widget.controller!;
-      if (!Get.isRegistered<StoryController>()) {
+      if (scopedTag != null) {
+        if (!Get.isRegistered<StoryController>(tag: scopedTag)) {
+          Get.put<StoryController>(_ctr, tag: scopedTag);
+          _ownsController = true;
+        } else {
+          _ownsController = false;
+        }
+      } else if (!Get.isRegistered<StoryController>()) {
         Get.put<StoryController>(_ctr);
         _ownsController = true;
       } else {
         _ownsController = false;
       }
+    } else if (scopedTag != null) {
+      _ctr = RouteScope.runWithContext(
+        context,
+        () => Get.put(StoryController(), tag: scopedTag),
+      );
+      _ownsController = true;
     } else {
       if (Get.isRegistered<StoryController>()) {
         final existing = Get.find<StoryController>();
@@ -164,18 +259,19 @@ class _StoryPageState extends State<StoryPage> {
   void _precacheNeighborCovers() {
     if (!mounted) return;
     final idx = _ctr.currentIndex.value;
-    for (final offset in const [-1, 1, 2]) {
+    final mq = MediaQuery.maybeOf(context);
+    final dpr = mq?.devicePixelRatio ?? 1.0;
+    // Preload only the next/previous display cover at a bounded size. The old
+    // code used an unscaled NetworkImage for three items and could retain
+    // several full-resolution portrait frames beside the video surface.
+    final cacheWidth = ((mq?.size.width ?? 720) * dpr).round().clamp(320, 960);
+    for (final offset in const [-1, 1]) {
       final target = idx + offset;
-      if (target >= 0 && target < _ctr.items.length) {
-        final item = _ctr.items[target];
-        final cover = item.displayCover;
-        if (cover.isNotEmpty) {
-          precacheImage(NetworkImage(cover), context).catchError((_) {});
-        }
-        if (item.cover.isNotEmpty && item.cover != cover) {
-          precacheImage(NetworkImage(item.cover), context).catchError((_) {});
-        }
-      }
+      if (target < 0 || target >= _ctr.items.length) continue;
+      final cover = _ctr.items[target].displayCover;
+      if (cover.isEmpty) continue;
+      final image = ResizeImage(NetworkImage(cover), width: cacheWidth);
+      precacheImage(image, context).catchError((_) {});
     }
   }
 
@@ -222,6 +318,31 @@ class _StoryPageState extends State<StoryPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    final previous = _lastLayoutSize;
+    _lastLayoutSize = size;
+    if (previous == null ||
+        ((previous.width - size.width).abs() < 1 &&
+            (previous.height - size.height).abs() < 1)) {
+      return;
+    }
+    // Snapshot before a new viewport can emit a transient page zero.
+    _rotationAnchor ??= _ctr.currentIndex.value;
+    final epoch = ++_layoutEpoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || epoch != _layoutEpoch) return;
+      final target = _rotationAnchor!;
+      if (_ctr.pageController.hasClients && _ctr.items.isNotEmpty) {
+        _ctr.pageController.jumpToPage(target.clamp(0, _ctr.items.length - 1));
+      }
+      _rotationAnchor = null;
+      _ctr.setScrollingPage(false);
+    });
+  }
+
+  @override
   void dispose() {
     _indexWorker?.dispose();
     _drawerWorker?.dispose();
@@ -229,7 +350,13 @@ class _StoryPageState extends State<StoryPage> {
       Get.delete<StoryReplyController>(tag: _pcReplyTag);
     }
     _focusNode.dispose();
-    if (_ownsController &&
+    final scopedTag = _scopedControllerTag;
+    if (_ownsController && scopedTag != null) {
+      if (Get.isRegistered<StoryController>(tag: scopedTag) &&
+          identical(Get.find<StoryController>(tag: scopedTag), _ctr)) {
+        Get.delete<StoryController>(tag: scopedTag, force: true);
+      }
+    } else if (_ownsController &&
         Get.isRegistered<StoryController>() &&
         identical(Get.find<StoryController>(), _ctr)) {
       Get.delete<StoryController>(force: true);
@@ -592,7 +719,9 @@ class _StoryPageState extends State<StoryPage> {
                   },
                 ),
                 ListTile(
-                  leading: DesignThemeIcon.adapt(const Icon(Icons.speed_rounded)),
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(Icons.speed_rounded),
+                  ),
                   title: const Text('播放倍速'),
                   trailing: Text('${speed}x'),
                   onTap: () {
@@ -602,7 +731,9 @@ class _StoryPageState extends State<StoryPage> {
                 ),
                 if (_ctr.availableQualities.isNotEmpty)
                   ListTile(
-                    leading: DesignThemeIcon.adapt(const Icon(Icons.hd_outlined)),
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.hd_outlined),
+                    ),
                     title: const Text('切换画质 / 清晰度'),
                     trailing: Text(qDesc.isNotEmpty ? qDesc : '自动'),
                     onTap: () {
@@ -611,7 +742,9 @@ class _StoryPageState extends State<StoryPage> {
                     },
                   ),
                 ListTile(
-                  leading: DesignThemeIcon.adapt(const Icon(Icons.dns_outlined)),
+                  leading: DesignThemeIcon.adapt(
+                    const Icon(Icons.dns_outlined),
+                  ),
                   title: const Text('切换视频源 CDN 线路'),
                   subtitle: const Text('实时测速优选流畅节点'),
                   onTap: () async {
@@ -623,7 +756,10 @@ class _StoryPageState extends State<StoryPage> {
                     );
                     if (result != null) {
                       VideoUtils.cdnService = result;
-                      GStorage.setting.put(SettingBoxKey.CDNService, result.name);
+                      GStorage.setting.put(
+                        SettingBoxKey.CDNService,
+                        result.name,
+                      );
                       SmartDialog.showToast('已设置为 ${result.desc}');
                       _ctr.reloadAfterCdnChange();
                     }
@@ -688,7 +824,9 @@ class _StoryPageState extends State<StoryPage> {
                     },
                   ),
                   ListTile(
-                    leading: DesignThemeIcon.adapt(const Icon(Icons.flag_outlined)),
+                    leading: DesignThemeIcon.adapt(
+                      const Icon(Icons.flag_outlined),
+                    ),
                     title: const Text('举报 / 申诉'),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -715,31 +853,69 @@ class _StoryPageState extends State<StoryPage> {
     );
   }
 
+  double _currentScrollPage() {
+    final pc = _ctr.pageController;
+    if (pc.hasClients && pc.positions.length == 1) {
+      final pos = pc.position;
+      if (pos.haveDimensions && pos.viewportDimension > 0) {
+        return pos.pixels / pos.viewportDimension;
+      }
+    }
+    return _ctr.currentIndex.value.toDouble();
+  }
+
+  double _currentPageViewportHeight(double fallback) {
+    final pc = _ctr.pageController;
+    if (pc.hasClients && pc.positions.length == 1) {
+      final pos = pc.position;
+      if (pos.haveDimensions && pos.viewportDimension > 0) {
+        return pos.viewportDimension;
+      }
+    }
+    return fallback;
+  }
+
   @override
   Widget build(BuildContext context) {
     final appTheme = Theme.of(context);
+    final appTokens = AppDesign.of(context);
     final accentColor = appTheme.colorScheme.primary;
     final theaterDarkScheme = ColorScheme.fromSeed(
       seedColor: accentColor,
       brightness: Brightness.dark,
     );
+    final darkTokens = AppDesignTokens.fromStyle(
+      style: appTokens.style,
+      colorScheme: theaterDarkScheme,
+      isDark: true,
+    );
+    final darkExtensions = appTheme.extensions.values.toList(growable: true)
+      ..removeWhere((ext) => ext is AppDesignTokens)
+      ..add(darkTokens);
     final theaterTheme = appTheme.copyWith(
       brightness: Brightness.dark,
       colorScheme: theaterDarkScheme,
-      scaffoldBackgroundColor: const Color(0xFF0A0B0F),
+      scaffoldBackgroundColor: darkTokens.canvasColor,
+      extensions: darkExtensions,
     );
 
-    return Theme(
-      data: theaterTheme,
+    return WorkspacePlayback(
+      pause: () {
+        _ctr.isPausedByUser.value = true;
+        _ctr.player?.pause();
+      },
       child: Scaffold(
-        backgroundColor: const Color(0xFF0A0B0F),
+        backgroundColor: appTokens.canvasColor,
         body: Focus(
           focusNode: _focusNode,
           autofocus: true,
           onKeyEvent: _handleKeyEvent,
           child: Obx(() {
             if (PlPlayerController.desktopPipActive && _ctr.player != null) {
-              return _buildDesktopPip();
+              return Theme(
+                data: theaterTheme,
+                child: _buildDesktopPip(),
+              );
             }
             return LayoutBuilder(
               builder: (context, constraints) {
@@ -748,15 +924,19 @@ class _StoryPageState extends State<StoryPage> {
                 if (isDesktop) {
                   return _buildDesktopTheater(
                     context,
+                    appTheme,
                     theaterTheme,
                     theaterDarkScheme,
                     constraints,
                   );
                 }
-                return _buildMobileTheater(
-                  context,
-                  theaterDarkScheme,
-                  constraints,
+                return Theme(
+                  data: theaterTheme,
+                  child: _buildMobileTheater(
+                    context,
+                    theaterDarkScheme,
+                    constraints,
+                  ),
                 );
               },
             );
@@ -846,15 +1026,25 @@ class _StoryPageState extends State<StoryPage> {
 
   Widget _buildDesktopTheater(
     BuildContext context,
-    ThemeData theme,
-    ColorScheme cs,
+    ThemeData appTheme,
+    ThemeData theaterTheme,
+    ColorScheme videoCs,
     BoxConstraints constraints,
   ) {
+    final appCs = appTheme.colorScheme;
+    final appTokens = AppDesign.of(context);
+    final isDark = appTheme.brightness == Brightness.dark;
+    final stageShape = appTokens.cardShape(
+      radius: _storyPanelRadius(appTokens),
+      borderColor: appTokens.hairlineColor,
+      borderWidth: appTokens.isFluent ? 1.0 : (isDark ? 0.8 : 1.0),
+    );
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 1. 桌面宽屏柔光封面氛围背板
-        _buildAmbientBackdrop(constraints),
+        // 1. 桌面宽屏柔光封面氛围背板（随浅/深色与当前设计体系自然融合）
+        _buildAmbientBackdrop(constraints, appTokens, isDark: isDark),
 
         // 2. 主结构：顶部剧院工具栏 + 下方 [居中视频舞台 + 侧边操纵柱] | [可收起右侧评论与队列抽屉]
         Column(
@@ -873,7 +1063,13 @@ class _StoryPageState extends State<StoryPage> {
                     ? const SizedBox.shrink(key: ValueKey('clean_top'))
                     : KeyedSubtree(
                         key: const ValueKey('desktop_top'),
-                        child: _buildDesktopTopBar(context, theme, cs),
+                        child: _buildDesktopTopBar(
+                          context,
+                          appTheme,
+                          appCs,
+                          appTokens,
+                          isDark: isDark,
+                        ),
                       ),
               ),
             ),
@@ -897,18 +1093,22 @@ class _StoryPageState extends State<StoryPage> {
                     : constraints.maxWidth;
 
                 final curItem = _ctr.currentItem;
-                final isLandscape =
+                final itemIsLandscape =
                     curItem != null &&
                     curItem.width > 0 &&
                     curItem.height > 0 &&
                     curItem.width > curItem.height;
+                // 拖拽过程中锁定舞台横竖比例，松手落定后再平滑过渡宽高，避免拖一半画布突变
+                final isLandscape = _ctr.isScrollingPage.value
+                    ? (_settledIsLandscape ?? itemIsLandscape)
+                    : (_settledIsLandscape = itemIsLandscape);
                 final railReserved = _ctr.isCleanMode.value ? 32.0 : 128.0;
                 final maxStageW = (canvasW - railReserved).clamp(300.0, 1100.0);
-                final double stageWidth;
+                final double targetStageWidth;
                 if (isLandscape) {
-                  stageWidth = (canvasW * 0.84).clamp(380.0, maxStageW);
+                  targetStageWidth = (canvasW * 0.84).clamp(380.0, maxStageW);
                 } else {
-                  stageWidth = ((canvasH - 28) * 0.5625).clamp(
+                  targetStageWidth = ((canvasH - 28) * 0.5625).clamp(
                     340.0,
                     maxStageW,
                   );
@@ -922,28 +1122,49 @@ class _StoryPageState extends State<StoryPage> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            SizedBox(
-                              width: stageWidth,
-                              height: stageHeight,
+                            TweenAnimationBuilder<double>(
+                              tween: Tween<double>(end: targetStageWidth),
+                              duration: AppMotion.isReduced
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 220),
+                              curve: AppMotion.decelerateCurve,
+                              // Hoist live Video/PageView subtree out of the tween
+                              // tick callback and clip with ClipRRect instead of
+                              // forcing Skia superellipse path masking per frame.
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(18),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: Colors.black,
-                                    border: Border.all(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.14,
-                                      ),
+                                borderRadius: BorderRadius.circular(
+                                  _storyPanelRadius(appTokens),
+                                ),
+                                child: ColoredBox(
+                                  color: Colors.black,
+                                  child: Theme(
+                                    data: theaterTheme,
+                                    child: _buildStageBody(
+                                      context,
+                                      videoCs,
+                                      Size(targetStageWidth, stageHeight),
+                                      isDesktop: true,
                                     ),
-                                  ),
-                                  child: _buildStageBody(
-                                    context,
-                                    cs,
-                                    Size(stageWidth, stageHeight),
-                                    isDesktop: true,
                                   ),
                                 ),
                               ),
+                              builder: (_, stageWidth, stageChild) {
+                                final clampedW = stageWidth.clamp(
+                                  300.0,
+                                  maxStageW,
+                                );
+                                return SizedBox(
+                                  width: clampedW,
+                                  height: stageHeight,
+                                  child: DecoratedBox(
+                                    position: DecorationPosition.foreground,
+                                    decoration: ShapeDecoration(
+                                      shape: stageShape,
+                                    ),
+                                    child: stageChild,
+                                  ),
+                                );
+                              },
                             ),
                             if (!_ctr.isCleanMode.value) ...[
                               const SizedBox(width: 14),
@@ -951,7 +1172,12 @@ class _StoryPageState extends State<StoryPage> {
                                 constraints: BoxConstraints(
                                   maxHeight: stageHeight,
                                 ),
-                                child: _buildDesktopSideRail(context, cs),
+                                child: _buildDesktopSideRail(
+                                  context,
+                                  appCs,
+                                  appTokens,
+                                  isDark: isDark,
+                                ),
                               ),
                             ],
                           ],
@@ -961,12 +1187,18 @@ class _StoryPageState extends State<StoryPage> {
                     if (drawerOpen) ...[
                       VerticalDivider(
                         width: 1,
-                        color: Colors.white.withValues(alpha: 0.10),
+                        color: appTokens.hairlineColor,
                       ),
                       SizedBox(
                         width: drawerWidth,
                         height: canvasH,
-                        child: _buildPcRightDrawer(context, theme, cs),
+                        child: _buildPcRightDrawer(
+                          context,
+                          appTheme,
+                          appCs,
+                          appTokens,
+                          isDark: isDark,
+                        ),
                       ),
                     ],
                   ],
@@ -985,6 +1217,8 @@ class _StoryPageState extends State<StoryPage> {
             child: _StoryTopPill(
               icon: Icons.visibility_outlined,
               label: '退出清屏',
+              accent: appCs.primary,
+              onVideoSurface: false,
               onTap: _ctr.toggleCleanMode,
             ),
           );
@@ -993,7 +1227,7 @@ class _StoryPageState extends State<StoryPage> {
         // 4. 快捷键速查浮窗
         Obx(() {
           if (!_ctr.showShortcutsHelp.value) return const SizedBox.shrink();
-          return _buildShortcutOverlay(cs);
+          return _buildShortcutOverlay(appCs, appTokens, isDark: isDark);
         }),
       ],
     );
@@ -1003,15 +1237,17 @@ class _StoryPageState extends State<StoryPage> {
     BuildContext context,
     ThemeData theme,
     ColorScheme cs,
-  ) {
+    AppDesignTokens tokens, {
+    required bool isDark,
+  }) {
     final item = _ctr.currentItem;
     return Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.42),
+        color: tokens.sidebarColor.withValues(alpha: isDark ? 0.90 : 0.94),
         border: Border(
-          bottom: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+          bottom: BorderSide(color: tokens.hairlineColor),
         ),
       ),
       child: Row(
@@ -1028,9 +1264,9 @@ class _StoryPageState extends State<StoryPage> {
             child: IconButton(
               visualDensity: VisualDensity.compact,
               onPressed: _ctr.loadInitial,
-              icon: const DesignThemeIcon(
+              icon: DesignThemeIcon(
                 role: AppIconRole.refresh,
-                color: Colors.white70,
+                color: cs.onSurfaceVariant,
                 size: 19,
               ),
             ),
@@ -1085,9 +1321,9 @@ class _StoryPageState extends State<StoryPage> {
             child: IconButton(
               visualDensity: VisualDensity.compact,
               onPressed: () => _showMoreSettingsSheet(context, cs),
-              icon: const DesignThemeIcon(
+              icon: DesignThemeIcon(
                 role: AppIconRole.moreHoriz,
-                color: Colors.white,
+                color: cs.onSurface,
               ),
             ),
           ),
@@ -1100,7 +1336,9 @@ class _StoryPageState extends State<StoryPage> {
     BuildContext context,
     ThemeData theme,
     ColorScheme cs,
-  ) {
+    AppDesignTokens tokens, {
+    required bool isDark,
+  }) {
     final tabIdx = _ctr.rightDrawerTab.value;
     final item = _ctr.currentItem;
     final replyCountText = item != null
@@ -1109,7 +1347,7 @@ class _StoryPageState extends State<StoryPage> {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: cs.surface.withValues(alpha: 0.96),
+        color: tokens.sidebarColor.withValues(alpha: isDark ? 0.96 : 0.98),
       ),
       child: Column(
         children: [
@@ -1117,11 +1355,9 @@ class _StoryPageState extends State<StoryPage> {
             height: 48,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
-              color: cs.surfaceContainerLow,
+              color: tokens.cardColor,
               border: Border(
-                bottom: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.35),
-                ),
+                bottom: BorderSide(color: tokens.hairlineColor),
               ),
             ),
             child: Row(
@@ -1144,7 +1380,10 @@ class _StoryPageState extends State<StoryPage> {
                 IconButton(
                   tooltip: '关闭右侧栏 (R)',
                   onPressed: () => _ctr.isRightDrawerOpen.value = false,
-                  icon: const DesignThemeIcon(role: AppIconRole.close, size: 20),
+                  icon: const DesignThemeIcon(
+                    role: AppIconRole.close,
+                    size: 20,
+                  ),
                 ),
               ],
             ),
@@ -1211,7 +1450,9 @@ class _StoryPageState extends State<StoryPage> {
                   FilledButton.tonalIcon(
                     onPressed: () => _ctr.toggleFollow(idx),
                     icon: DesignThemeIcon(
-                      role: item.isFollowed ? AppIconRole.check : AppIconRole.add,
+                      role: item.isFollowed
+                          ? AppIconRole.check
+                          : AppIconRole.add,
                       size: 16,
                     ),
                     label: Text(item.isFollowed ? '已关注' : '关注'),
@@ -1264,20 +1505,25 @@ class _StoryPageState extends State<StoryPage> {
             ),
             if (item.desc.trim().isNotEmpty) ...[
               const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: SelectableText(
-                  item.desc.trim(),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    height: 1.45,
-                  ),
-                ),
+              Builder(
+                builder: (ctx) {
+                  final tokens = AppDesign.of(ctx);
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: tokens.elevatedFillColor,
+                      borderRadius: BorderRadius.circular(tokens.controlRadius),
+                    ),
+                    child: SelectableText(
+                      item.desc.trim(),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        height: 1.45,
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
             const SizedBox(height: 10),
@@ -1306,7 +1552,7 @@ class _StoryPageState extends State<StoryPage> {
               ],
             ),
             const SizedBox(height: 16),
-            Divider(color: cs.outlineVariant.withValues(alpha: 0.4)),
+            Divider(color: AppDesign.of(context).hairlineColor),
             const SizedBox(height: 10),
           ],
           Text(
@@ -1317,28 +1563,33 @@ class _StoryPageState extends State<StoryPage> {
           ),
           const SizedBox(height: 8),
           for (int i = 0; i < list.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => _ctr.jumpToIndex(i),
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: i == idx
-                        ? cs.primaryContainer.withValues(alpha: 0.45)
-                        : cs.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: i == idx
-                          ? cs.primary
-                          : cs.outlineVariant.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(7),
+            Builder(
+              builder: (ctx) {
+                final tokens = AppDesign.of(ctx);
+                final qRadius = BorderRadius.circular(tokens.controlRadius);
+                final thumbRadius = BorderRadius.circular(
+                  tokens.isFluent ? 4.0 : 7.0,
+                );
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: InkWell(
+                    borderRadius: qRadius,
+                    onTap: () => _ctr.jumpToIndex(i),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: i == idx
+                            ? cs.primaryContainer.withValues(alpha: 0.45)
+                            : tokens.cardColor,
+                        borderRadius: qRadius,
+                        border: Border.all(
+                          color: i == idx ? cs.primary : tokens.hairlineColor,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: thumbRadius,
                         child: Stack(
                           children: [
                             NetworkImgLayer(
@@ -1403,13 +1654,19 @@ class _StoryPageState extends State<StoryPage> {
                   ),
                 ),
               ),
+                );
+              },
             ),
         ],
       );
     });
   }
 
-  Widget _buildShortcutOverlay(ColorScheme cs) {
+  Widget _buildShortcutOverlay(
+    ColorScheme cs,
+    AppDesignTokens tokens, {
+    required bool isDark,
+  }) {
     const shortcuts = [
       ('↑ / ↓ / W / S / 滚轮 / 拖拽', '丝滑切换上 / 下一条短视频'),
       ('Space / 单击画面', '播放 / 暂停'),
@@ -1426,18 +1683,23 @@ class _StoryPageState extends State<StoryPage> {
       ('Esc', '关闭帮助或一键切回传统页面'),
     ];
     return ColoredBox(
-      color: Colors.black.withValues(alpha: 0.65),
+      color: Colors.black.withValues(alpha: isDark ? 0.62 : 0.36),
       child: Center(
-        child: Container(
-          width: 440,
-          margin: const EdgeInsets.all(20),
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: Column(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: SizedBox(
+            width: 440,
+            child: Material(
+              color: tokens.cardColor,
+              shape: tokens.cardShape(
+                radius: _storyPanelRadius(tokens),
+                borderColor: tokens.hairlineColor,
+                borderWidth: tokens.isFluent ? 1.0 : 0.8,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1471,7 +1733,9 @@ class _StoryPageState extends State<StoryPage> {
                         ),
                         decoration: BoxDecoration(
                           color: cs.primaryContainer,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(
+                            tokens.controlRadius,
+                          ),
                         ),
                         child: Text(
                           s.$1,
@@ -1492,8 +1756,11 @@ class _StoryPageState extends State<StoryPage> {
                     ],
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
+        ),
+        ),
         ),
       ),
     );
@@ -1509,9 +1776,11 @@ class _StoryPageState extends State<StoryPage> {
     final stageWidth = constraints.maxWidth;
     final stageHeight = constraints.maxHeight;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
         _buildStageBody(
           context,
           cs,
@@ -1534,6 +1803,8 @@ class _StoryPageState extends State<StoryPage> {
                       _StoryTopPill(
                         icon: Icons.visibility_outlined,
                         label: '退出清屏',
+                        accent: cs.primary,
+                        onVideoSurface: true,
                         onTap: _ctr.toggleCleanMode,
                       ),
                     ],
@@ -1546,6 +1817,7 @@ class _StoryPageState extends State<StoryPage> {
                       icon: Icons.arrow_back_rounded,
                       label: compactTopBar ? '返回' : '切回传统页面',
                       accent: cs.primary,
+                      onVideoSurface: true,
                       onTap: _ctr.switchBackToTraditional,
                     ),
                     const SizedBox(width: 6),
@@ -1565,6 +1837,7 @@ class _StoryPageState extends State<StoryPage> {
                                     : '听视频',
                                 active: _ctr.onlyAudioMode.value,
                                 accent: cs.primary,
+                                onVideoSurface: true,
                                 onTap: _ctr.toggleOnlyAudio,
                               ),
                               const SizedBox(width: 6),
@@ -1572,6 +1845,7 @@ class _StoryPageState extends State<StoryPage> {
                                 _StoryTopPill(
                                   icon: Icons.hd_outlined,
                                   label: _ctr.activeQualityLabel.value,
+                                  onVideoSurface: true,
                                   onTap: () => _showQualityPicker(context),
                                 ),
                                 const SizedBox(width: 6),
@@ -1579,7 +1853,9 @@ class _StoryPageState extends State<StoryPage> {
                               _StoryTopPill(
                                 icon: Icons.more_horiz_rounded,
                                 label: '更多',
-                                onTap: () => _showMoreSettingsSheet(context, cs),
+                                onVideoSurface: true,
+                                onTap: () =>
+                                    _showMoreSettingsSheet(context, cs),
                               ),
                             ],
                           ),
@@ -1593,48 +1869,40 @@ class _StoryPageState extends State<StoryPage> {
           ),
         ),
       ],
+      ),
     );
   }
 
-  Widget _buildAmbientBackdrop(BoxConstraints constraints) {
+  Widget _buildAmbientBackdrop(
+    BoxConstraints constraints,
+    AppDesignTokens tokens, {
+    required bool isDark,
+  }) {
     return Obx(() {
       final cur = _ctr.currentItem;
-      if (cur == null || cur.cover.isEmpty) {
-        return const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment.center,
-              radius: 1.15,
-              colors: [Color(0xFF1A1E28), Color(0xFF090A0D)],
-            ),
-          ),
-        );
-      }
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Opacity(
-            opacity: 0.24,
-            child: NetworkImgLayer(
-              src: cur.cover,
-              width: constraints.maxWidth,
-              height: constraints.maxHeight,
-              fit: BoxFit.cover,
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.65),
-                  Colors.black.withValues(alpha: 0.85),
-                ],
+      final theaterBg = tokens.canvasColor;
+      final base = ColoredBox(color: theaterBg);
+      if (cur == null || cur.cover.isEmpty) return base;
+      final coverOpacity = isDark
+          ? (tokens.isMaterial ? 0.22 : 0.16)
+          : (tokens.isMaterial ? 0.12 : 0.08);
+      return RepaintBoundary(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Opacity(
+              opacity: coverOpacity,
+              child: NetworkImgLayer(
+                src: cur.cover,
+                width: constraints.maxWidth,
+                height: constraints.maxHeight,
+                cacheMaxDimension: 480,
+                fit: BoxFit.cover,
               ),
             ),
-          ),
-        ],
+            ColoredBox(color: theaterBg.withValues(alpha: isDark ? 0.80 : 0.86)),
+          ],
+        ),
       );
     });
   }
@@ -1710,67 +1978,123 @@ class _StoryPageState extends State<StoryPage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. 单例视频表面（听视频模式下切换为黑胶旋转台）
+          // 1. 单例视频表面（与 videoOwnerIndex 对应的页面同步垂直位移，杜绝上滑时画面静止残留与封面闪烁）
           Obx(() {
-            final _ = _ctr.currentIndex.value;
+            final ownerIdx = _ctr.videoOwnerIndex.value;
             final audioOnly = _ctr.onlyAudioMode.value;
             final vc = _ctr.player?.rxVideoController.value;
-            if (audioOnly || vc == null) return const SizedBox.shrink();
+            if (ownerIdx < 0 || audioOnly || vc == null) {
+              return const SizedBox.shrink();
+            }
+            final flipX = _ctr.player?.flipX.value ?? false;
+            final flipY = _ctr.player?.flipY.value ?? false;
+            final quarterTurns =
+                (((_ctr.player?.videoRotation.value ?? 0) ~/ 90) % 4 + 4) % 4;
+            final videoChild = Transform.flip(
+              flipX: flipX,
+              flipY: flipY,
+              child: RotatedBox(
+                quarterTurns: quarterTurns,
+                child: Video(
+                  controller: vc,
+                  fit: BoxFit.contain,
+                  controls: NoVideoControls,
+                ),
+              ),
+            );
             return Positioned.fill(
-              child: Transform.flip(
-                flipX: _ctr.player?.flipX.value ?? false,
-                flipY: _ctr.player?.flipY.value ?? false,
-                child: RotatedBox(
-                  quarterTurns:
-                      (((_ctr.player?.videoRotation.value ?? 0) ~/ 90) % 4 +
-                          4) %
-                      4,
-                  child: Video(
-                    controller: vc,
-                    fit: BoxFit.contain,
-                    controls: NoVideoControls,
-                  ),
+              child: ClipRect(
+                child: AnimatedBuilder(
+                  animation: _ctr.pageController,
+                  child: videoChild,
+                  builder: (_, child) {
+                    final page = _currentScrollPage();
+                    final pageH = _currentPageViewportHeight(stageSize.height);
+                    return Transform.translate(
+                      offset: Offset(0, (ownerIdx - page) * pageH),
+                      child: child,
+                    );
+                  },
                 ),
               ),
             );
           }),
 
-          // 2. PiliPlus 弹幕层
+          // 2. PiliPlus 弹幕层（严格绑定 videoOwnerIndex / videoOwnerCid，随视频一同滑出）
           Obx(() {
-            final cid = _ctr.activeCid.value;
+            final ownerIdx = _ctr.videoOwnerIndex.value;
+            final cid = _ctr.videoOwnerCid.value;
             final player = _ctr.player;
             if (!_ctr.showDanmaku.value ||
                 _ctr.isCleanMode.value ||
                 _ctr.onlyAudioMode.value ||
                 player == null ||
+                ownerIdx < 0 ||
                 cid <= 0) {
               return const SizedBox.shrink();
             }
-            return Positioned(
-              top: isDesktop ? 16 : 56,
-              left: 0,
-              right: 0,
-              height: stageSize.height * 0.45,
-              child: IgnorePointer(
-                child: PlDanmaku(
-                  key: ValueKey('story_dm_$cid'),
-                  cid: cid,
-                  playerController: player,
-                  isFullScreen: false,
-                  isFileSource: false,
-                  size: Size(stageSize.width, stageSize.height * 0.45),
+            final dmChild = Padding(
+              padding: EdgeInsets.only(top: isDesktop ? 16 : 56),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: SizedBox(
+                  width: stageSize.width,
+                  height: stageSize.height * 0.45,
+                  child: IgnorePointer(
+                    child: PlDanmaku(
+                      key: ValueKey('story_dm_$cid'),
+                      cid: cid,
+                      playerController: player,
+                      isFullScreen: false,
+                      isFileSource: false,
+                      size: Size(stageSize.width, stageSize.height * 0.45),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            return Positioned.fill(
+              child: ClipRect(
+                child: AnimatedBuilder(
+                  animation: _ctr.pageController,
+                  child: dmChild,
+                  builder: (_, child) {
+                    final page = _currentScrollPage();
+                    final pageH = _currentPageViewportHeight(stageSize.height);
+                    return Transform.translate(
+                      offset: Offset(0, (ownerIdx - page) * pageH),
+                      child: child,
+                    );
+                  },
                 ),
               ),
             );
           }),
 
-          // 3. 丝滑切流 PageView（低阈值拖拽 + 精确防粘连滚轮 + 无缝封面）
+          // 3. 丝滑切流 PageView（相对起滑页判定翻页 + 像素同步画面 + 无缝封面）
           NotificationListener<ScrollNotification>(
             onNotification: (n) {
+              if (n.depth != 0) return false;
               if (n is ScrollStartNotification) {
+                if (n.dragDetails != null &&
+                    n.metrics.viewportDimension > 0) {
+                  _dragOrigin.page =
+                      (n.metrics.pixels / n.metrics.viewportDimension)
+                          .roundToDouble();
+                }
                 _ctr.setScrollingPage(true);
               } else if (n is ScrollEndNotification) {
+                _dragOrigin.page = null;
                 _ctr.setScrollingPage(false);
+                if (_rotationAnchor == null && _ctr.items.isNotEmpty) {
+                  final settled = _currentScrollPage().round().clamp(
+                    0,
+                    _ctr.items.length - 1,
+                  );
+                  if (settled != _ctr.currentIndex.value) {
+                    _ctr.onPageChanged(settled);
+                  }
+                }
               }
               return false;
             },
@@ -1780,13 +2104,21 @@ class _StoryPageState extends State<StoryPage> {
                 controller: _ctr.pageController,
                 scrollDirection: Axis.vertical,
                 pageSnapping: false,
-                dragStartBehavior: DragStartBehavior.down,
+                dragStartBehavior: DragStartBehavior.start,
                 scrollBehavior: scrollBehavior,
-                physics: const _StoryPageScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
+                physics: _StoryPageScrollPhysics(
+                  parent: const AlwaysScrollableScrollPhysics(),
+                  originHolder: _dragOrigin,
                 ),
                 itemCount: _ctr.items.length,
-                onPageChanged: _ctr.onPageChanged,
+                onPageChanged: (index) {
+                  // Commit active item only on settle to avoid mid-drag double reload/pause.
+                  if (!_ctr.isScrollingPage.value &&
+                      _rotationAnchor == null &&
+                      index != _ctr.currentIndex.value) {
+                    _ctr.onPageChanged(index);
+                  }
+                },
                 itemBuilder: (ctx, index) => Listener(
                   behavior: HitTestBehavior.translucent,
                   onPointerSignal: _handlePointerSignal,
@@ -1846,38 +2178,14 @@ class _StoryPageState extends State<StoryPage> {
               right: 0,
               child: IgnorePointer(
                 child: Center(
-                  child: TweenAnimationBuilder<double>(
+                  child: _StoryEdgeToast(
                     key: ValueKey(tip),
-                    tween: Tween(begin: 1.0, end: 0.0),
-                    duration: const Duration(milliseconds: 1400),
+                    tip: tip,
                     onEnd: () {
                       if (_ctr.edgeToast.value == tip) {
                         _ctr.edgeToast.value = null;
                       }
                     },
-                    builder: (_, opacity, child) => Opacity(
-                      opacity: opacity.clamp(0.0, 1.0),
-                      child: child,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.68),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: Colors.white24),
-                      ),
-                      child: Text(
-                        tip,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
                   ),
                 ),
               ),
@@ -1888,7 +2196,12 @@ class _StoryPageState extends State<StoryPage> {
     );
   }
 
-  Widget _buildDesktopSideRail(BuildContext context, ColorScheme cs) {
+  Widget _buildDesktopSideRail(
+    BuildContext context,
+    ColorScheme cs,
+    AppDesignTokens tokens, {
+    required bool isDark,
+  }) {
     return Obx(() {
       final hasPrev = _ctr.canGoPrevious;
       final hasNext = _ctr.canGoNext;
@@ -1897,29 +2210,24 @@ class _StoryPageState extends State<StoryPage> {
       final total = _ctr.items.length;
       final item = _ctr.currentItem;
       final isLater = item != null && _ctr.isWatchLater(item.aid);
+      final navBtnShape = _storyActionTileShape(
+        tokens,
+        side: tokens.isFluent
+            ? BorderSide(color: tokens.hairlineColor)
+            : BorderSide.none,
+      );
 
       return SingleChildScrollView(
         child: Container(
           width: 72,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.white.withValues(alpha: 0.09),
-                Colors.white.withValues(alpha: 0.04),
-              ],
+          decoration: ShapeDecoration(
+            color: tokens.cardColor.withValues(alpha: isDark ? 0.92 : 0.96),
+            shape: tokens.cardShape(
+              radius: _storyPanelRadius(tokens),
+              borderColor: tokens.hairlineColor,
+              borderWidth: tokens.isFluent ? 1.0 : (isDark ? 0.8 : 1.0),
             ),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.32),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
-              ),
-            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1930,7 +2238,9 @@ class _StoryPageState extends State<StoryPage> {
                   style: IconButton.styleFrom(
                     minimumSize: const Size(36, 36),
                     padding: EdgeInsets.zero,
-                    backgroundColor: Colors.white.withValues(alpha: 0.10),
+                    backgroundColor: tokens.elevatedFillColor,
+                    foregroundColor: cs.onSurface,
+                    shape: navBtnShape,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   iconSize: 20,
@@ -1943,10 +2253,10 @@ class _StoryPageState extends State<StoryPage> {
               const SizedBox(height: 4),
               Text(
                 '$cur/$total',
-                style: const TextStyle(
-                  color: Colors.white70,
+                style: TextStyle(
+                  color: cs.onSurfaceVariant,
                   fontSize: 10.5,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
               const SizedBox(height: 4),
@@ -1956,7 +2266,9 @@ class _StoryPageState extends State<StoryPage> {
                   style: IconButton.styleFrom(
                     minimumSize: const Size(36, 36),
                     padding: EdgeInsets.zero,
-                    backgroundColor: Colors.white.withValues(alpha: 0.10),
+                    backgroundColor: tokens.elevatedFillColor,
+                    foregroundColor: cs.onSurface,
+                    shape: navBtnShape,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   iconSize: 20,
@@ -1967,10 +2279,11 @@ class _StoryPageState extends State<StoryPage> {
                 ),
               ),
               if (item != null) ...[
-                const Divider(height: 16, color: Colors.white12),
+                Divider(height: 16, color: tokens.hairlineColor),
                 _StoryRailAvatarBtn(
                   item: item,
                   accent: cs.primary,
+                  onVideo: false,
                   onTapAvatar: () {
                     if (item.ownerMid > 0) {
                       Get.toNamed('/member?mid=${item.ownerMid}');
@@ -1984,6 +2297,7 @@ class _StoryPageState extends State<StoryPage> {
                   label: NumUtils.numFormat(item.like),
                   accent: cs.primary,
                   compact: true,
+                  onVideo: false,
                   onTap: () => _ctr.toggleLike(idx),
                   onTriple: () => _ctr.giveTriple(idx),
                 ),
@@ -1994,6 +2308,7 @@ class _StoryPageState extends State<StoryPage> {
                   active: item.isCoined,
                   accent: cs.primary,
                   compact: true,
+                  onVideo: false,
                   label: NumUtils.numFormat(item.coin),
                   onTap: () => _ctr.openCoinDialog(context, idx),
                 ),
@@ -2004,6 +2319,7 @@ class _StoryPageState extends State<StoryPage> {
                   active: item.isFav,
                   accent: cs.primary,
                   compact: true,
+                  onVideo: false,
                   label: NumUtils.numFormat(item.favorite),
                   onTap: () => _ctr.openFavDialog(context, idx),
                 ),
@@ -2016,6 +2332,7 @@ class _StoryPageState extends State<StoryPage> {
                       _ctr.rightDrawerTab.value == 0,
                   accent: cs.primary,
                   compact: true,
+                  onVideo: false,
                   label: NumUtils.numFormat(item.reply),
                   onTap: () => _ctr.openComments(context, idx),
                 ),
@@ -2026,6 +2343,7 @@ class _StoryPageState extends State<StoryPage> {
                   active: isLater,
                   accent: cs.primary,
                   compact: true,
+                  onVideo: false,
                   label: isLater ? '已加' : '稍后',
                   onTap: () => _ctr.addWatchLater(idx),
                 ),
@@ -2035,6 +2353,7 @@ class _StoryPageState extends State<StoryPage> {
                   activeIcon: FontAwesomeIcons.shareFromSquare,
                   accent: cs.primary,
                   compact: true,
+                  onVideo: false,
                   label: item.share > 0 ? NumUtils.numFormat(item.share) : '分享',
                   onTap: () => _ctr.shareCurrent(idx, context),
                 ),
@@ -2044,6 +2363,7 @@ class _StoryPageState extends State<StoryPage> {
                   activeIcon: Icons.more_horiz_rounded,
                   accent: cs.primary,
                   compact: true,
+                  onVideo: false,
                   label: '更多',
                   onTap: () => _showMoreSettingsSheet(context, cs),
                 ),
@@ -2072,15 +2392,19 @@ class _StoryRailAvatarBtn extends StatelessWidget {
     required this.accent,
     required this.onTapAvatar,
     required this.onTapFollow,
+    this.onVideo = true,
   });
 
   final StoryItem item;
   final Color accent;
   final VoidCallback onTapAvatar;
   final VoidCallback onTapFollow;
+  final bool onVideo;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesign.of(context);
+    final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: onTapAvatar,
       child: Stack(
@@ -2089,9 +2413,12 @@ class _StoryRailAvatarBtn extends StatelessWidget {
         children: [
           Container(
             decoration: BoxDecoration(
-              color: Colors.white10,
+              color: onVideo ? Colors.white10 : tokens.elevatedFillColor,
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white70, width: 1.5),
+              border: Border.all(
+                color: onVideo ? Colors.white70 : cs.outlineVariant,
+                width: 1.5,
+              ),
             ),
             child: NetworkImgLayer(
               width: 38,
@@ -2112,10 +2439,14 @@ class _StoryRailAvatarBtn extends StatelessWidget {
                     color: accent,
                     shape: BoxShape.circle,
                   ),
-                  child: const DesignThemeIcon(
+                  child: DesignThemeIcon(
                     role: AppIconRole.add,
                     size: 12,
-                    color: Colors.white,
+                    color:
+                        ThemeData.estimateBrightnessForColor(accent) ==
+                            Brightness.dark
+                        ? Colors.white
+                        : Colors.black87,
                   ),
                 ),
               ),
@@ -2133,6 +2464,7 @@ class _StoryTopPill extends StatelessWidget {
     required this.onTap,
     this.active = false,
     this.accent,
+    this.onVideoSurface = false,
   });
 
   final IconData icon;
@@ -2140,18 +2472,38 @@ class _StoryTopPill extends StatelessWidget {
   final VoidCallback onTap;
   final bool active;
   final Color? accent;
+  final bool onVideoSurface;
 
   @override
   Widget build(BuildContext context) {
-    final bg = active && accent != null
-        ? accent!.withValues(alpha: 0.28)
-        : Colors.black.withValues(alpha: 0.56);
-    final border = active && accent != null ? accent! : Colors.white24;
+    final tokens = AppDesign.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final resolvedAccent = accent ?? cs.primary;
+    final Color bg;
+    final Color border;
+    final Color fg;
+    if (onVideoSurface) {
+      bg = active
+          ? resolvedAccent.withValues(alpha: 0.30)
+          : Colors.black.withValues(alpha: 0.56);
+      border = active ? resolvedAccent : Colors.white24;
+      fg = Colors.white;
+    } else {
+      bg = active
+          ? cs.primaryContainer
+          : (tokens.isMaterial ? tokens.elevatedFillColor : tokens.cardColor);
+      border = active ? resolvedAccent.withValues(alpha: 0.65) : tokens.hairlineColor;
+      fg = active ? cs.onPrimaryContainer : cs.onSurface;
+    }
+    final shape = _storyPillShape(
+      tokens,
+      side: BorderSide(color: border, width: tokens.isFluent ? 1.0 : 0.9),
+    );
     return Material(
       color: bg,
-      shape: StadiumBorder(side: BorderSide(color: border)),
+      shape: shape,
       child: InkWell(
-        customBorder: const StadiumBorder(),
+        customBorder: shape,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -2159,13 +2511,13 @@ class _StoryTopPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               DesignThemeIcon.adapt(
-                Icon(icon, size: 15, color: Colors.white),
+                Icon(icon, size: 15, color: fg),
               ),
               const SizedBox(width: 4),
               Text(
                 label,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: fg,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -2205,32 +2557,42 @@ class _StorySlideOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesign.of(context);
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: ctr.togglePlayPause,
       onDoubleTapDown: (details) =>
           ctr.triggerDoubleTapLike(index, details.globalPosition),
-      onLongPressStart: (_) => ctr.startTempSpeed(2.0),
+      onLongPressStart: (_) {
+        if (!ctr.isScrollingPage.value) {
+          ctr.startTempSpeed(2.0);
+        }
+      },
       onLongPressEnd: (_) => ctr.endTempSpeed(),
+      onLongPressCancel: ctr.endTempSpeed,
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (item.displayCover.isNotEmpty)
             Obx(() {
               final isCurrent = ctr.currentIndex.value == index;
+              final isVideoOwner = ctr.videoOwnerIndex.value == index;
               final hasVideoSurface =
                   ctr.player?.rxVideoController.value != null;
+              // 不再依赖 isScrollingPage，杜绝拖动时播放画面闪出半透明封面重影；
+              // 切回封面瞬时遮挡（0ms），新视频首帧就绪后再平滑淡出揭幕。
               final showCover =
-                  !isCurrent ||
+                  !isVideoOwner ||
                   ctr.onlyAudioMode.value ||
-                  ctr.isScrollingPage.value ||
                   !hasVideoSurface ||
-                  ctr.isBuffering.value ||
-                  ctr.playError.value != null;
+                  (isCurrent &&
+                      (ctr.isBuffering.value || ctr.playError.value != null));
               return IgnorePointer(
                 child: AnimatedOpacity(
                   opacity: showCover ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 200),
+                  duration: showCover || AppMotion.isReduced
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
                   child: Stack(
                     fit: StackFit.expand,
@@ -2299,11 +2661,13 @@ class _StorySlideOverlay extends StatelessWidget {
                         horizontal: 14,
                         vertical: 6,
                       ),
-                      decoration: BoxDecoration(
+                      decoration: ShapeDecoration(
                         color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: cs.primary.withValues(alpha: 0.6),
+                        shape: _storyPillShape(
+                          tokens,
+                          side: BorderSide(
+                            color: cs.primary.withValues(alpha: 0.6),
+                          ),
                         ),
                       ),
                       child: Row(
@@ -2347,29 +2711,23 @@ class _StorySlideOverlay extends StatelessWidget {
                       horizontal: 14,
                       vertical: 6,
                     ),
-                    decoration: BoxDecoration(
+                    decoration: ShapeDecoration(
                       color: cs.primary.withValues(alpha: 0.88),
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: [
-                        BoxShadow(
-                          color: cs.primary.withValues(alpha: 0.35),
-                          blurRadius: 12,
-                        ),
-                      ],
+                      shape: _storyPillShape(tokens, side: BorderSide.none),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         DesignThemeIcon(
                           icon: Icons.fast_forward_rounded,
                           size: 15,
-                          color: Colors.white,
+                          color: cs.onPrimary,
                         ),
-                        SizedBox(width: 5),
+                        const SizedBox(width: 5),
                         Text(
                           '2.0x 倍速快进中',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: cs.onPrimary,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -2384,10 +2742,13 @@ class _StorySlideOverlay extends StatelessWidget {
               return Center(
                 child: Container(
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
+                  decoration: ShapeDecoration(
                     color: Colors.black.withValues(alpha: 0.74),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white12),
+                    shape: tokens.cardShape(
+                      radius: _storyPanelRadius(tokens),
+                      borderColor: Colors.white12,
+                      borderWidth: 1.0,
+                    ),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -2560,8 +2921,8 @@ class _StorySlideOverlay extends StatelessWidget {
                             ),
                             child: Text(
                               item.rcmdReason!,
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: cs.onPrimary,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -2624,10 +2985,10 @@ class _StorySlideOverlay extends StatelessWidget {
                         color: cs.primary,
                         shape: BoxShape.circle,
                       ),
-                      child: const DesignThemeIcon(
+                      child: DesignThemeIcon(
                         role: AppIconRole.add,
                         size: 14,
-                        color: Colors.white,
+                        color: cs.onPrimary,
                       ),
                     ),
                   ),
@@ -2755,18 +3116,19 @@ class _StorySlideOverlay extends StatelessWidget {
   Widget _buildDesktopBottomDock(BuildContext context) {
     return GestureDetector(
       onTap: () {}, // 拦截点击，避免触发画面播放暂停
-      child: Obx(() {
-        if (ctr.currentIndex.value != index) {
-          return const SizedBox(height: 44);
-        }
-        final pos = ctr.position.value;
-        final dur = ctr.duration.value;
-        final ratio = dur.inMilliseconds > 0
-            ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
-            : 0.0;
-        final vol = ctr.isMuted.value ? 0.0 : ctr.volumeLevel.value;
+      child: LayoutBuilder(
+        builder: (context, dockConstraints) => Obx(() {
+          if (ctr.currentIndex.value != index) {
+            return const SizedBox(height: 44);
+          }
+          final pos = ctr.position.value;
+          final dur = ctr.duration.value;
+          final ratio = dur.inMilliseconds > 0
+              ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
+              : 0.0;
+          final vol = ctr.isMuted.value ? 0.0 : ctr.volumeLevel.value;
 
-        final compactDock = stageSize.width < 560;
+          final compactDock = dockConstraints.maxWidth < 560;
         final btnSize = compactDock ? 28.0 : 34.0;
         final iconBtnStyle = IconButton.styleFrom(
           minimumSize: Size.square(btnSize),
@@ -2946,10 +3308,15 @@ class _StorySlideOverlay extends StatelessWidget {
 
         return Container(
           padding: const EdgeInsets.fromLTRB(8, 3, 8, 5),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.56),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white12),
+          decoration: ShapeDecoration(
+            color: Colors.black.withValues(alpha: 0.60),
+            shape: AppDesign.of(context).cardShape(
+              radius: AppDesign.of(context).isFluent
+                  ? 6.0
+                  : (AppDesign.of(context).isMiuix ? 14.0 : 12.0),
+              borderColor: Colors.white12,
+              borderWidth: 1.0,
+            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2966,8 +3333,20 @@ class _StorySlideOverlay extends StatelessWidget {
                     Row(
                       children: [
                         ...muteAndVolume,
-                        const Spacer(),
-                        ...actionControls,
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              reverse: true,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: actionControls,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ]
@@ -2979,14 +3358,27 @@ class _StorySlideOverlay extends StatelessWidget {
                         timeLabel,
                         const SizedBox(width: 4),
                         ...muteAndVolume,
-                        const Spacer(),
-                        ...actionControls,
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              reverse: true,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: actionControls,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ],
           ),
         );
       }),
+      ),
     );
   }
 }
@@ -3037,64 +3429,189 @@ class _DoubleTapHeartOverlayState extends State<_DoubleTapHeartOverlay>
     }
 
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _anim,
-        builder: (_, _) {
-          final v = _anim.value;
-          final popScale = v < 0.25 ? 0.5 + v * 3.0 : 1.25 - (v - 0.25) * 0.25;
-          final opacity = 1.0 - ((v - 0.45) / 0.55).clamp(0.0, 1.0);
-          final ringScale = 0.6 + v * 1.4;
-          final ringOpacity = (1.0 - v * 1.35).clamp(0.0, 0.7);
-          final tilt = -0.14 * (1.0 - v);
-          final burst = Opacity(
-            opacity: opacity,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Opacity(
-                  opacity: ringOpacity,
-                  child: Transform.scale(
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _anim,
+          builder: (_, _) {
+            final v = _anim.value;
+            final popScale = v < 0.25
+                ? 0.5 + v * 3.0
+                : 1.25 - (v - 0.25) * 0.25;
+            final opacity = (1.0 - ((v - 0.45) / 0.55).clamp(0.0, 1.0)).clamp(
+              0.0,
+              1.0,
+            );
+            final ringScale = 0.6 + v * 1.4;
+            final ringOpacity = (1.0 - v * 1.35).clamp(0.0, 0.7);
+            final tilt = -0.14 * (1.0 - v);
+            final burst = Transform.translate(
+              offset: Offset(0, -v * 34),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Transform.scale(
                     scale: ringScale,
                     child: Container(
                       width: 82,
                       height: 82,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: widget.color, width: 2.5),
+                        border: Border.all(
+                          color: widget.color.withValues(
+                            alpha: (ringOpacity * opacity).clamp(0.0, 1.0),
+                          ),
+                          width: 2.5,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Transform.rotate(
-                  angle: tilt,
-                  child: Transform.scale(
-                    scale: popScale,
-                    child: DesignThemeIcon(
-                      role: AppIconRole.heart,
-                      selected: true,
-                      size: 86,
-                      color: widget.color,
+                  Transform.rotate(
+                    angle: tilt,
+                    child: Transform.scale(
+                      scale: popScale,
+                      child: DesignThemeIcon(
+                        role: AppIconRole.heart,
+                        selected: true,
+                        size: 86,
+                        color: widget.color.withValues(alpha: opacity),
+                      ),
                     ),
                   ),
+                ],
+              ),
+            );
+            if (local == null) {
+              return Center(child: burst);
+            }
+            return Stack(
+              children: [
+                Positioned(
+                  left: local.dx - 50,
+                  top: local.dy - 50,
+                  child: burst,
                 ),
               ],
-            ),
-          );
-          if (local == null) {
-            return Center(child: burst);
-          }
-          return Stack(
-            children: [
-              Positioned(
-                left: local.dx - 50,
-                top: local.dy - 50 - (v * 34),
-                child: burst,
-              ),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
+  }
+}
+
+class _StoryEdgeToast extends StatefulWidget {
+  const _StoryEdgeToast({
+    super.key,
+    required this.tip,
+    required this.onEnd,
+  });
+
+  final String tip;
+  final VoidCallback onEnd;
+
+  @override
+  State<_StoryEdgeToast> createState() => _StoryEdgeToastState();
+}
+
+class _StoryEdgeToastState extends State<_StoryEdgeToast>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    _opacity = Tween<double>(begin: 1.0, end: 0.0).animate(_ctrl);
+    _ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        widget.onEnd();
+      }
+    });
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppDesign.of(context);
+    return FadeTransition(
+      opacity: _opacity,
+      child: RepaintBoundary(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: ShapeDecoration(
+            color: Colors.black.withValues(alpha: 0.68),
+            shape: _storyPillShape(
+              tokens,
+              side: const BorderSide(color: Colors.white24),
+            ),
+          ),
+          child: Text(
+            widget.tip,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BurstRingPainter extends CustomPainter {
+  _BurstRingPainter({
+    required Animation<double> animation,
+    required this.color,
+  }) : _animation = animation,
+       super(repaint: animation);
+
+  final Animation<double> _animation;
+  final Color color;
+  final Paint _paint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.5;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final v = _animation.value;
+    final ease = Curves.easeOutCubic.transform(v);
+    final alpha = (1.0 - v).clamp(0.0, 0.7);
+    if (alpha <= 0.001) return;
+    _paint.color = color.withValues(alpha: alpha);
+    final radius = (112.0 + 44.0 * ease) / 2.0 - 1.25;
+    canvas.drawCircle(size.center(Offset.zero), radius, _paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BurstRingPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      !identical(oldDelegate._animation, _animation);
+}
+
+class _BurstOpacityAnim extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  _BurstOpacityAnim(this.parent, {required this.fadeStart});
+
+  @override
+  final Animation<double> parent;
+  final double fadeStart;
+
+  @override
+  double get value {
+    final v = parent.value;
+    if (v < 0.2) return (v / 0.2).clamp(0.0, 1.0);
+    return (1.0 - ((v - fadeStart) / (1.0 - fadeStart))).clamp(0.0, 1.0);
   }
 }
 
@@ -3113,6 +3630,11 @@ class _TripleBurstOverlay extends StatefulWidget {
 class _TripleBurstOverlayState extends State<_TripleBurstOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _anim;
+  late final Animation<double> _opacity;
+  late final Widget _pill;
+  late final Widget _likeBadge;
+  late final Widget _coinBadge;
+  late final Widget _favBadge;
 
   @override
   void initState() {
@@ -3121,6 +3643,35 @@ class _TripleBurstOverlayState extends State<_TripleBurstOverlay>
       vsync: this,
       duration: const Duration(milliseconds: 850),
     )..forward();
+    _opacity = _BurstOpacityAnim(_anim, fadeStart: 0.6);
+    _likeBadge = _buildBurstBadgeCircle(
+      FontAwesomeIcons.solidThumbsUp,
+      const Color(0xFFFF6699),
+    );
+    _coinBadge = _buildBurstBadgeCircle(
+      FontAwesomeIcons.b,
+      const Color(0xFFFFB74D),
+    );
+    _favBadge = _buildBurstBadgeCircle(
+      CustomIcons.star_favorite_solid,
+      const Color(0xFFFFCA28),
+    );
+    _pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: widget.accent),
+      ),
+      child: const Text(
+        '一键三连成功!',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 
   @override
@@ -3132,88 +3683,65 @@ class _TripleBurstOverlayState extends State<_TripleBurstOverlay>
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _anim,
-        builder: (_, _) {
-          final v = _anim.value;
-          final ease = Curves.easeOutCubic.transform(v);
-          final opacity = v < 0.2
-              ? v / 0.2
-              : (1.0 - ((v - 0.6) / 0.4)).clamp(0.0, 1.0);
-          return Center(
-            child: Opacity(
-              opacity: opacity,
-              child: Transform.translate(
-                offset: Offset(0, -40 * ease),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Container(
-                          width: 112 + 44 * ease,
-                          height: 112 + 44 * ease,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: widget.accent.withValues(
-                                alpha: (1.0 - v).clamp(0.0, 0.7),
-                              ),
-                              width: 2.5,
-                            ),
-                          ),
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
+      child: Center(
+        child: RepaintBoundary(
+          child: FadeTransition(
+            opacity: _opacity,
+            child: AnimatedBuilder(
+              animation: _anim,
+              child: _pill,
+              builder: (_, pill) {
+                final ease = Curves.easeOutCubic.transform(_anim.value);
+                return Transform.translate(
+                  offset: Offset(0, -40 * ease),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 156,
+                        height: 156,
+                        child: Stack(
+                          alignment: Alignment.center,
                           children: [
-                            _TripleBurstBadge(
-                              icon: FontAwesomeIcons.solidThumbsUp,
-                              color: const Color(0xFFFF6699),
-                              offset: Offset(-12 * ease, 6 * (1 - ease)),
+                            Positioned.fill(
+                              child: CustomPaint(
+                                painter: _BurstRingPainter(
+                                  animation: _anim,
+                                  color: widget.accent,
+                                ),
+                              ),
                             ),
-                            const SizedBox(width: 12),
-                            _TripleBurstBadge(
-                              icon: FontAwesomeIcons.b,
-                              color: const Color(0xFFFFB74D),
-                              offset: Offset(0, -14 * ease),
-                            ),
-                            const SizedBox(width: 12),
-                            _TripleBurstBadge(
-                              icon: CustomIcons.star_favorite_solid,
-                              color: const Color(0xFFFFCA28),
-                              offset: Offset(12 * ease, 6 * (1 - ease)),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Transform.translate(
+                                  offset: Offset(-12 * ease, 6 * (1 - ease)),
+                                  child: _likeBadge,
+                                ),
+                                const SizedBox(width: 12),
+                                Transform.translate(
+                                  offset: Offset(0, -14 * ease),
+                                  child: _coinBadge,
+                                ),
+                                const SizedBox(width: 12),
+                                Transform.translate(
+                                  offset: Offset(12 * ease, 6 * (1 - ease)),
+                                  child: _favBadge,
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 5,
                       ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: widget.accent),
-                      ),
-                      child: const Text(
-                        '一键三连成功!',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                      const SizedBox(height: 10),
+                      pill!,
+                    ],
+                  ),
+                );
+              },
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -3234,6 +3762,9 @@ class _CoinBurstOverlay extends StatefulWidget {
 class _CoinBurstOverlayState extends State<_CoinBurstOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _anim;
+  late final Animation<double> _opacity;
+  late final Widget _coinBadge;
+  late final Widget _pill;
 
   @override
   void initState() {
@@ -3242,6 +3773,24 @@ class _CoinBurstOverlayState extends State<_CoinBurstOverlay>
       vsync: this,
       duration: const Duration(milliseconds: 780),
     )..forward();
+    _opacity = _BurstOpacityAnim(_anim, fadeStart: 0.58);
+    _coinBadge = _buildBurstBadgeCircle(FontAwesomeIcons.b, widget.accent);
+    _pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: widget.accent),
+      ),
+      child: const Text(
+        '投币成功!',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 
   @override
@@ -3253,89 +3802,53 @@ class _CoinBurstOverlayState extends State<_CoinBurstOverlay>
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _anim,
-        builder: (_, _) {
-          final v = _anim.value;
-          final ease = Curves.easeOutCubic.transform(v);
-          final opacity = v < 0.2
-              ? v / 0.2
-              : (1.0 - ((v - 0.58) / 0.42)).clamp(0.0, 1.0);
-          return Center(
-            child: Opacity(
-              opacity: opacity,
-              child: Transform.translate(
-                offset: Offset(0, -34 * ease),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _TripleBurstBadge(
-                      icon: FontAwesomeIcons.b,
-                      color: widget.accent,
-                      offset: Offset(0, -10 * ease),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
+      child: Center(
+        child: RepaintBoundary(
+          child: FadeTransition(
+            opacity: _opacity,
+            child: AnimatedBuilder(
+              animation: _anim,
+              child: _pill,
+              builder: (_, pill) {
+                final ease = Curves.easeOutCubic.transform(_anim.value);
+                return Transform.translate(
+                  offset: Offset(0, -34 * ease),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Transform.translate(
+                        offset: Offset(0, -10 * ease),
+                        child: _coinBadge,
                       ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: widget.accent),
-                      ),
-                      child: const Text(
-                        '投币成功!',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                      const SizedBox(height: 8),
+                      pill!,
+                    ],
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _TripleBurstBadge extends StatelessWidget {
-  const _TripleBurstBadge({
-    required this.icon,
-    required this.color,
-    required this.offset,
-  });
-
-  final IconData icon;
-  final Color color;
-  final Offset offset;
-
-  @override
-  Widget build(BuildContext context) {
-    return Transform.translate(
-      offset: offset,
-      child: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.24),
-          shape: BoxShape.circle,
-          border: Border.all(color: color, width: 1.6),
-          boxShadow: [
-            BoxShadow(color: color.withValues(alpha: 0.4), blurRadius: 12),
-          ],
+          ),
         ),
-        child: DesignThemeIcon.adapt(Icon(icon, color: color, size: 22)),
       ),
     );
   }
 }
+
+Widget _buildBurstBadgeCircle(IconData icon, Color color) => RepaintBoundary(
+  child: Container(
+    width: 44,
+    height: 44,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.24),
+      shape: BoxShape.circle,
+      border: Border.all(color: color, width: 1.6),
+      boxShadow: [
+        BoxShadow(color: color.withValues(alpha: 0.4), blurRadius: 12),
+      ],
+    ),
+    child: DesignThemeIcon.adapt(Icon(icon, color: color, size: 22)),
+  ),
+);
 
 class _SpinningVinylDisc extends StatefulWidget {
   const _SpinningVinylDisc({
@@ -3396,9 +3909,11 @@ class _SpinningVinylDiscState extends State<_SpinningVinylDisc>
       onTap: widget.onTap,
       child: Tooltip(
         message: '听视频 / 原声唱片',
-        child: RotationTransition(
-          turns: _spinCtrl,
-          child: Container(
+        child: RepaintBoundary(
+          child: RotationTransition(
+            turns: _spinCtrl,
+            child: RepaintBoundary(
+              child: Container(
             width: s,
             height: s,
             decoration: BoxDecoration(
@@ -3449,6 +3964,8 @@ class _SpinningVinylDiscState extends State<_SpinningVinylDisc>
           ),
         ),
       ),
+      ),
+      ),
     );
   }
 }
@@ -3462,6 +3979,7 @@ class _AnimatedStoryActionBtn extends StatefulWidget {
     required this.accent,
     this.active = false,
     this.compact = false,
+    this.onVideo = true,
   });
 
   final IconData icon;
@@ -3471,6 +3989,7 @@ class _AnimatedStoryActionBtn extends StatefulWidget {
   final Color accent;
   final bool active;
   final bool compact;
+  final bool onVideo;
 
   @override
   State<_AnimatedStoryActionBtn> createState() =>
@@ -3539,15 +4058,32 @@ class _AnimatedStoryActionBtnState extends State<_AnimatedStoryActionBtn>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesign.of(context);
+    final cs = Theme.of(context).colorScheme;
     final active = widget.active;
-    final color = active ? widget.accent : Colors.white;
+    final onVideo = widget.onVideo;
+    final color = active
+        ? widget.accent
+        : (onVideo ? Colors.white : cs.onSurface);
     final haloSize = widget.compact ? 36.0 : 42.0;
     final iconSize = widget.compact ? 18.0 : 21.0;
+    final tileBg = active
+        ? widget.accent.withValues(alpha: onVideo ? 0.24 : 0.16)
+        : (onVideo ? Colors.black.withValues(alpha: 0.34) : tokens.elevatedFillColor);
+    final tileBorder = active
+        ? widget.accent.withValues(alpha: onVideo ? 0.72 : 0.55)
+        : (onVideo ? Colors.white.withValues(alpha: 0.16) : tokens.hairlineColor);
+    final tileShape = _storyActionTileShape(
+      tokens,
+      side: BorderSide(color: tileBorder, width: 1),
+    );
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(
+          tokens.isFluent ? 6.0 : (tokens.isMiuix ? 12.0 : 14.0),
+        ),
         onTap: _handleTap,
         child: Padding(
           padding: EdgeInsets.symmetric(
@@ -3563,17 +4099,9 @@ class _AnimatedStoryActionBtnState extends State<_AnimatedStoryActionBtn>
                   duration: const Duration(milliseconds: 200),
                   width: haloSize,
                   height: haloSize,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: active
-                        ? widget.accent.withValues(alpha: 0.22)
-                        : Colors.black.withValues(alpha: 0.34),
-                    border: Border.all(
-                      color: active
-                          ? widget.accent.withValues(alpha: 0.72)
-                          : Colors.white.withValues(alpha: 0.14),
-                      width: 1,
-                    ),
+                  decoration: ShapeDecoration(
+                    shape: tileShape,
+                    color: tileBg,
                   ),
                   child: Center(
                     child: DesignThemeIcon(
@@ -3594,7 +4122,9 @@ class _AnimatedStoryActionBtnState extends State<_AnimatedStoryActionBtn>
                   color: color,
                   fontSize: widget.compact ? 10 : 11,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
+                  shadows: onVideo
+                      ? const [Shadow(blurRadius: 4, color: Colors.black54)]
+                      : null,
                 ),
               ),
             ],
@@ -3614,6 +4144,7 @@ class _StoryLikeTripleBtn extends StatefulWidget {
     required this.onTap,
     required this.onTriple,
     this.compact = false,
+    this.onVideo = true,
   });
 
   final bool active;
@@ -3622,6 +4153,7 @@ class _StoryLikeTripleBtn extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onTriple;
   final bool compact;
+  final bool onVideo;
 
   @override
   State<_StoryLikeTripleBtn> createState() => _StoryLikeTripleBtnState();
@@ -3710,10 +4242,25 @@ class _StoryLikeTripleBtnState extends State<_StoryLikeTripleBtn>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesign.of(context);
+    final cs = Theme.of(context).colorScheme;
     final active = widget.active;
-    final color = active ? widget.accent : Colors.white;
+    final onVideo = widget.onVideo;
+    final color = active
+        ? widget.accent
+        : (onVideo ? Colors.white : cs.onSurface);
     final haloSize = widget.compact ? 36.0 : 42.0;
     final iconSize = widget.compact ? 18.0 : 21.0;
+    final tileBg = active
+        ? widget.accent.withValues(alpha: onVideo ? 0.24 : 0.16)
+        : (onVideo ? Colors.black.withValues(alpha: 0.34) : tokens.elevatedFillColor);
+    final tileBorder = active
+        ? widget.accent.withValues(alpha: onVideo ? 0.72 : 0.55)
+        : (onVideo ? Colors.white.withValues(alpha: 0.16) : tokens.hairlineColor);
+    final tileShape = _storyActionTileShape(
+      tokens,
+      side: BorderSide(color: tileBorder, width: 1),
+    );
     return Tooltip(
       message: '单击点赞 · 长按一键三连',
       child: GestureDetector(
@@ -3741,17 +4288,9 @@ class _StoryLikeTripleBtnState extends State<_StoryLikeTripleBtn>
                         duration: const Duration(milliseconds: 200),
                         width: haloSize,
                         height: haloSize,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: active
-                              ? widget.accent.withValues(alpha: 0.22)
-                              : Colors.black.withValues(alpha: 0.34),
-                          border: Border.all(
-                            color: active
-                                ? widget.accent.withValues(alpha: 0.72)
-                                : Colors.white.withValues(alpha: 0.14),
-                            width: 1,
-                          ),
+                        decoration: ShapeDecoration(
+                          shape: tileShape,
+                          color: tileBg,
                         ),
                         child: Center(
                           child: DesignThemeIcon(
@@ -3785,7 +4324,9 @@ class _StoryLikeTripleBtnState extends State<_StoryLikeTripleBtn>
                   color: color,
                   fontSize: widget.compact ? 10 : 11,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
+                  shadows: onVideo
+                      ? const [Shadow(blurRadius: 4, color: Colors.black54)]
+                      : null,
                 ),
               ),
             ],

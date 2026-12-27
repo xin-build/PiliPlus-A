@@ -113,7 +113,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 val name = call.argument<String>("name") ?: File(path).name
                 workerExecutor.execute {
                     val ok = ensureExecutable(path)
-                    if (ok && probeRootSu()) {
+                    if (ok && name == "ruri" && probeRootSu()) {
                         stageRootBinary(path, name)
                     }
                     activity.runOnUiThread { result.success(ok) }
@@ -370,7 +370,10 @@ class AgentRuntimeBridge(private val activity: Activity) {
     private fun measureDirBytes(dir: File): Long {
         if (!dir.exists()) return 0L
         var total = 0L
-        dir.walkTopDown().maxDepth(16).forEach { f ->
+        dir.walkTopDown().maxDepth(16).onEnter { child ->
+            child == dir || (child.name !in setOf("proc", "sys", "dev", "workspace") &&
+                child.canonicalPath == child.absolutePath)
+        }.forEach { f ->
             if (f.isFile) {
                 total += f.length()
             }
@@ -384,16 +387,12 @@ class AgentRuntimeBridge(private val activity: Activity) {
         backend: String = "proot",
     ): Map<String, Any> {
         val rootfs = File(rootfsDir)
-        val installed = rootfs.exists() && (
-            File(rootfs, "etc/os-release").exists() ||
-                File(rootfs, "bin").exists() ||
-                File(rootfs, "usr").exists()
-        )
-        val rootAvailable = probeRootSu()
+        val installed = File(rootfs, "bin/sh").isFile && File(rootfs, "usr/bin/env").isFile
+        val rootAvailable = backend != "proot" && probeRootSu()
         val prootPath = resolveProotBinary(binDir)
         val prootFound = prootPath.isNotEmpty()
         var ruriPath = resolveRuriBinary(binDir)
-        if (ruriPath.isNotEmpty() && rootAvailable && !ruriPath.startsWith("/data/local/tmp/piliplus_bin/")) {
+        if (backend == "ruri" && ruriPath.isNotEmpty() && rootAvailable && !ruriPath.startsWith("/data/local/tmp/piliplus_bin/")) {
             stageRootBinary(ruriPath, "ruri")?.let { ruriPath = it }
         }
         val ruriFound = ruriPath.isNotEmpty()
@@ -465,9 +464,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
         val rootfs = File(rootfsDir)
         val tmp = File(tmpDir).apply { if (!exists()) mkdirs() }
         val workspace = File(workspaceDir).apply { if (!exists()) mkdirs() }
-        val hasShellInRootfs = File(rootfs, "bin/sh").exists() ||
-            File(rootfs, "usr/bin/sh").exists() ||
-            File(rootfs, "bin/bash").exists()
+        val hasShellInRootfs = File(rootfs, "bin/sh").isFile && File(rootfs, "usr/bin/env").isFile
 
         if (!hasShellInRootfs) {
             return PreparedContainerLaunch(
@@ -476,7 +473,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 errorResult = mapOf(
                     "exitCode" to 127,
                     "stdout" to "",
-                    "stderr" to "未找到 Debian RootFS 中的 /bin/sh（镜像尚未下载或解压不完整，请点击「重新下载/修复镜像」）",
+                    "stderr" to "未找到 Debian RootFS 中的 /bin/sh 或 /usr/bin/env（镜像尚未下载或解压不完整，请点击「重新下载/修复镜像」）",
                     "backendUsed" to "android_$backend",
                 ),
             )
@@ -502,7 +499,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
         }
 
         val safeCwd = shSingleQuote(workingDir)
-        val wrappedCmd = "mkdir -p /root/workspace 2>/dev/null || true; (cd $safeCwd 2>/dev/null || cd /root/workspace 2>/dev/null || cd /); $command"
+        val wrappedCmd = "mkdir -p /root/workspace 2>/dev/null || true; cd $safeCwd 2>/dev/null || cd /root/workspace 2>/dev/null || cd /; $command"
         val cmdArgs: List<String>
         val backendUsed: String
 
@@ -538,7 +535,6 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 }
                 val ruriParts = mutableListOf(
                     shSingleQuote(ruriPath),
-                    "-w",
                     "-m", shSingleQuote(workspace.absolutePath), "/root/workspace",
                 )
                 for ((k, v) in cleanEnvPairs) {
@@ -575,11 +571,11 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 val mountScript = listOf(
                     "R=$rf",
                     "mkdir -p \"\$R/proc\" \"\$R/sys\" \"\$R/dev\" \"\$R/dev/pts\" \"\$R/root/workspace\"",
-                    "grep -qs \" \$R/proc \" /proc/mounts || mount -t proc proc \"\$R/proc\"",
-                    "grep -qs \" \$R/sys \" /proc/mounts || mount -t sysfs sysfs \"\$R/sys\"",
-                    "grep -qs \" \$R/dev \" /proc/mounts || mount --bind /dev \"\$R/dev\"",
-                    "grep -qs \" \$R/dev/pts \" /proc/mounts || mount --bind /dev/pts \"\$R/dev/pts\" 2>/dev/null || true",
-                    "grep -qs \" \$R/root/workspace \" /proc/mounts || mount --bind $ws \"\$R/root/workspace\"",
+                    "{ grep -Fqs \" \$R/proc \" /proc/mounts || mount -t proc proc \"\$R/proc\"; }",
+                    "{ grep -Fqs \" \$R/sys \" /proc/mounts || mount -t sysfs sysfs \"\$R/sys\"; }",
+                    "{ grep -Fqs \" \$R/dev \" /proc/mounts || mount --bind /dev \"\$R/dev\"; }",
+                    "{ grep -Fqs \" \$R/dev/pts \" /proc/mounts || mount --bind /dev/pts \"\$R/dev/pts\" 2>/dev/null || true; }",
+                    "{ grep -Fqs \" \$R/root/workspace \" /proc/mounts || mount --bind $ws \"\$R/root/workspace\"; }",
                     "exec chroot \"\$R\" /usr/bin/env -i $envAssignments /bin/sh -lc ${shSingleQuote(wrappedCmd)}",
                 ).joinToString(" && ")
                 cmdArgs = listOf(resolveSuBinary() ?: "su", "-c", mountScript)
@@ -618,7 +614,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                 if (File("/etc/resolv.conf").exists()) {
                     args.addAll(listOf("-b", "/etc/resolv.conf:/etc/resolv.conf"))
                 }
-                args.addAll(listOf("-w", workingDir))
+                args.addAll(listOf("-w", "/"))
                 args.addAll(guestEnvArgs)
                 args.addAll(listOf("/bin/sh", "-lc", wrappedCmd))
                 cmdArgs = args
@@ -630,6 +626,10 @@ class AgentRuntimeBridge(private val activity: Activity) {
         val env = pb.environment()
         env["PROOT_TMP_DIR"] = tmp.absolutePath
         env["PROOT_NO_SECCOMP"] = "1"
+        if (backend == "proot") {
+            val loader = File(binDir, "loader")
+            if (loader.isFile) env["PROOT_LOADER"] = loader.absolutePath
+        }
         if (File(binDir).exists()) {
             val curLd = env["LD_LIBRARY_PATH"]
             env["LD_LIBRARY_PATH"] = if (curLd.isNullOrBlank()) binDir else "$binDir:$curLd"
@@ -763,7 +763,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                     "backendUsed" to prep.backendUsed,
                 ),
             )
-            return mapOf("started" to false, "backendUsed" to prep.backendUsed)
+            return err + mapOf("started" to false, "backendUsed" to prep.backendUsed)
         }
 
         return try {
@@ -861,7 +861,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
                     "backendUsed" to prep.backendUsed,
                 ),
             )
-            mapOf("started" to false, "backendUsed" to prep.backendUsed)
+            mapOf("started" to false, "backendUsed" to prep.backendUsed, "stderr" to (e.message ?: "容器启动失败"))
         }
     }
 
@@ -915,7 +915,7 @@ class AgentRuntimeBridge(private val activity: Activity) {
             } catch (_: Exception) {}
         }
         val rf = lastRootfsDir
-        if (rf.isNotBlank() && probeRootSu()) {
+        if (rf.isNotBlank() && lastContainerBackend != "proot" && probeRootSu()) {
             val suBin = resolveSuBinary() ?: "su"
             try {
                 if (lastContainerBackend == "ruri") {

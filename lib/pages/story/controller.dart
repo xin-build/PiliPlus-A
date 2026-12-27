@@ -4,11 +4,13 @@ import 'dart:collection';
 import 'package:PiliPlus/ai_agent/models/agent_models.dart';
 import 'package:PiliPlus/ai_agent/runtime/agent_runtime.dart';
 import 'package:PiliPlus/common/widgets/share/bili_share_sheet.dart';
+import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/danmaku.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/story.dart';
+import 'package:PiliPlus/pages/dynamics/submission_feed.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
@@ -25,6 +27,7 @@ import 'package:PiliPlus/pages/video/pay_coins/view.dart';
 import 'package:PiliPlus/pages/video/widgets/video_detailed_stats_sheet.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/multitask_window_manager.dart';
@@ -77,6 +80,7 @@ class StoryController extends GetxController {
   final List<StoryItem>? _initialItems;
   final bool enablePlayer;
 
+  SubmissionFeed? _submissions;
   final PageController pageController = PageController();
 
   final RxList<StoryItem> items = <StoryItem>[].obs;
@@ -98,6 +102,8 @@ class StoryController extends GetxController {
   final RxBool onlyAudioMode = false.obs;
   final RxBool autoPlayNext = Pref.storyAutoPlayNext.obs;
   final RxBool isScrollingPage = false.obs;
+  final RxInt videoOwnerIndex = (-1).obs;
+  final RxInt videoOwnerCid = 0.obs;
   final RxBool isRightDrawerOpen = false.obs;
   final RxInt rightDrawerTab = 0.obs; // 0: 评论区, 1: 视频详情与连播队列
   final RxBool showShortcutsHelp = false.obs;
@@ -142,6 +148,8 @@ class StoryController extends GetxController {
   int _playEpoch = 0;
   int _activeSourceEpoch = -1;
   int _lastCompletedEpoch = -1;
+  DateTime? _lastEofAt;
+  int _rapidEofCount = 0;
 
   /// 确保底层 mpv open/setDataSource 始终串行不互抢；网络预解析完全并行不堵塞
   final Lock _playerSwapLock = Lock();
@@ -167,7 +175,9 @@ class StoryController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    final args = Get.arguments;
+    // Mini-window routes have their own navigator scope; using Get.arguments here
+    // can accidentally reuse the foreground story item after a rotation.
+    final args = RouteScope.argumentsOf();
     if (args is Map) {
       final rawAid = args['aid'];
       _seedAid = rawAid is int ? rawAid : int.tryParse('$rawAid');
@@ -184,6 +194,11 @@ class StoryController extends GetxController {
     }
     if (enablePlayer) {
       _initPlayer();
+    }
+    if (args is SubmissionFeed) {
+      _submissions = args;
+      loadInitial();
+      return;
     }
     if (_initialItems != null) {
       items.assignAll(_initialItems);
@@ -263,10 +278,26 @@ class StoryController extends GetxController {
           if (!isClosed) nextPage();
         });
       } else {
+        final now = DateTime.now();
+        if (_lastEofAt != null &&
+            now.difference(_lastEofAt!).inMilliseconds <= 1500) {
+          _rapidEofCount++;
+        } else {
+          _rapidEofCount = 1;
+        }
+        _lastEofAt = now;
+        // 防止 0 时长/异常短流重复触发 EOF 形成无限微任务与 NativePlayer.lock 风暴
+        if (duration.value <= Duration.zero || _rapidEofCount >= 3) {
+          isPlaying.value = false;
+          isBuffering.value = false;
+          playError.value = '视频流异常结束，已停止自动重播';
+          return;
+        }
         Future<void>.microtask(() async {
           if (isClosed || isPausedByUser.value) return;
-          _lastCompletedEpoch = -1;
-          await player?.play(repeat: true, hideControls: false);
+          try {
+            await player?.play(repeat: true, hideControls: false);
+          } catch (_) {}
         });
       }
     }
@@ -275,6 +306,10 @@ class StoryController extends GetxController {
   void _onPositionChanged(Duration pos) {
     if (isClosed || _activeSourceEpoch != _playEpoch) return;
     position.value = pos;
+    if (pos.inMilliseconds >= 500 && _lastCompletedEpoch == _playEpoch) {
+      _lastCompletedEpoch = -1;
+      _rapidEofCount = 0;
+    }
     if (player != null &&
         player!.duration.value > 0 &&
         duration.value <= Duration.zero) {
@@ -289,8 +324,22 @@ class StoryController extends GetxController {
     _offset = '';
     _hasMore = true;
     _mediaCache.clear();
+    videoOwnerIndex.value = -1;
+    videoOwnerCid.value = 0;
     items.clear();
 
+    if (_submissions case final feed?) {
+      items.assignAll(feed.items);
+      currentIndex.value = 0;
+      isLoading.value = false;
+      if (items.isEmpty) {
+        errorMsg.value = '暂无可播放的投稿';
+      } else {
+        _schedulePlayAt(0);
+        unawaited(_loadMoreIfNeeded(0));
+      }
+      return;
+    }
     final res = await StoryHttp.storyFeed(
       aid: _seedAid,
       cid: _seedCid,
@@ -327,6 +376,22 @@ class StoryController extends GetxController {
   Future<void> _loadMoreIfNeeded(int index) async {
     if (_loadingMore || !_hasMore || items.length - index > 4) return;
     _loadingMore = true;
+    if (_submissions case final feed?) {
+      try {
+        final next = await feed.loadMore();
+        if (isClosed) return;
+        final seen = items.map((v) => v.aid).toSet();
+        items.addAll(
+          next.where((v) => !dislikedAids.contains(v.aid) && seen.add(v.aid)),
+        );
+        _hasMore = !feed.ended;
+      } catch (_) {
+        _hasMore = false;
+      } finally {
+        _loadingMore = false;
+      }
+      return;
+    }
     final last = items.isNotEmpty ? items.last : null;
     final res = await StoryHttp.storyFeed(
       aid: last?.aid,
@@ -360,6 +425,7 @@ class StoryController extends GetxController {
     if (index < 0 || index >= items.length) return;
     _targetPageDuringAnim = null;
     heartBurstOffset.value = null;
+    endTempSpeed();
     isPausedByUser.value = false;
     currentIndex.value = index;
     _schedulePlayAt(index);
@@ -369,6 +435,9 @@ class StoryController extends GetxController {
   void setScrollingPage(bool scrolling) {
     if (isScrollingPage.value != scrolling) {
       isScrollingPage.value = scrolling;
+    }
+    if (scrolling) {
+      endTempSpeed();
     }
   }
 
@@ -499,6 +568,8 @@ class StoryController extends GetxController {
     final epoch = ++_playEpoch;
     _activeSourceEpoch = -1;
     _lastCompletedEpoch = -1;
+    _lastEofAt = null;
+    _rapidEofCount = 0;
     isPausedByUser.value = false;
     isPlaying.value = false;
     isBuffering.value = enablePlayer;
@@ -711,33 +782,74 @@ class StoryController extends GetxController {
       if (epoch != _playEpoch || isClosed || player == null) return;
 
       _activeSourceEpoch = epoch;
-      await player!.setDataSource(
-        NetworkSource(
-          videoSource: resolved.videoUrl,
-          audioSource: resolved.audioUrl,
-        ),
-        autoplay: !isPausedByUser.value,
-        seekTo: seekTo > Duration.zero ? seekTo : Duration.zero,
-        speed: playbackSpeed.value,
-        width: vw,
-        height: vh,
-        duration: resolved.duration > Duration.zero ? resolved.duration : null,
-        isVertical: isVertical,
-        aid: item.aid,
-        bvid: bvid,
-        cid: resolved.cid,
-        keepPreviousFrame: false,
-        pauseBeforeReplace: true,
-      );
+      // Clear owner before replacing the native media source so the previous
+      // video's frame/danmaku never leaks onto the incoming slide.
+      videoOwnerIndex.value = -1;
+      videoOwnerCid.value = 0;
+      try {
+        await player!
+            .setDataSource(
+              NetworkSource(
+                videoSource: resolved.videoUrl,
+                audioSource: resolved.audioUrl,
+              ),
+              autoplay: !isPausedByUser.value,
+              seekTo: seekTo > Duration.zero ? seekTo : Duration.zero,
+              speed: playbackSpeed.value,
+              width: vw,
+              height: vh,
+              duration: resolved.duration > Duration.zero
+                  ? resolved.duration
+                  : null,
+              isVertical: isVertical,
+              aid: item.aid,
+              bvid: bvid,
+              cid: resolved.cid,
+              keepPreviousFrame: false,
+              pauseBeforeReplace: true,
+            )
+            .timeout(const Duration(seconds: 10));
+      } on TimeoutException {
+        if (epoch != _playEpoch || isClosed) return;
+        videoOwnerIndex.value = -1;
+        videoOwnerCid.value = 0;
+        isPlaying.value = false;
+        isBuffering.value = false;
+        playError.value = '播放源切换超时，请点击重试';
+        return;
+      }
       if (epoch != _playEpoch || isClosed) return;
 
+      if (player!.dataStatus.value == DataStatus.error) {
+        videoOwnerIndex.value = -1;
+        videoOwnerCid.value = 0;
+        isPlaying.value = false;
+        isBuffering.value = false;
+        playError.value = '视频加载失败，请点击重试';
+        return;
+      }
+      if (player!.rxVideoController.value != null &&
+          (!isPausedByUser.value || position.value > Duration.zero)) {
+        videoOwnerIndex.value = index;
+        videoOwnerCid.value = resolved.cid;
+      }
       player!.onlyPlayAudio.value = onlyAudioMode.value;
       player!.enableShowDanmaku.value = showDanmaku.value;
       if (!isPausedByUser.value) {
-        await player!.play(hideControls: false);
-        if (epoch == _playEpoch && !isClosed) {
-          isPlaying.value = true;
-          isBuffering.value = false;
+        try {
+          await player!
+              .play(hideControls: false)
+              .timeout(const Duration(seconds: 6));
+          if (epoch == _playEpoch && !isClosed) {
+            isPlaying.value = true;
+            isBuffering.value = false;
+          }
+        } on TimeoutException {
+          if (epoch == _playEpoch && !isClosed) {
+            isPlaying.value = false;
+            isBuffering.value = false;
+            playError.value = '播放启动超时，请点击重试';
+          }
         }
       } else {
         isBuffering.value = false;
@@ -757,6 +869,12 @@ class StoryController extends GetxController {
       player!.pause();
     } else {
       isPausedByUser.value = false;
+      if (videoOwnerIndex.value < 0 &&
+          player!.dataStatus.value == DataStatus.loaded &&
+          player!.rxVideoController.value != null) {
+        videoOwnerIndex.value = currentIndex.value;
+        videoOwnerCid.value = activeCid.value;
+      }
       _registerStoryPlayCallback();
       player!.play(hideControls: false);
     }

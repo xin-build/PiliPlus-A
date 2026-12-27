@@ -9,16 +9,25 @@ import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
+import 'package:PiliPlus/utils/accounts/account.dart' show NoAccount;
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:PiliPlus/utils/utils.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 
-/// https://github.com/hanydd/BilibiliSponsorBlock/wiki/API
+/// https://github.com/MUMU-DADA/bsb-mesh (BSB v1 compatible API)
 abstract final class SponsorBlock {
   static String get blockServer => Pref.blockServer;
+  static String? _lastHealthyServer;
+
+  static void resetHealthyServer() {
+    _lastHealthyServer = null;
+  }
+
   static final options = Options(
     followRedirects: true,
+    sendTimeout: const Duration(seconds: 3),
+    receiveTimeout: const Duration(seconds: 3),
+    extra: const {'account': NoAccount(), 'noRetry': true},
     // https://github.com/hanydd/BilibiliSponsorBlock/wiki/API#1-%E5%85%AC%E7%94%A8%E5%8F%82%E6%95%B0
     headers: kDebugMode
         ? null
@@ -28,6 +37,83 @@ abstract final class SponsorBlock {
           },
     validateStatus: (status) => true,
   );
+
+  @visibleForTesting
+  static List<String> candidateServers({
+    String? primary,
+    String? preferredHealthy,
+  }) {
+    final result = <String>[];
+    void add(String? raw) {
+      if (raw == null || raw.isEmpty) return;
+      final normalized = SponsorBlockApi.normalizeServerUrl(raw);
+      if (normalized.isEmpty ||
+          SponsorBlockApi.deprecatedServers.contains(normalized) ||
+          result.contains(normalized)) {
+        return;
+      }
+      result.add(normalized);
+    }
+
+    add(preferredHealthy);
+    add(primary ?? blockServer);
+    for (final preset in SponsorBlockApi.presetServers) {
+      add(preset.url);
+    }
+    return result;
+  }
+
+  static bool _shouldFailover(int? statusCode) =>
+      statusCode == null ||
+      statusCode == -1 ||
+      statusCode == 408 ||
+      statusCode >= 500;
+
+  @visibleForTesting
+  static List<String> parseDiscoveredMeshNodes(dynamic data) {
+    if (data is! Map) return const [];
+    final rawNodes = data['nodes'];
+    if (rawNodes is! List) return const [];
+    final urls = <String>[];
+    for (final entry in rawNodes) {
+      if (entry is! Map) continue;
+      final sites = entry['sites'];
+      if (sites is List && sites.isNotEmpty && !sites.contains('Bilibili')) {
+        continue;
+      }
+      final rawUrl = entry['url'];
+      if (rawUrl is! String || rawUrl.isEmpty) continue;
+      final normalized = SponsorBlockApi.normalizeServerUrl(rawUrl);
+      final uri = Uri.tryParse(normalized);
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) continue;
+      if (SponsorBlockApi.deprecatedServers.contains(normalized) ||
+          urls.contains(normalized)) {
+        continue;
+      }
+      urls.add(normalized);
+    }
+    return urls;
+  }
+
+  static Future<List<String>> discoverMeshNodes({String? fromServer}) async {
+    final seeds = candidateServers(
+      primary: fromServer,
+      preferredHealthy: _lastHealthyServer,
+    );
+    for (final base in seeds) {
+      final res = await Request().get(
+        '$base${SponsorBlockApi.meshNodesPath}',
+        options: options,
+      );
+      if (res.statusCode == 200) {
+        final nodes = parseDiscoveredMeshNodes(res.data);
+        if (nodes.isNotEmpty) {
+          return nodes;
+        }
+      }
+    }
+    return const [];
+  }
 
   static Error getErrMsg(Response res) {
     String statusMessage = switch (res.statusCode) {
@@ -51,27 +137,38 @@ abstract final class SponsorBlock {
     return Error(statusMessage, code: res.statusCode);
   }
 
-  static String _api(String url) => '$blockServer/api/$url';
+  static String _api(String url, {String? server}) =>
+      '${SponsorBlockApi.normalizeServerUrl(server ?? blockServer)}/api/$url';
 
   static Future<LoadingState<List<SegmentItemModel>>> getSkipSegments({
     required String bvid,
     required int cid,
   }) async {
-    final res = await Request().get(
-      _api(SponsorBlockApi.skipSegments),
-      queryParameters: {
-        'videoID': bvid,
-        'cid': cid,
-      },
-      options: options,
-    );
-
-    if (res.statusCode == 200) {
-      if (res.data case final List list) {
-        return Success(list.map((i) => SegmentItemModel.fromJson(i)).toList());
+    final candidates = candidateServers(preferredHealthy: _lastHealthyServer);
+    Response? lastRes;
+    for (final server in candidates) {
+      final res = await Request().get(
+        _api(SponsorBlockApi.skipSegments, server: server),
+        queryParameters: {
+          'videoID': bvid,
+          'cid': cid,
+        },
+        options: options,
+      );
+      lastRes = res;
+      if (res.statusCode == 200) {
+        _lastHealthyServer = server;
+        if (res.data case final List list) {
+          return Success(list.map((i) => SegmentItemModel.fromJson(i)).toList());
+        }
+        return getErrMsg(res);
+      }
+      if (!_shouldFailover(res.statusCode)) {
+        _lastHealthyServer = server;
+        return getErrMsg(res);
       }
     }
-    return getErrMsg(res);
+    return getErrMsg(lastRes!);
   }
 
   static Future<LoadingState<void>> voteOnSponsorTime({
@@ -102,14 +199,12 @@ abstract final class SponsorBlock {
     return res.statusCode == 200 ? const Success(null) : getErrMsg(res);
   }
 
-  static Future<LoadingState<void>> uptimeStatus() async {
+  static Future<LoadingState<void>> ready({String? server}) async {
     final res = await Request().get(
-      _api(SponsorBlockApi.uptimeStatus),
+      _api(SponsorBlockApi.ready, server: server),
       options: options,
     );
-    if (res.statusCode == 200 &&
-        res.data is String &&
-        Utils.isStringNumeric(res.data)) {
+    if (res.statusCode == 200) {
       return const Success(null);
     }
     return getErrMsg(res);

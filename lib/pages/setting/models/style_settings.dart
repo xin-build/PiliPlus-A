@@ -94,12 +94,12 @@ List<SettingsModel> get styleSettings => [
     defaultVal: true,
     needReboot: true,
   ),
-  const SwitchModel(
+  SwitchModel(
     title: '改用侧边栏',
-    subtitle: '开启后底栏与顶栏被替换，且相关设置失效',
-    leading: Icon(Icons.chrome_reader_mode_outlined),
+    subtitle: 'PC 端默认开启；开启后底栏与顶栏被替换，且相关设置失效',
+    leading: const Icon(Icons.chrome_reader_mode_outlined),
     setKey: SettingBoxKey.useSideBar,
-    defaultVal: false,
+    defaultVal: PlatformUtils.isDesktop,
     needReboot: true,
   ),
   const SwitchModel(

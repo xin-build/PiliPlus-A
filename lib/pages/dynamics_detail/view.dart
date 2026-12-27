@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:PiliPlus/router/media_workspace.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
@@ -286,6 +287,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   }
 
   PreferredSizeWidget _buildAppBar() => AppBar(
+    automaticallyImplyLeading: MediaWorkspaceScope.of(context)?.split != true,
     title: Padding(
       padding: const EdgeInsets.only(right: 12),
       child: Obx(
@@ -626,14 +628,15 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                     onPressed: (_) {
                       final dynModule = dynItem.modules.moduleDynamic;
                       final author = dynItem.modules.moduleAuthor;
-                      final titleText = dynModule?.desc?.text ??
+                      final titleText =
+                          dynModule?.desc?.text ??
                           dynModule?.major?.opus?.title ??
                           dynModule?.major?.opus?.summary?.text ??
                           '${author?.name ?? ''} 的动态';
                       final coverUrl =
                           dynModule?.major?.opus?.pics?.firstOrNull?.url ??
-                              author?.face ??
-                              '';
+                          author?.face ??
+                          '';
                       final commentType = dynItem.basic?.commentType;
                       Map<String, dynamic>? pm;
                       if (BiliUtils.isDynOrArticle(commentType) &&
@@ -660,40 +663,43 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                         payload: BiliSharePayload(
                           type: BiliShareType.dynamicPost,
                           title: titleText,
-                          subtitle: author?.name != null ? '@${author!.name}' : '',
+                          subtitle: author?.name != null
+                              ? '@${author!.name}'
+                              : '',
                           coverUrl: coverUrl,
-                          url: '${HttpString.opusBaseUrl}/${controller.dynItem.idStr}',
+                          url:
+                              '${HttpString.opusBaseUrl}/${controller.dynItem.idStr}',
                           badgeLabel: 'Bilibili 动态',
                           oid: controller.dynItem.idStr,
                           shareOrigin: 'dynamic',
                           pmContent: pm,
-                              onRepostDynamic: Accounts.main.isLogin
-                                  ? () {
-                                      showDesignBottomSheet(
-                                        context: context,
-                                        isScrollControlled: true,
-                                        useSafeArea: true,
-                                        builder: (_) => RepostPanel(
-                                          item: dynItem,
-                                          onSuccess: () {
-                                            final forward = moduleStat?.forward;
-                                            if (forward != null) {
-                                              forward.count =
-                                                  (forward.count ?? 0) + 1;
-                                            }
-                                          },
-                                          replyInfo: (
-                                            oid: controller.oid,
-                                            replyType: controller.replyType,
-                                          ),
-                                          mentionItem: dynItem
-                                              .modules
-                                              .moduleAuthor
-                                              ?.mentionItem,
-                                        ),
-                                      );
-                                    }
-                                  : null,
+                          onRepostDynamic: Accounts.main.isLogin
+                              ? () {
+                                  showDesignBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    useSafeArea: true,
+                                    builder: (_) => RepostPanel(
+                                      item: dynItem,
+                                      onSuccess: () {
+                                        final forward = moduleStat?.forward;
+                                        if (forward != null) {
+                                          forward.count =
+                                              (forward.count ?? 0) + 1;
+                                        }
+                                      },
+                                      replyInfo: (
+                                        oid: controller.oid,
+                                        replyType: controller.replyType,
+                                      ),
+                                      mentionItem: dynItem
+                                          .modules
+                                          .moduleAuthor
+                                          ?.mentionItem,
+                                    ),
+                                  );
+                                }
+                              : null,
                         ),
                       );
                     },

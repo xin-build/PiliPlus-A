@@ -8,6 +8,8 @@ import 'package:PiliPlus/models/common/dynamic/up_panel_position.dart';
 import 'package:PiliPlus/models/dynamics/up.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
+import 'package:PiliPlus/pages/dynamics/submission_feed.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/up_panel.dart';
 import 'package:PiliPlus/pages/dynamics_create/view.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
@@ -87,7 +89,9 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
 
     if (!tokens.isMaterial) {
       return Padding(
-        padding: isRight ? const .only(right: 12, left: 2) : const .only(left: 12, right: 2),
+        padding: isRight
+            ? const .only(right: 12, left: 2)
+            : const .only(left: 12, right: 2),
         child: DesignIconMenuButton<String>(
           tooltip: '发布动态 / 投稿视频',
           filled: true,
@@ -154,8 +158,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
             Expanded(child: panel),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () =>
-                  showAllFollowedUpSheet(context, _dynamicsController),
+              onTap: () => showAllFollowedUpSheet(context, _dynamicsController),
               child: SizedBox(
                 height: 10,
                 width: double.infinity,
@@ -258,6 +261,19 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         icon: const DesignThemeIcon(role: AppIconRole.tune, size: 20),
         onSelected: (value) {
           switch (value) {
+            case 'immersive':
+              final source = _dynamicsController.controller;
+              if (source == null ||
+                  source.dynamicsType != DynamicsTabType.video) {
+                SmartDialog.showToast('请先切到投稿页');
+                return;
+              }
+              final feed = SubmissionFeed(source);
+              if (feed.items.isEmpty) {
+                SmartDialog.showToast('当前筛选下没有可播放的投稿');
+                return;
+              }
+              RouteScope.pushNamed(context, '/story', arguments: feed);
             case 'waterfall':
               _dynamicsController.toggleWaterfallFlow();
             case 'compact':
@@ -271,6 +287,17 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
           }
         },
         itemBuilder: (_) => [
+          if (_dynamicsController.tabController.index ==
+              DynamicsTabType.video.index)
+            const PopupMenuItem(
+              value: 'immersive',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.swipe_vertical_rounded, size: 20),
+                title: Text('沉浸播放投稿 · 上下滑动'),
+              ),
+            ),
           PopupMenuItem(
             value: 'waterfall',
             child: ListTile(
@@ -839,7 +866,9 @@ class _DynamicFilterStripState extends State<_DynamicFilterStrip> {
                               label: '屏蔽带货',
                               selected: criteria.hideGoods,
                               onTap: () => widget.controller.updateFilter(
-                                criteria.copyWith(hideGoods: !criteria.hideGoods),
+                                criteria.copyWith(
+                                  hideGoods: !criteria.hideGoods,
+                                ),
                               ),
                             ),
                           ),

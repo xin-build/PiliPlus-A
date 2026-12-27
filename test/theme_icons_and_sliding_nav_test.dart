@@ -647,11 +647,19 @@ void main() {
 
           final slidingFind = find.descendant(
             of: find.byType(DesignSlidingNavContainer),
-            matching: find.byType(AnimatedPositioned),
+            matching: find.byType(TweenAnimationBuilder<Rect?>),
           );
-          expect(slidingFind, findsWidgets);
+          final paintFind = find.descendant(
+            of: slidingFind,
+            matching: find.byType(CustomPaint),
+          );
+          expect(slidingFind, findsOneWidget);
+          expect(paintFind, findsOneWidget);
           final firstTop =
-              tester.widget<AnimatedPositioned>(slidingFind.first).top ?? 0;
+              tester.widget<TweenAnimationBuilder<Rect?>>(slidingFind)
+                  .tween
+                  .end!
+                  .top;
 
           await tester.tap(find.text('外观设置'));
           await tester.pump();
@@ -659,7 +667,10 @@ void main() {
           expect(activeIndex, 2);
 
           final thirdTop =
-              tester.widget<AnimatedPositioned>(slidingFind.first).top ?? 0;
+              tester.widget<TweenAnimationBuilder<Rect?>>(slidingFind)
+                  .tween
+                  .end!
+                  .top;
           expect(thirdTop, greaterThan(firstTop));
 
           await tester.pump(const Duration(milliseconds: 280));

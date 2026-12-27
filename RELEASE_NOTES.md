@@ -1,34 +1,29 @@
-## PiliPlus-A v2.2.1.2 (Build 51)
+## PiliPlus-A v2.2.2 (Build 52)
 
-本次更新基于 **v2.2.1.1**（`pubspec: 2.2.1+51`），聚焦 **AI 智能体与虚拟容器终端增强、多核隔离代理完善、Fluent / Miuix / Material 视觉与预测性返回动效、PC 端消息工作台、B 站官方 AI 账号标识适配，以及多任务小窗与分享机制稳定性修复**。
+本次更新基于 **v2.2.1.2**（`pubspec: 2.2.2+52`），同步上游 PiliPlus `2.2.1..3a69534d4`（含 `2.2.2-pre` 阶段）中兼容的修复与特性，并聚焦 **短视频模式上滑物理与主题风格重构、全链路卡死/死锁修复、PC 端默认侧边栏与点击弹幕操作、SponsorBlock 多节点容灾、CDN 串行测速与零削减动画性能优化**。
 
 ### 核心更新亮点
 
-#### 1. AI 智能体、虚拟容器与隔离多核代理
-- **AI Agent 会话回收站**：删除对话改为移入持久化回收站（保留最近 60 条），桌面侧边栏与移动端面板均支持检索、单条还原、全部还原、彻底删除与清空确认。
-- **虚拟 Linux 容器增强（默认关闭）**：
-  - Android 支持 **PRoot / Root chroot / Ruri** 三后端自由切换；Windows WSL 支持自定义安装位置与目录迁移，并修复纯中文路径下的 UTF-16LE 输出解码。
-  - 多会话交互终端新增 `su` 切换、可自定义移动端虚拟按键栏、选区/高级复制、页面压缩分页与终端内容搜索。
-- **Antigravity CLI (`agy`) 原生安装与全局 PATH 持久化**：采用官方原生安装器及 Manifest 回退链安装至 `/usr/local/bin/agy`，安装过程中自动将 `/root/.local/bin` 与 `/root/.antigravity/bin` 持久化写入 `/etc/profile`、`/root/.profile`、`/root/.bashrc` 及容器环境 `PATH`，消除全局 `PATH` 缺失提示并稳定联动 AGY ACP。
-- **内置隔离环境多内核代理（默认关闭，不预打包内核）**：支持目标 CPU 架构选择、GitHub Release HTML/`expanded_assets` 与自定义加速镜像回退、Mihomo DNS detour / `sing-box 1.14` 现代规则 schema / uTLS QUIC 错误修复、CIDR 直连绕过与高端口动态避让，不与宿主机现有代理冲突。
+#### 1. 上游 PiliPlus 同步与跨端兼容增强
+- 同步上游 `217fb54f5..3a69534d4` 范围内 30 项兼容提交（含双指双击弹幕开关、多 P 缓存、直播弹幕短帧边界守卫 `PackageHeaderRes.fixedHeaderSize = 0x10` 防 `RangeError`、播放器更多按钮尺寸对齐、`bsb` 服务更新及动态详情/音频播放/会员页多项稳定性修复）。
+- 保留 Flutter `3.47.7` 兼容性基线（跳过仅针对 Flutter `3.50` 的 Linux `libgcc_s` 链接补丁、需重放 patch 的桌面 `onDoubleTapUp` 改动及含状态清零缺陷的直播长按点赞组件）。
 
-#### 2. 多主题视觉对齐、动效体系与设置正式化
-- **Fluent / Miuix / Material 视觉还原与图标统一**：全面打磨 Miuix 与 Fluent 卡片圆角、控件规范与选中态图标表现，收敛过度圆润胶囊按钮，同时将视频详情页**投币按钮改回原版图标**（`FontAwesomeIcons.b`）。
-- **预测性返回与物理回弹动效**：支持 Android 14+ 及全端侧滑**预测性返回动画（Predictive Back）**、双层滑动指示器切换与温和弹簧物理回弹反馈，避免快速切页重叠。
-- **设置文案正式化与 CDN 测速修复**：规范化新增设置的标题与说明文字（清理口语化描述与内部标识泄露）；修复高带宽测速下科学计数法与极速耗时导致 `_recordParsedSpeed` 漏匹配的问题。
+#### 2. 短视频模式（Story Mode）逐帧修复与风格对齐
+- **修复翻页过半反向回弹**：`_StoryPageScrollPhysics` 改为相对起滑页判定翻页（抽离 `resolveStorySnapTargetPage`），消除从第 0 条上滑到 `50%–84%` 区间松手反而弹回的缺陷。
+- **画面与弹幕同步位移、消除封面重影**：新增 `videoOwnerIndex` / `videoOwnerCid` 严格绑定当前媒体归属，单例 `Video` 与 `PlDanmaku` 随 `PageView` 像素级同步滑出；移除滚动期间封面闪烁重影，并在 `ScrollEndNotification` 落定后再提交切条与横竖屏宽度过渡，避免中途二次暂停/重载。
+- **Material / Miuix / Fluent 浅深色风格对齐**：外层桌面顶栏、背景背板、侧边操纵柱、右侧抽屉、快捷键浮窗与评论面板统一遵循当前 `AppDesignTokens`（Fluent 利落圆角描边、Miuix 超椭圆、Material 3 tonal 容器），仅在视频画面与移动端全屏沉浸层保持黑底对比。
 
-#### 3. PC 消息工作台、官方 AI 账号识别与检索体验
-- **PC 端消息中心 Master-Detail 分栏布局**：`WhisperPage` 在桌面/宽屏下展示「左侧会话列表 + 右侧实时聊天/通知」，优化切换选中用户时的平滑过渡与聊天输入操作。
-- **B 站 Web / App 双端官方 AI 账号标识适配**：支持识别空间 `sys_notice`（`id: 78`）、`card.prInfo` 与 `space_tag`，评论区及子楼层无需跳转主页即可就地解析并渲染 `[AI]` / `[自述AI]` 标识。
-- **搜索与倍速手势适配**：恢复搜索页热搜榜与筛选条目即时同步；收窄移动端视频长按上滑锁定倍速的触发提示区域并优化单指交互。
+#### 3. 稳定性与卡死/死锁专项修复
+- **播放器与短视频切流防死锁**：为 `StoryController._playerSwapLock` 内 `setDataSource()`（10s）与 `play()`（6s）增加超时保护；修复单曲循环 EOF 无限重播微任务风暴（`pos >= 500ms` 才重置且对 `0` 时长/短时连续 EOF 熔断）；`media_kit` `dispose()` 立即失败挂起请求消除 5s 阻塞，并为 `command()` 增加 8s 超时。
+- **UI 无限循环与输入拦截修复**：修复 `RenderVideoHeader` 在 `minVideoHeight == kToolbarHeight` 时除零产生 `NaN` 引发的每帧回调死循环；桌面端侧滑返回仅响应触控并避开 `Drawer` 页面，消除左侧拖拽误触发整页重挂载；`PlayerFocus` 失焦/切后台自动取消长按方向键定时器；桌面视频舞台改用 `ClipRRect` 并提升 `_buildStageBody` 出缩放回调。
+- **网络快失败与测速优化**：`RetryInterceptor` 支持 `extra['noRetry']`，SponsorBlock 单节点超时收紧为 `3s` 不重试；CDN 测速兜底样本请求支持取消，单节点多 URL 探测增加 `6s` 预算上限；默认启用**串行测速模式**以保障小带宽环境测速准确度。
 
-#### 4. 多任务小窗、原生商城/播客与分享体系
-- **防崩溃自由小窗与后台挂起**：强化多任务小窗及应用内画中画的视口边界校验，修复调整窗口尺寸时的异常崩溃；支持将下载/缓存/上传任务一键挂起至后台持续运行并查看进度。
-- **会员购 / 工坊 / 听视频播客广场 / 创作中心完善**：补全商品下单与订单交互流程，优化听视频播客广场与创作者中心性能表现。
-- **主题自适应数据战报与卡片分享修复**：重设计 `AnalyticsSharePoster`，默认跟随当前应用主题配色且图表不遮挡关键指标；修复移动端 QQ Ark 卡片分享卡住及微信分享无效问题。
+#### 4. PC 桌面交互与 SponsorBlock 容灾升级
+- **PC 默认侧边栏**：桌面端默认启用侧边导航栏（`useSideBar` 默认跟随 `PlatformUtils.isDesktop`）。
+- **SponsorBlock `bsb-mesh` 多节点自动容灾**：自动迁移已停服的 `bsbsb.top` 至 `https://bsb-mesh01.mumudada.xyz`，内置 `bsb-mesh01/02/03.mumudada.xyz` 与 `bsb.prts.cc` 节点预设、网状节点发现与 5xx/超时自动切换（404 不误切）。
+- **PC 点击弹幕操作栏与列表复制**：桌面端默认开放点击弹幕操作（点赞/复制/举报/时间点跳转），修复 `_onTapDown` 漏清 `_suspendedDm` 吞点击、构建期改 Rx 与弹窗长期悬停问题，并在弹幕列表新增一键复制按钮。
+- **零视觉削减动画性能优化**：优化全局转场、加载器、滑动导航指示器、进度条与自由小窗合成层/重绘边界隔离，保持完整动效品质。
 
 ### 安装与升级注意事项
-
-- **Android 签名一致**：沿用项目固定发布签名（`com.example.piliplus.a`，SHA-256：`93:B9:1A:A2:0D:CA:8E:A0:B0:EC:B0:85:4E:AA:6F:15:D9:08:77:D2:8A:67:51:B1:D2:A5:4A:40:7D:B1:E5:D5`），从 `v2.1.6.2` 及之后版本（含 `v2.2.1.1`）可直接覆盖升级。
-- **版本校验规则**：`pubspec.yaml` 保持三段式 SemVer（`2.2.1+51`），Git 标签 `v2.2.1.2`（`buildCode: 51`）会在全平台编译流程中通过 `lib/scripts/build.ps1` 自动注入 `BuildConfig` 与多端打包参数。
-- **安全边界提示**：虚拟 Debian 容器与内置多内核代理默认处于**关闭且未下载任何外部运行库**的状态，仅在用户主动启用并下载对应开源组件后生效。
+- **Android 签名一致**：沿用项目固定发布签名（`com.example.piliplus.a`，SHA-256：`93:B9:1A:A2:0D:CA:8E:A0:B0:EC:B0:85:4E:AA:6F:15:D9:08:77:D2:8A:67:51:B1:D2:A5:4A:40:7D:B1:E5:D5`），可自 `v2.1.6.2` 及之后版本直接覆盖升级。
+- **版本说明**：`pubspec.yaml` 已更新为标准三段式 SemVer `2.2.2+52`；本次推送 `main` 分支仅触发 5 平台 GitHub Actions 测试编译（Artifacts），不直接创建正式 Release。

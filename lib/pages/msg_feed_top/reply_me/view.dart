@@ -1,7 +1,4 @@
-import 'package:PiliPlus/common/skeleton/msg_feed_top.dart';
-import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
-import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -16,12 +13,14 @@ import 'package:PiliPlus/pages/msg_feed_top/reply_me/controller.dart';
 import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dart';
 import 'package:PiliPlus/pages/msg_feed_top/widgets/quick_reply_sheet.dart';
 import 'package:PiliPlus/pages/whisper_settings/view.dart';
+import 'package:PiliPlus/router/app_page.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:get/get.dart';
-import 'package:material_ui/material_ui.dart' hide ListTile;
+import 'package:material_ui/material_ui.dart';
 
 class ReplyMePage extends StatefulWidget {
   const ReplyMePage({super.key, this.embedded = false});
@@ -44,18 +43,28 @@ class _ReplyMePageState extends State<ReplyMePage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final actions = <Widget>[
-      IconButton(
+      DesignIconTile(
+        tooltip: '刷新',
+        onTap: _replyMeController.onRefresh,
+        icon: DesignThemeIcon(
+          role: AppIconRole.refresh,
+          size: 19,
+          color: cs.onSurfaceVariant,
+        ),
+      ),
+      DesignIconTile(
         tooltip: '消息设置',
-        onPressed: () => Get.to(
+        onTap: () => pushPage(
           const WhisperSettingsPage(
             imSettingType: IMSettingType.SETTING_TYPE_OLD_REPLY_ME,
           ),
         ),
         icon: DesignThemeIcon(
           role: AppIconRole.settings,
-          size: 20,
-          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+          size: 19,
+          color: cs.onSurfaceVariant,
         ),
       ),
     ];
@@ -64,57 +73,69 @@ class _ReplyMePageState extends State<ReplyMePage> {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: widget.embedded
-                  ? 24
-                  : MediaQuery.viewPaddingOf(context).bottom + 100,
-            ),
-            sliver: Obx(
-              () => _buildBody(theme, _replyMeController.loadingState.value),
-            ),
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final pad = msgFeedHorizontalPadding(
+                constraints.crossAxisExtent,
+                top: 14,
+                bottom: widget.embedded
+                    ? 28
+                    : MediaQuery.viewPaddingOf(context).bottom + 100,
+              );
+              return SliverPadding(
+                padding: pad,
+                sliver: Obx(
+                  () => _buildBody(
+                    theme,
+                    cs,
+                    _replyMeController.loadingState.value,
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
     );
     if (widget.embedded) {
-      return EmbeddedMsgPaneShell(
-        title: const Text('回复我的'),
-        actions: actions,
-        maxBodyWidth: 880,
-        child: body,
-      );
+      return Obx(() {
+        final state = _replyMeController.loadingState.value;
+        final count = state is Success<List<MsgReplyItem>?>
+            ? (state.response?.length ?? 0)
+            : null;
+        final hint = PlatformUtils.isMobile ? '长按可删除' : '右键或长按可删除';
+        return EmbeddedMsgPaneShell(
+          title: const Text('回复我的'),
+          subtitle: count == null ? '加载回复记录中...' : '已加载 $count 条 · $hint',
+          leadingIcon: const DesignThemeIcon(role: AppIconRole.reply),
+          actions: actions,
+          child: body,
+        );
+      });
     }
     return SimpleScaffold(
       appBar: AppBar(
         title: const Text('回复我的'),
-        actions: [...actions, const SizedBox(width: 10)],
+        actions: [...actions, const SizedBox(width: 8)],
       ),
-      body: constrainWideMsgBody(context, body),
+      body: body,
     );
   }
 
   Widget _buildBody(
     ThemeData theme,
+    ColorScheme cs,
     LoadingState<List<MsgReplyItem>?> loadingState,
   ) {
     switch (loadingState) {
       case Loading():
-        return const SliverPrototypeExtentList(
-          prototypeItem: MsgFeedTopSkeleton(),
-          delegate: SliverSingleChildDelegate(
-            count: 12,
-            child: MsgFeedTopSkeleton(),
-          ),
+        return SliverList.separated(
+          itemCount: 8,
+          itemBuilder: (_, _) => const MsgFeedCardSkeleton(lines: 3),
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
         );
       case Success(:final response):
         if (response != null && response.isNotEmpty) {
-          final divider = Divider(
-            indent: 72,
-            endIndent: 20,
-            height: 6,
-            color: Colors.grey.withValues(alpha: 0.1),
-          );
           return SliverList.separated(
             itemCount: response.length,
             itemBuilder: (context, int index) {
@@ -122,7 +143,20 @@ class _ReplyMePageState extends State<ReplyMePage> {
                 _replyMeController.onLoadMore();
               }
 
-              MsgReplyItem item = response[index];
+              final item = response[index];
+              final canAct =
+                  (item.item?.subjectId ?? 0) > 0 &&
+                  (item.item?.sourceId ?? 0) > 0;
+              final business = item.item?.business?.trim() ?? '内容';
+              final counts = item.counts ?? 1;
+              final quoteLines = <String>[
+                if (item.item?.targetReplyContent?.isNotEmpty == true)
+                  item.item!.targetReplyContent!,
+                if (item.item?.rootReplyContent?.isNotEmpty == true &&
+                    item.item?.rootReplyContent !=
+                        item.item?.targetReplyContent)
+                  item.item!.rootReplyContent!,
+              ];
 
               void onLongPress() => showConfirmDialog(
                 context: context,
@@ -130,10 +164,9 @@ class _ReplyMePageState extends State<ReplyMePage> {
                 onConfirm: () => _replyMeController.onRemove(item.id, index),
               );
 
-              return ListTile(
-                safeArea: true,
+              return MsgFeedCard(
                 onTap: () {
-                  String? nativeUri = item.item?.nativeUri;
+                  final nativeUri = item.item?.nativeUri;
                   if (nativeUri == null ||
                       nativeUri.isEmpty ||
                       nativeUri.startsWith('?')) {
@@ -147,123 +180,133 @@ class _ReplyMePageState extends State<ReplyMePage> {
                 },
                 onLongPress: onLongPress,
                 onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-                leading: GestureDetector(
-                  onTap: () => Get.toNamed('/member?mid=${item.user?.mid}'),
-                  child: NetworkImgLayer(
-                    width: 45,
-                    height: 45,
-                    type: ImageType.avatar,
-                    src: item.user?.avatar,
-                  ),
-                ),
-                title: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: "${item.user?.nickname}",
-                        style: theme.textTheme.titleSmall!.copyWith(
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                      if (item.isMulti == 1)
-                        TextSpan(
-                          text: " 等人",
-                          style: theme.textTheme.titleSmall!.copyWith(
-                            fontSize: 12,
-                          ),
-                        ),
-                      TextSpan(
-                        text: " 对我的${item.item?.business}发布了${item.counts}条评论",
-                        style: theme.textTheme.titleSmall!.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                subtitle: Column(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 4),
-                    Text(
-                      item.item?.sourceContent ?? "",
-                      style: theme.textTheme.bodyMedium,
+                    GestureDetector(
+                      onTap: () => Get.toNamed('/member?mid=${item.user?.mid}'),
+                      child: NetworkImgLayer(
+                        width: 42,
+                        height: 42,
+                        type: ImageType.avatar,
+                        src: item.user?.avatar,
+                      ),
                     ),
-                    const SizedBox(height: 4),
-                    if (item.item?.targetReplyContent != null &&
-                        item.item?.targetReplyContent != "")
-                      Text(
-                        "| ${item.item?.targetReplyContent}",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium!.copyWith(
-                          color: theme.colorScheme.outline,
-                          height: 1.5,
-                        ),
-                      ),
-                    if (item.item?.rootReplyContent != null &&
-                        item.item?.rootReplyContent != "")
-                      Text(
-                        " | ${item.item?.rootReplyContent}",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium!.copyWith(
-                          color: theme.colorScheme.outline,
-                          height: 1.5,
-                        ),
-                      ),
-                    Row(
-                      children: [
-                        Text(
-                          DateFormatUtils.dateFormat(item.replyTime),
-                          style: theme.textTheme.bodyMedium!.copyWith(
-                            fontSize: 13,
-                            color: theme.colorScheme.outline,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: item.user?.nickname ?? '未知用户',
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              color: cs.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                      if (item.isMulti == 1)
+                                        TextSpan(
+                                          text: ' 等人',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: cs.onSurfaceVariant,
+                                              ),
+                                        ),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              MsgFeedTagPill(
+                                highlighted: counts > 1,
+                                label: counts > 1
+                                    ? '回复了$business · $counts条'
+                                    : '回复了$business',
+                              ),
+                              const Spacer(),
+                              const SizedBox(width: 8),
+                              Text(
+                                DateFormatUtils.dateFormat(item.replyTime),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant.withValues(
+                                    alpha: 0.78,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        const Spacer(),
-                        if ((item.item?.subjectId ?? 0) > 0 &&
-                            (item.item?.sourceId ?? 0) > 0) ...[
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                          if (item.item?.sourceContent?.isNotEmpty == true) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              item.item!.sourceContent!,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: cs.onSurface.withValues(alpha: 0.92),
+                                height: 1.48,
+                              ),
                             ),
-                            onPressed: () => quickLikeReplyFromNotice(
-                              oid: item.item!.subjectId!,
-                              rpid: item.item!.sourceId!,
-                              type: item.item!.businessId ?? 1,
+                          ],
+                          if (quoteLines.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            MsgFeedQuoteBox(lines: quoteLines, accent: true),
+                          ],
+                          if (canAct) ...[
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Text(
+                                  '点击卡片定位评论上下文',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: cs.outline.withValues(alpha: 0.78),
+                                  ),
+                                ),
+                                const Spacer(),
+                                MsgFeedActionButton(
+                                  label: '赞',
+                                  iconRole: AppIconRole.thumbUp,
+                                  onTap: () => quickLikeReplyFromNotice(
+                                    oid: item.item!.subjectId!,
+                                    rpid: item.item!.sourceId!,
+                                    type: item.item!.businessId ?? 1,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                MsgFeedActionButton(
+                                  primary: true,
+                                  label: '快捷回复',
+                                  iconRole: AppIconRole.reply,
+                                  onTap: () => NotificationQuickReplySheet.show(
+                                    context,
+                                    oid: item.item!.subjectId!,
+                                    replyType: item.item!.businessId ?? 1,
+                                    root: (item.item!.rootId ?? 0) > 0
+                                        ? item.item!.rootId!
+                                        : item.item!.sourceId!,
+                                    parent: item.item!.sourceId!,
+                                    targetUserName: item.user?.nickname ?? '',
+                                    previewText: item.item?.sourceContent,
+                                  ),
+                                ),
+                              ],
                             ),
-                            icon: const Icon(Icons.thumb_up_outlined, size: 15),
-                            label: const Text('赞', style: TextStyle(fontSize: 12)),
-                          ),
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                            ),
-                            onPressed: () => NotificationQuickReplySheet.show(
-                              context,
-                              oid: item.item!.subjectId!,
-                              replyType: item.item!.businessId ?? 1,
-                              root: (item.item!.rootId ?? 0) > 0
-                                  ? item.item!.rootId!
-                                  : item.item!.sourceId!,
-                              parent: item.item!.sourceId!,
-                              targetUserName: item.user?.nickname ?? '',
-                              previewText: item.item?.sourceContent,
-                            ),
-                            icon: const Icon(Icons.reply_rounded, size: 15),
-                            label: const Text('快捷回复', style: TextStyle(fontSize: 12)),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),
               );
             },
-            separatorBuilder: (context, index) => divider,
+            separatorBuilder: (context, index) => const SizedBox(height: 10),
           );
         }
         return HttpError(onReload: _replyMeController.onReload);

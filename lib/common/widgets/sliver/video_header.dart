@@ -53,11 +53,14 @@ class RenderVideoHeader extends RenderSliverPinnedDynamicHeader {
     super.performLayout();
     final scrollOffset = constraints.scrollOffset;
     final offset = scrollOffset - (maxExtent - minVideoHeight);
-    final scrollRatio = clampDouble(
-      offset.toPrecision(2) / (minVideoHeight - kToolbarHeight).toPrecision(2),
-      0.0,
-      1.0,
-    );
+    final range = (minVideoHeight - kToolbarHeight).toPrecision(2);
+    final scrollRatio = !range.isFinite || range <= 0
+        ? 0.0
+        : clampDouble(
+            offset.toPrecision(2) / range,
+            0.0,
+            1.0,
+          );
     if (_scrollRatio != scrollRatio) {
       _scrollRatio = scrollRatio;
       WidgetsBinding.instance.addPostFrameCallback((_) {

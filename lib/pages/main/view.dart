@@ -10,6 +10,7 @@ import 'package:PiliPlus/common/widgets/multitask/mini_window_route_scope.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/common/theme/ui_design_style.dart';
+import 'package:PiliPlus/pages/home/shortcuts_drawer.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -28,8 +29,13 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
 
-/// Desktop uses the PC bottom-navigation layout by default; the explicit
-/// sidebar preference remains an override on every form factor.
+/// Desktop defaults to the sidebar navigation layout; mobile defaults to the
+/// bottom navigation bar in portrait and sidebar in landscape.
+@visibleForTesting
+bool defaultUseSideBar({required bool isDesktop}) => isDesktop;
+
+/// Whether the bottom navigation bar should be rendered for the resolved
+/// [useSideBar] preference and current viewport/platform.
 @visibleForTesting
 bool shouldUseBottomNavigationBar({
   required bool useSideBar,
@@ -53,6 +59,8 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   bool get initCanPop => false;
+
+  final _shellKey = GlobalKey<ScaffoldState>();
 
   @override
   void initState() {
@@ -86,11 +94,7 @@ class _MainAppState extends PopScopeState<MainApp>
         );
       }
     }
-    _mainController.useBottomNav = shouldUseBottomNavigationBar(
-      useSideBar: _mainController.useSideBar,
-      isDesktop: PlatformUtils.isDesktop,
-      isPortrait: MediaQuery.isPortraitOf(context),
-    );
+    _mainController.isPortrait = MediaQuery.isPortraitOf(context);
   }
 
   @override
@@ -153,6 +157,11 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   void onPopInvokedWithResult(bool didPop, Object? result) {
+    if (didPop) return;
+    if (_shellKey.currentState?.isDrawerOpen == true) {
+      _shellKey.currentState!.closeDrawer();
+      return;
+    }
     if (_mainController.directExitOnBack) {
       _onBack();
     } else {
@@ -179,6 +188,7 @@ class _MainAppState extends PopScopeState<MainApp>
       }
 
       if (_mainController.hideBottomBar) {
+        final isolatedNav = RepaintBoundary(child: bottomNav);
         if (_mainController.barOffset case final barOffset?) {
           return Obx(
             () => FractionalTranslation(
@@ -186,7 +196,7 @@ class _MainAppState extends PopScopeState<MainApp>
                 0.0,
                 barOffset.value / Style.topBarHeight,
               ),
-              child: bottomNav,
+              child: isolatedNav,
             ),
           );
         }
@@ -199,7 +209,7 @@ class _MainAppState extends PopScopeState<MainApp>
                 minMs: 70,
               ),
               offset: Offset(0, showBottomBar.value ? 0 : 1),
-              child: bottomNav,
+              child: isolatedNav,
             ),
           );
         }
@@ -285,33 +295,51 @@ class _MainAppState extends PopScopeState<MainApp>
               height: itemH,
               child: Stack(
                 children: [
-                  AnimatedPositioned(
-                    duration: dur,
-                    curve: AppMotion.popCurve,
-                    left: selIdx * itemW,
+                  Positioned(
+                    left: 0,
                     top: 0,
                     width: itemW,
                     height: itemH,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: plateColor,
-                        shape: itemShape,
+                    child: TweenAnimationBuilder<double>(
+                      duration: dur,
+                      curve: AppMotion.popCurve,
+                      tween: Tween<double>(end: selIdx.toDouble()),
+                      child: RepaintBoundary(
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: plateColor,
+                            shape: itemShape,
+                          ),
+                        ),
+                      ),
+                      builder: (context, pos, plate) => Transform.translate(
+                        offset: Offset(pos * itemW, 0),
+                        child: plate,
                       ),
                     ),
                   ),
-                  AnimatedPositioned(
-                    duration: dur,
-                    curve: AppMotion.popCurve,
-                    left: selIdx * itemW + (itemW - 20) / 2,
+                  Positioned(
+                    left: (itemW - 20) / 2,
                     bottom: 2.5,
                     width: 20,
                     height: 2.5,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: _colorScheme.primary,
-                        borderRadius: BorderRadius.all(
-                          Radius.circular(tokens.isFluent ? 1.5 : 999),
+                    child: TweenAnimationBuilder<double>(
+                      duration: dur,
+                      curve: AppMotion.popCurve,
+                      tween: Tween<double>(end: selIdx.toDouble()),
+                      child: RepaintBoundary(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: _colorScheme.primary,
+                            borderRadius: BorderRadius.all(
+                              Radius.circular(tokens.isFluent ? 1.5 : 999),
+                            ),
+                          ),
                         ),
+                      ),
+                      builder: (context, pos, pill) => Transform.translate(
+                        offset: Offset(pos * itemW, 0),
+                        child: pill,
                       ),
                     ),
                   ),
@@ -445,33 +473,51 @@ class _MainAppState extends PopScopeState<MainApp>
                 height: barH,
                 child: Stack(
                   children: [
-                    AnimatedPositioned(
-                      duration: dur,
-                      curve: AppMotion.popCurve,
-                      left: selIdx * slotW + inset,
+                    Positioned(
+                      left: inset,
                       top: tokens.isFluent ? 0 : 2,
                       width: (slotW - inset * 2).clamp(24.0, double.infinity),
                       height: tokens.isFluent ? barH : barH - 4,
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: plateColor,
-                          shape: itemShape,
+                      child: TweenAnimationBuilder<double>(
+                        duration: dur,
+                        curve: AppMotion.popCurve,
+                        tween: Tween<double>(end: selIdx.toDouble()),
+                        child: RepaintBoundary(
+                          child: DecoratedBox(
+                            decoration: ShapeDecoration(
+                              color: plateColor,
+                              shape: itemShape,
+                            ),
+                          ),
+                        ),
+                        builder: (context, pos, plate) => Transform.translate(
+                          offset: Offset(pos * slotW, 0),
+                          child: plate,
                         ),
                       ),
                     ),
-                    AnimatedPositioned(
-                      duration: dur,
-                      curve: AppMotion.popCurve,
-                      left: selIdx * slotW + (slotW - indicatorW) / 2,
+                    Positioned(
+                      left: (slotW - indicatorW) / 2,
                       bottom: tokens.isFluent ? 3 : 2.5,
                       width: indicatorW,
                       height: 2.5,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: _colorScheme.primary,
-                          borderRadius: BorderRadius.all(
-                            Radius.circular(tokens.isFluent ? 1.5 : 999),
+                      child: TweenAnimationBuilder<double>(
+                        duration: dur,
+                        curve: AppMotion.popCurve,
+                        tween: Tween<double>(end: selIdx.toDouble()),
+                        child: RepaintBoundary(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: _colorScheme.primary,
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(tokens.isFluent ? 1.5 : 999),
+                              ),
+                            ),
                           ),
+                        ),
+                        builder: (context, pos, pill) => Transform.translate(
+                          offset: Offset(pos * slotW, 0),
+                          child: pill,
                         ),
                       ),
                     ),
@@ -607,38 +653,59 @@ class _MainAppState extends PopScopeState<MainApp>
                     );
                     const double indicatorH = 18.0;
                     return SizedBox(
-                      height:
-                          bars.length * itemH + (bars.length - 1) * itemGap,
+                      height: bars.length * itemH + (bars.length - 1) * itemGap,
                       child: Stack(
                         children: [
-                          AnimatedPositioned(
-                            duration: dur,
-                            curve: AppMotion.popCurve,
+                          Positioned(
                             left: 0,
                             right: 0,
-                            top: selIdx * stride,
+                            top: 0,
                             height: itemH,
-                            child: DecoratedBox(
-                              decoration: ShapeDecoration(
-                                color: plateColor,
-                                shape: itemShape,
-                              ),
-                            ),
-                          ),
-                          AnimatedPositioned(
-                            duration: dur,
-                            curve: AppMotion.popCurve,
-                            left: useRowTile ? 2 : 2.5,
-                            top: selIdx * stride + (itemH - indicatorH) / 2,
-                            width: 3.2,
-                            height: indicatorH,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: _colorScheme.primary,
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(tokens.isFluent ? 2 : 999),
+                            child: TweenAnimationBuilder<double>(
+                              duration: dur,
+                              curve: AppMotion.popCurve,
+                              tween: Tween<double>(end: selIdx.toDouble()),
+                              child: RepaintBoundary(
+                                child: DecoratedBox(
+                                  decoration: ShapeDecoration(
+                                    color: plateColor,
+                                    shape: itemShape,
+                                  ),
                                 ),
                               ),
+                              builder: (context, pos, plate) =>
+                                  Transform.translate(
+                                    offset: Offset(0, pos * stride),
+                                    child: plate,
+                                  ),
+                            ),
+                          ),
+                          Positioned(
+                            left: useRowTile ? 2 : 2.5,
+                            top: (itemH - indicatorH) / 2,
+                            width: 3.2,
+                            height: indicatorH,
+                            child: TweenAnimationBuilder<double>(
+                              duration: dur,
+                              curve: AppMotion.popCurve,
+                              tween: Tween<double>(end: selIdx.toDouble()),
+                              child: RepaintBoundary(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: _colorScheme.primary,
+                                    borderRadius: BorderRadius.all(
+                                      Radius.circular(
+                                        tokens.isFluent ? 2 : 999,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              builder: (context, pos, pill) =>
+                                  Transform.translate(
+                                    offset: Offset(0, pos * stride),
+                                    child: pill,
+                                  ),
                             ),
                           ),
                           Column(
@@ -703,8 +770,7 @@ class _MainAppState extends PopScopeState<MainApp>
                                                       ),
                                                       const SizedBox(width: 10),
                                                       Expanded(
-                                                        child:
-                                                            AnimatedDefaultTextStyle(
+                                                        child: AnimatedDefaultTextStyle(
                                                           duration: AppMotion
                                                               .shortDuration,
                                                           style: TextStyle(
@@ -763,9 +829,8 @@ class _MainAppState extends PopScopeState<MainApp>
                                                       child: Text(
                                                         e.label,
                                                         maxLines: 1,
-                                                        overflow:
-                                                            TextOverflow
-                                                                .ellipsis,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
                                                       ),
                                                     ),
                                                   ],
@@ -849,7 +914,9 @@ class _MainAppState extends PopScopeState<MainApp>
       decoration: useFluentFrame
           ? BoxDecoration(
               color: tokens.canvasColor,
-              borderRadius: const BorderRadius.only(topLeft: Radius.circular(8)),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(8),
+              ),
               border: Border(
                 top: BorderSide(color: tokens.hairlineColor),
                 left: BorderSide(color: tokens.hairlineColor),
@@ -865,9 +932,15 @@ class _MainAppState extends PopScopeState<MainApp>
       ),
     );
 
-    final Widget shell = Material(
-      color: useFluentFrame ? tokens.sidebarColor : tokens.canvasColor,
-      child: MainLayout(
+    final Widget shell = Scaffold(
+      key: _shellKey,
+      drawer: HomeShortcutsDrawer(controller: _mainController),
+      drawerEnableOpenDragGesture: false,
+      resizeToAvoidBottomInset: false,
+      backgroundColor: useFluentFrame
+          ? tokens.sidebarColor
+          : tokens.canvasColor,
+      body: MainLayout(
         sideBar: sideBar,
         bottomNav: bottomNav,
         body: framedBody,
@@ -1010,7 +1083,6 @@ class _MainTabViewportState extends State<MainTabViewport>
   @override
   void didUpdateWidget(covariant MainTabViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
-
     if (!listEquals(_slotTabs, widget.tabs)) {
       final previouslyMounted = <NavigationBarType>{
         for (int i = 0; i < _slotTabs.length; i++)
@@ -1032,10 +1104,7 @@ class _MainTabViewportState extends State<MainTabViewport>
     if (nextIdx != _currentIndex) {
       final int prevIdx = _currentIndex;
       _currentIndex = nextIdx;
-      if (nextIdx < _mounted.length) {
-        _mounted[nextIdx] = true;
-      }
-
+      if (nextIdx < _mounted.length) _mounted[nextIdx] = true;
       final Duration dur = widget.useStrongSlide
           ? AppMotion.scaleDuration(
               const Duration(milliseconds: 255),
@@ -1046,6 +1115,7 @@ class _MainTabViewportState extends State<MainTabViewport>
       final bool animate =
           AppMotion.navTabTransition &&
           !AppMotion.isReduced &&
+          !MediaQuery.disableAnimationsOf(context) &&
           dur > Duration.zero;
       if (animate && prevIdx < _mounted.length && _mounted[prevIdx]) {
         _exitingIndex = prevIdx;
@@ -1068,148 +1138,152 @@ class _MainTabViewportState extends State<MainTabViewport>
 
   @override
   Widget build(BuildContext context) {
-    if (_slotTabs.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (_slotTabs.isEmpty) return const SizedBox.shrink();
     final designStyle = AppDesign.of(context).style;
     return ClipRect(
-      child: AnimatedBuilder(
-        animation: _anim,
-        builder: (context, _) {
-          final bool transitioning =
-              _exitingIndex != null && _anim.status != AnimationStatus.completed;
-          final double raw = _anim.value;
-
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              for (int i = 0; i < _slotTabs.length; i++)
-                KeyedSubtree(
-                  key: ValueKey<String>('main_tab_${_slotTabs[i].name}'),
-                  child: _buildSlot(
-                    index: i,
-                    tab: _slotTabs[i],
-                    transitioning: transitioning,
-                    raw: raw,
-                    style: designStyle,
-                  ),
-                ),
-            ],
-          );
-        },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          for (int i = 0; i < _slotTabs.length; i++)
+            _buildAnimatedSlot(i, designStyle),
+        ],
       ),
     );
   }
 
-  Widget _buildSlot({
-    required int index,
-    required NavigationBarType tab,
-    required bool transitioning,
-    required double raw,
-    required UiDesignStyle style,
-  }) {
+  Widget _buildAnimatedSlot(int index, UiDesignStyle style) {
+    final tab = _slotTabs[index];
     if (!_mounted[index]) {
-      return const SizedBox.shrink();
+      return KeyedSubtree(
+        key: ValueKey<String>('main_tab_${tab.name}'),
+        child: const SizedBox.shrink(),
+      );
+    }
+    final active = index == _currentIndex || index == _exitingIndex;
+    final transitioning =
+        _exitingIndex != null && _anim.status != AnimationStatus.completed;
+    final isEntering = index == _currentIndex;
+    final isExiting = !isEntering && transitioning && index == _exitingIndex;
+    final isVisible = isEntering || isExiting;
+    final anim = active ? _anim : kAlwaysCompleteAnimation;
+
+    double calcOpacity(double raw) {
+      if (!transitioning || !isVisible) return 1.0;
+      if (isExiting) {
+        final exitProgress = (raw / 0.24).clamp(0.0, 1.0);
+        return (1.0 - AppMotion.crispExit.transform(exitProgress))
+            .clamp(0.0, 1.0);
+      }
+      final fadeProgress = ((raw - 0.24) / 0.36).clamp(0.0, 1.0);
+      return Curves.easeOutCubic.transform(fadeProgress).clamp(0.0, 1.0);
     }
 
-    final bool isEntering = index == _currentIndex;
-    final bool isExiting = !isEntering && transitioning && index == _exitingIndex;
-    final bool isVisible = isEntering || isExiting;
-
-    double opacity = 1.0;
-    double scale = 1.0;
-    Offset offset = Offset.zero;
-    if (transitioning && isVisible) {
-      final double dir = _direction.toDouble();
-
+    double calcScale(double raw) {
+      if (!transitioning || !isVisible || AppMotion.isReduced) return 1.0;
       if (isExiting) {
-        // 前 24% 干净退场隐去，绝不与进入页形成双层半透明文字重影
-        final double exitProgress = (raw / 0.24).clamp(0.0, 1.0);
-        final double exitEase = AppMotion.crispExit.transform(exitProgress);
-        opacity = (1.0 - exitEase).clamp(0.0, 1.0);
-        if (!AppMotion.isReduced) {
-          scale = 1.0 - 0.018 * exitEase;
-          final double exitShift = switch (style) {
-            UiDesignStyle.fluent => 0.0,
-            UiDesignStyle.miuix =>
-              (widget.useStrongSlide ? 12.0 : 8.0) * exitEase * dir,
-            UiDesignStyle.material =>
-              (widget.useStrongSlide ? 8.0 : 5.0) * exitEase * dir,
-          };
-          if (style == UiDesignStyle.fluent && widget.isVertical) {
-            offset = Offset(0.0, -6.0 * exitEase);
-          } else {
-            offset = widget.isVertical
-                ? Offset(0.0, -exitShift)
-                : Offset(-exitShift, 0.0);
-          }
+        final exitProgress = (raw / 0.24).clamp(0.0, 1.0);
+        return 1.0 - 0.018 * AppMotion.crispExit.transform(exitProgress);
+      }
+      final moveProgress = ((raw - 0.22) / 0.78).clamp(0.0, 1.0);
+      final moveEase = AppMotion.panelReboundCurve(style)
+          .transform(moveProgress);
+      return switch (style) {
+        UiDesignStyle.fluent => 1.0,
+        UiDesignStyle.miuix => 0.976 + 0.024 * moveEase,
+        UiDesignStyle.material => 0.970 + 0.030 * moveEase,
+      };
+    }
+
+    Offset calcOffset(double raw) {
+      if (!transitioning || !isVisible || AppMotion.isReduced) {
+        return Offset.zero;
+      }
+      final dir = _direction.toDouble();
+      if (isExiting) {
+        final exitEase = AppMotion.crispExit.transform(
+          (raw / 0.24).clamp(0.0, 1.0),
+        );
+        final exitShift = switch (style) {
+          UiDesignStyle.fluent => 0.0,
+          UiDesignStyle.miuix =>
+            (widget.useStrongSlide ? 12.0 : 8.0) * exitEase * dir,
+          UiDesignStyle.material =>
+            (widget.useStrongSlide ? 8.0 : 5.0) * exitEase * dir,
+        };
+        if (style == UiDesignStyle.fluent && widget.isVertical) {
+          return Offset(0.0, -6.0 * exitEase);
         }
-      } else {
-        // 严格分时接棒：退出页在 24% 处完全归零后，进入页于 24% 起步并附带微幅回弹稳停
-        final double moveProgress = ((raw - 0.22) / 0.78).clamp(0.0, 1.0);
-        final double fadeProgress = ((raw - 0.24) / 0.36).clamp(0.0, 1.0);
-        final Curve enterCurve = AppMotion.panelReboundCurve(style);
-        final double moveEase = enterCurve.transform(moveProgress);
-        final double fadeEase = Curves.easeOutCubic.transform(fadeProgress);
-        opacity = fadeEase.clamp(0.0, 1.0);
-        if (!AppMotion.isReduced) {
-          switch (style) {
-            case UiDesignStyle.fluent:
-              final double rise =
-                  (widget.useStrongSlide ? 20.0 : 14.0) * (1.0 - moveEase);
-              offset = widget.isVertical
-                  ? Offset(0.0, rise)
-                  : Offset(
-                      (widget.useStrongSlide ? 18.0 : 12.0) *
-                          (1.0 - moveEase) *
-                          dir,
-                      0.0,
-                    );
-              scale = 1.0;
-            case UiDesignStyle.miuix:
-              final double travel =
-                  (widget.useStrongSlide ? 22.0 : 14.0) *
-                  (1.0 - moveEase) *
-                  dir;
-              offset = widget.isVertical
-                  ? Offset(0.0, travel)
-                  : Offset(travel, 0.0);
-              scale = 0.976 + 0.024 * moveEase;
-            case UiDesignStyle.material:
-              final double travel =
-                  (widget.useStrongSlide ? 14.0 : 9.0) *
-                  (1.0 - moveEase) *
-                  dir;
-              offset = widget.isVertical
-                  ? Offset(0.0, travel)
-                  : Offset(travel, 0.0);
-              scale = 0.970 + 0.030 * moveEase;
-          }
-        }
+        return widget.isVertical
+            ? Offset(0.0, -exitShift)
+            : Offset(-exitShift, 0.0);
+      }
+      final moveEase = AppMotion.panelReboundCurve(style).transform(
+        ((raw - 0.22) / 0.78).clamp(0.0, 1.0),
+      );
+      switch (style) {
+        case UiDesignStyle.fluent:
+          final rise = (widget.useStrongSlide ? 20.0 : 14.0) * (1.0 - moveEase);
+          return widget.isVertical
+              ? Offset(0.0, rise)
+              : Offset(
+                  (widget.useStrongSlide ? 18.0 : 12.0) *
+                      (1.0 - moveEase) *
+                      dir,
+                  0.0,
+                );
+        case UiDesignStyle.miuix:
+          final travel =
+              (widget.useStrongSlide ? 22.0 : 14.0) * (1.0 - moveEase) * dir;
+          return widget.isVertical ? Offset(0.0, travel) : Offset(travel, 0.0);
+        case UiDesignStyle.material:
+          final travel =
+              (widget.useStrongSlide ? 14.0 : 9.0) * (1.0 - moveEase) * dir;
+          return widget.isVertical ? Offset(0.0, travel) : Offset(travel, 0.0);
       }
     }
 
-    // 始终保持固定不变的包壳层级，绝不因 transitioning 开关增删子节点而重挂载或销毁状态
-    final Matrix4 matrix = Matrix4.identity()
-      ..translateByDouble(offset.dx, offset.dy, 0.0, 1.0)
-      ..scaleByDouble(scale, scale, 1.0, 1.0);
+    final opacityAnim = _MainSlotValueAnim(anim, () => calcOpacity(anim.value));
+    final scaleAnim = _MainSlotValueAnim(anim, () => calcScale(anim.value));
 
-    return Offstage(
-      offstage: !isVisible,
-      child: IgnorePointer(
-        ignoring: !isEntering,
-        child: ExcludeFocus(
-          excluding: !isEntering,
-          child: Opacity(
-            opacity: opacity,
-            child: Transform(
-              alignment: Alignment.center,
-              transform: matrix,
-              child: tab.page,
+    return KeyedSubtree(
+      key: ValueKey<String>('main_tab_${tab.name}'),
+      child: Offstage(
+        offstage: !isVisible,
+        child: IgnorePointer(
+          ignoring: !isEntering,
+          child: ExcludeFocus(
+            excluding: !isEntering,
+            child: FadeTransition(
+              opacity: opacityAnim,
+              child: ScaleTransition(
+                scale: scaleAnim,
+                child: AnimatedBuilder(
+                  animation: anim,
+                  child: RepaintBoundary(
+                    child: TickerMode(enabled: isVisible, child: tab.page),
+                  ),
+                  builder: (context, body) => Transform.translate(
+                    offset: calcOffset(anim.value),
+                    child: body,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class _MainSlotValueAnim extends Animation<double>
+    with AnimationWithParentMixin<double> {
+  _MainSlotValueAnim(this.parent, this._evaluate);
+
+  @override
+  final Animation<double> parent;
+  final double Function() _evaluate;
+
+  @override
+  double get value => _evaluate();
 }

@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/app_theme_icons.dart';
 import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/motion_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -151,7 +152,8 @@ class _HomePageState extends CommonPageState<HomePage>
                 labels: _homeController.tabs
                     .map((e) => e.label)
                     .toList(growable: false),
-                centerWhenMaterialDesktop: !isCompactMobile && tokens.isMaterial,
+                centerWhenMaterialDesktop:
+                    !isCompactMobile && tokens.isMaterial,
                 padding: EdgeInsets.symmetric(
                   horizontal: isCompactMobile || tokens.isFluent ? 8 : 6,
                 ),
@@ -173,7 +175,10 @@ class _HomePageState extends CommonPageState<HomePage>
                   child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: DesignThemeIcon(role: AppIconRole.publish, size: 20),
+                    leading: DesignThemeIcon(
+                      role: AppIconRole.publish,
+                      size: 20,
+                    ),
                     title: Text('投稿发布视频'),
                   ),
                 ),
@@ -182,7 +187,10 @@ class _HomePageState extends CommonPageState<HomePage>
                   child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: DesignThemeIcon(role: AppIconRole.creator, size: 20),
+                    leading: DesignThemeIcon(
+                      role: AppIconRole.creator,
+                      size: 20,
+                    ),
                     title: Text('创作中心'),
                   ),
                 ),
@@ -191,7 +199,10 @@ class _HomePageState extends CommonPageState<HomePage>
                   child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: DesignThemeIcon(role: AppIconRole.workshop, size: 20),
+                    leading: DesignThemeIcon(
+                      role: AppIconRole.workshop,
+                      size: 20,
+                    ),
                     title: Text('工坊集市'),
                   ),
                 ),
@@ -209,7 +220,10 @@ class _HomePageState extends CommonPageState<HomePage>
                   child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: DesignThemeIcon(role: AppIconRole.folder, size: 20),
+                    leading: DesignThemeIcon(
+                      role: AppIconRole.folder,
+                      size: 20,
+                    ),
                     title: Text('文件管家'),
                   ),
                 ),
@@ -218,23 +232,27 @@ class _HomePageState extends CommonPageState<HomePage>
                   child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    leading: DesignThemeIcon(role: AppIconRole.aiAgent, size: 20),
+                    leading: DesignThemeIcon(
+                      role: AppIconRole.aiAgent,
+                      size: 20,
+                    ),
                     title: Text('AI 智能体工作台'),
                   ),
                 ),
               ],
             ),
-            if (_mainController.useSideBar || !MediaQuery.isPortraitOf(context))
+            if (_mainController.useSideBar ||
+                (!PlatformUtils.isDesktop && !MediaQuery.isPortraitOf(context)))
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: DesignIconTile(
-                  tooltip: 'AI Agent 控制台',
+                  tooltip: 'AI 助手',
                   onTap: () => Get.toNamed('/aiAgent'),
                   icon: const Icon(Icons.auto_awesome_outlined, size: 19),
                 ),
               ),
           ],
-              ),
+        ),
       );
       if (_homeController.hideTopBar &&
           _mainController.barHideType == .instant) {
@@ -248,7 +266,8 @@ class _HomePageState extends CommonPageState<HomePage>
     }
     return Column(
       children: [
-        if (!_mainController.useSideBar && MediaQuery.isPortraitOf(context))
+        if (!_mainController.useSideBar &&
+            (PlatformUtils.isDesktop || MediaQuery.isPortraitOf(context)))
           customAppBar(),
         tabBar,
         Expanded(
@@ -274,6 +293,8 @@ class _HomePageState extends CommonPageState<HomePage>
     const padding = EdgeInsets.fromLTRB(14, 6, 14, 0);
     final child = Row(
       children: [
+        userAvatar(colorScheme: _colorScheme, mainController: _mainController),
+        const SizedBox(width: 10),
         searchBar(),
         const SizedBox(width: 4),
         DesignIconTile(
@@ -282,9 +303,10 @@ class _HomePageState extends CommonPageState<HomePage>
           icon: const Icon(Icons.auto_awesome_outlined, size: 20),
         ),
         msgBadge(_mainController),
-        const SizedBox(width: 8),
-        userAvatar(colorScheme: _colorScheme, mainController: _mainController),
       ],
+    );
+    final barContent = RepaintBoundary(
+      child: Padding(padding: padding, child: child),
     );
     if (_homeController.hideTopBar) {
       if (_mainController.barOffset case final barOffset?) {
@@ -294,10 +316,7 @@ class _HomePageState extends CommonPageState<HomePage>
             return CustomHeightWidget(
               offset: Offset(0, -offset),
               height: Style.topBarHeight - offset,
-              child: Padding(
-                padding: padding,
-                child: child,
-              ),
+              child: barContent,
             );
           },
         );
@@ -305,26 +324,31 @@ class _HomePageState extends CommonPageState<HomePage>
       if (_homeController.showTopBar case final showTopBar?) {
         return Obx(() {
           final showSearchBar = showTopBar.value;
-          return AnimatedOpacity(
-            opacity: showSearchBar ? 1 : 0,
-            duration: AppMotion.shortDuration,
-            curve: showSearchBar ? Curves.easeOut : AppMotion.accelerateCurve,
-            child: AnimatedContainer(
-              clipBehavior: Clip.hardEdge,
-              curve: AppMotion.decelerateCurve,
-              duration: AppMotion.mediumDuration,
-              height: showSearchBar ? Style.topBarHeight : 0,
-              padding: padding,
-              child: child,
+          return AnimatedContainer(
+            clipBehavior: Clip.hardEdge,
+            curve: AppMotion.decelerateCurve,
+            duration: AppMotion.mediumDuration,
+            height: showSearchBar ? Style.topBarHeight : 0,
+            child: OverflowBox(
+              minHeight: Style.topBarHeight,
+              maxHeight: Style.topBarHeight,
+              alignment: Alignment.topCenter,
+              child: AnimatedOpacity(
+                opacity: showSearchBar ? 1 : 0,
+                duration: AppMotion.shortDuration,
+                curve: showSearchBar
+                    ? Curves.easeOut
+                    : AppMotion.accelerateCurve,
+                child: barContent,
+              ),
             ),
           );
         });
       }
     }
-    return Container(
+    return SizedBox(
       height: Style.topBarHeight,
-      padding: padding,
-      child: child,
+      child: barContent,
     );
   }
 
@@ -406,8 +430,17 @@ Widget userAvatar({
   required ColorScheme colorScheme,
   required MainController mainController,
 }) {
+  void openMenu(BuildContext ctx) {
+    final shell = Scaffold.maybeOf(ctx);
+    if (shell != null && shell.hasDrawer) {
+      shell.openDrawer();
+    } else {
+      mainController.toMinePage();
+    }
+  }
+
   return Semantics(
-    label: "我的",
+    label: '个人中心与快捷入口',
     child: Obx(
       () {
         if (mainController.accountService.isLogin.value) {
@@ -428,7 +461,7 @@ Widget userAvatar({
                       return Material(
                         type: .transparency,
                         child: InkWell(
-                          onTap: mainController.toMinePage,
+                          onTap: () => openMenu(ctx),
                           splashColor: colorScheme.primaryContainer.withValues(
                             alpha: 0.3,
                           ),
@@ -439,7 +472,7 @@ Widget userAvatar({
                     return DesignInteractive(
                       shape: const CircleBorder(),
                       enablePressScale: tokens.isMiuix,
-                      onTap: mainController.toMinePage,
+                      onTap: () => openMenu(ctx),
                       child: const SizedBox.expand(),
                     );
                   },
@@ -475,7 +508,7 @@ Widget userAvatar({
             final tokens = AppDesign.of(ctx);
             if (!tokens.isMaterial) {
               return Tooltip(
-                message: '点击登录',
+                message: '个人中心与快捷入口',
                 child: DesignInteractive(
                   backgroundColor: tokens.isFluent
                       ? tokens.cardColor
@@ -491,7 +524,7 @@ Widget userAvatar({
                           borderRadius: BorderRadius.all(Radius.circular(14)),
                         ),
                   enablePressScale: tokens.isMiuix,
-                  onTap: mainController.toMinePage,
+                  onTap: () => openMenu(ctx),
                   child: SizedBox(
                     width: 36,
                     height: 36,
@@ -508,12 +541,12 @@ Widget userAvatar({
               width: 38,
               height: 38,
               child: IconButton(
-                tooltip: '点击登录',
+                tooltip: '个人中心与快捷入口',
                 style: IconButton.styleFrom(
                   padding: .zero,
                   backgroundColor: colorScheme.onInverseSurface,
                 ),
-                onPressed: mainController.toMinePage,
+                onPressed: () => openMenu(ctx),
                 icon: DesignThemeIcon(
                   role: AppIconRole.mine,
                   size: 22,

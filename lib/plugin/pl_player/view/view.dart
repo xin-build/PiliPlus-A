@@ -12,6 +12,7 @@ import 'package:PiliPlus/common/widgets/disabled_icon.dart';
 import 'package:PiliPlus/common/widgets/gesture/immediate_tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/gesture/mouse_interactive_viewer.dart';
 import 'package:PiliPlus/common/widgets/gesture/player_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/gesture/two_finger_double_tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/player_bar.dart';
@@ -314,6 +315,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       _tapGestureRecognizer = ImmediateTapGestureRecognizer(onTapUp: _onTapUp);
     }
 
+    if (plPlayerController.enableTwoFingerDoubleTapDm) {
+      _twoFingerDoubleTapRecognizer = TwoFingerDoubleTapGestureRecognizer(
+        debugOwner: this,
+        onTwoFingerDoubleTap: _onTwoFingerDoubleTap,
+      );
+    }
+
     _doubleTapGestureRecognizer = DoubleTapGestureRecognizer()
       ..onDoubleTapDown = _onDoubleTapDown;
 
@@ -380,6 +388,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     removeObserverMobile(this);
     _danmakuListener?.cancel();
     _tapGestureRecognizer.dispose();
+    _twoFingerDoubleTapRecognizer?.dispose();
     _longPressRecognizer?.dispose();
     if (_isPointerLongPressing) {
       _isPointerLongPressing = false;
@@ -791,27 +800,22 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
       BottomControlType.qa => Obx(
         () {
-          final VideoQuality? currentVideoQa =
-              videoDetailController.currentVideoQa.value;
-          if (currentVideoQa == null) {
-            return const SizedBox.shrink();
-          }
-          final PlayUrlModel videoInfo = videoDetailController.data;
-          if (videoInfo.dash == null) {
-            return const SizedBox.shrink();
-          }
-          final videoFormat = videoInfo.supportFormats!;
-          final isLogin = videoDetailController.isLoginVideo;
-          final trialVipQuality = Pref.trialVipQuality;
-          final availableQa =
-              videoInfo.dash?.video?.availableVideoQualities ?? const <int>[];
-
+          final currentVideoQa = videoDetailController.currentVideoQa.value;
+          if (currentVideoQa == null) return const SizedBox.shrink();
           return PopupMenuButton<int>(
             tooltip: '画质',
             requestFocus: false,
             initialValue: currentVideoQa.code,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
+              final videoInfo = videoDetailController.data;
+              if (videoInfo.dash == null) return const [];
+              final videoFormat = videoInfo.supportFormats!;
+              final isLogin = videoDetailController.isLoginVideo;
+              final trialVipQuality = Pref.trialVipQuality;
+              final availableQa =
+                  videoInfo.dash?.video?.availableVideoQualities ??
+                  const <int>[];
               return List.generate(
                 videoFormat.length,
                 (index) {
@@ -1167,7 +1171,15 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   void _onTapUp(TapUpDetails details) {
     switch (details.kind) {
       case ui.PointerDeviceKind.mouse when PlatformUtils.isDesktop:
-        plPlayerController.onDoubleTapCenter();
+        if (_suspendedDm != null) {
+          if (_suspendedDm!.suspend) {
+            _dmOffset.value = details.localPosition;
+          } else {
+            _suspendedDm = null;
+          }
+        } else if (!plPlayerController.isLive) {
+          plPlayerController.onDoubleTapCenter();
+        }
       default:
         if (_suspendedDm == null) {
           plPlayerController.controls = !plPlayerController.showControls.value;
@@ -1183,20 +1195,29 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     final ctr = plPlayerController.danmakuController;
     if (ctr != null) {
       final pos = details.localPosition;
-      final res = ctr.findSingleDanmaku(pos);
+      // Danmaku layer is mounted with top: 4 inside _playerKey Stack.
+      if (pos.dy < 4) {
+        _suspendedDm?.suspend = false;
+        _suspendedDm = null;
+        _dmOffset.value = null;
+        return;
+      }
+      final res = ctr.findSingleDanmaku(Offset(pos.dx, pos.dy - 4));
       if (res != null) {
         final (dy, item) = res;
         if (item != _suspendedDm) {
           _suspendedDm?.suspend = false;
           if (item.content.extra == null) {
+            _suspendedDm = null;
             _dmOffset.value = null;
             return;
           }
           _suspendedDm = item..suspend = true;
-          this.dy = dy;
+          this.dy = dy + 4;
         }
       } else {
         _suspendedDm?.suspend = false;
+        _suspendedDm = null;
         _dmOffset.value = null;
       }
     }
@@ -1205,6 +1226,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   void _onDoubleTapDown(TapDownDetails details) {
     switch (details.kind) {
       case ui.PointerDeviceKind.mouse when PlatformUtils.isDesktop:
+        _removeDmAction();
         plPlayerController.triggerFullScreen(status: !isFullScreen);
       default:
         onDoubleTapDownMobile(details);
@@ -1216,7 +1238,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   LongPressGestureRecognizer? _longPressRecognizer;
   LongPressGestureRecognizer get longPressRecognizer => _longPressRecognizer ??=
       LongPressGestureRecognizer(
-          duration: plPlayerController.enableTapDm
+          duration: plPlayerController.enableTapDm && !PlatformUtils.isDesktop
               ? const Duration(milliseconds: 300)
               : null,
         )
@@ -1249,7 +1271,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           plPlayerController.resetSwipeUpHint();
           plPlayerController.setLongPressStatus(false);
         });
+  void _onTwoFingerDoubleTap() {
+    plPlayerController.toggleDanmaku();
+  }
+
   late final ImmediateTapGestureRecognizer _tapGestureRecognizer;
+  TwoFingerDoubleTapGestureRecognizer? _twoFingerDoubleTapRecognizer;
   late final DoubleTapGestureRecognizer _doubleTapGestureRecognizer;
   late final PlayerScaleGestureRecognizer _scaleGestureRecognizer;
 
@@ -1292,12 +1319,16 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         if (!plPlayerController.isLive) {
           longPressRecognizer.addPointer(event);
         }
+        _twoFingerDoubleTapRecognizer?.addPointer(event);
         _scaleGestureRecognizer
           ..isPosAllowed = _isPositionAllowed(event.localPosition)
           ..addPointer(event);
       }
     } else if (controlsUnlock) {
       if (plPlayerController.isLive) {
+        if (plPlayerController.enableTapDm) {
+          _tapGestureRecognizer.addPointer(event);
+        }
         _doubleTapGestureRecognizer.addPointer(event);
       } else {
         _tapGestureRecognizer.addPointer(event);
@@ -1314,6 +1345,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       return;
     }
     _pendingFullScreenToggle = null;
+    _removeDmAction();
     if (isFullScreen && plPlayerController.controlsLock.value) {
       plPlayerController
         ..controlsLock.value = false
@@ -2324,30 +2356,38 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   Widget _dmActionItem(
     Widget child, {
     required Future<void>? Function() onTap,
+    String? tooltip,
   }) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () async {
-        await onTap();
-        _removeDmAction();
-      },
-      child: SizedBox(
-        width: _actionItemWidth,
-        height: _actionItemHeight,
-        child: Center(
-          child: child,
+    final item = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          // Clear popup/suspend state before opening dialogs or awaiting HTTP.
+          _removeDmAction();
+          unawaited(onTap() ?? Future<void>.value());
+        },
+        child: SizedBox(
+          width: _actionItemWidth,
+          height: _actionItemHeight,
+          child: Center(
+            child: child,
+          ),
         ),
       ),
     );
+    if (tooltip == null) return item;
+    return Tooltip(message: tooltip, child: item);
   }
 
   static final _timeRegExp = RegExp(r'(?:\d+[:：])?\d+[:：][0-5]?\d(?!\d)');
 
   int? _getValidOffset(String data) {
+    final timeLength = widget.videoDetailController?.data.timeLength;
+    if (timeLength == null) return null;
     if (_timeRegExp.firstMatch(data) case final timeStr?) {
       final offset = DurationUtils.parseDuration(timeStr.group(0));
-      if (0 < offset &&
-          offset * 1000 < videoDetailController.data.timeLength!) {
+      if (0 < offset && offset * 1000 < timeLength) {
         return offset;
       }
     }
@@ -2361,7 +2401,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     final dx = offset.dx;
     // fullscreen
     if (dx > maxWidth) {
-      _removeDmAction();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _removeDmAction();
+      });
       return const SizedBox.shrink();
     }
 
@@ -2382,7 +2424,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     final triangleOffset = realLeft - left;
 
     if (right > (maxWidth - item.xPosition)) {
-      _removeDmAction();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _removeDmAction();
+      });
       return const SizedBox.shrink();
     }
 
@@ -2409,6 +2453,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                       size: 20,
                       color: Colors.white,
                     ),
+                    tooltip: '点赞',
                     onTap: () => HeaderControl.likeDanmaku(
                       extra,
                       plPlayerController.cid!,
@@ -2435,6 +2480,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   size: 19,
                   color: Colors.white,
                 ),
+                tooltip: '复制',
                 onTap: () => Utils.copyText(item.content.text),
               ),
               if (item.content.selfSend)
@@ -2444,6 +2490,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     size: 20,
                     color: Colors.white,
                   ),
+                  tooltip: '撤回/删除',
                   onTap: () => HeaderControl.deleteDanmaku(
                     extra.id,
                     plPlayerController.cid!,
@@ -2456,6 +2503,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     size: 20,
                     color: Colors.white,
                   ),
+                  tooltip: '举报',
                   onTap: () => HeaderControl.reportDanmaku(
                     context,
                     extra: extra,
@@ -2469,6 +2517,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     size: 18,
                     color: Colors.white,
                   ),
+                  tooltip: '跳转到时间点',
                   onTap: () =>
                       plPlayerController.seekTo(Duration(seconds: seekOffset)),
                 ),
@@ -2480,6 +2529,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   size: 20,
                   color: Colors.white,
                 ),
+                tooltip: '查看主页',
                 onTap: () => Get.toNamed('/member?mid=${extra.mid}'),
               ),
               _dmActionItem(
@@ -2488,6 +2538,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   size: 19,
                   color: Colors.white,
                 ),
+                tooltip: '复制',
                 onTap: () => Utils.copyText(item.content.text),
               ),
               _dmActionItem(
@@ -2496,14 +2547,19 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   size: 20,
                   color: Colors.white,
                 ),
-                onTap: () => HeaderControl.reportLiveDanmaku(
-                  context,
-                  roomId: (widget.bottomControl as live_bottom.BottomControl)
-                      .liveRoomCtr
-                      .roomId,
-                  msg: item.content.text,
-                  extra: extra,
-                ),
+                tooltip: '举报',
+                onTap: () {
+                  if (widget.bottomControl
+                      case final live_bottom.BottomControl liveBottom) {
+                    return HeaderControl.reportLiveDanmaku(
+                      context,
+                      roomId: liveBottom.liveRoomCtr.roomId,
+                      msg: item.content.text,
+                      extra: extra,
+                    );
+                  }
+                  return null;
+                },
               ),
             ],
           },

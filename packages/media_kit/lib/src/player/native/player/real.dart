@@ -84,14 +84,17 @@ class NativePlayer extends PlatformPlayer {
 
     Initializer.dispose(ctx);
 
+    // Fail pending async requests immediately so callers waiting on NativePlayer
+    // locks/completers do not stall for 5s during teardown.
+    for (final completer in _requests.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(AssertionError('[Player] has been disposed'));
+      }
+    }
+    _requests.clear();
+
     Timer(const Duration(seconds: 5), () {
       mpv.mpv_terminate_destroy(ctx);
-      for (var i in _requests.values) {
-        if (!i.isCompleted) {
-          i.completeError(AssertionError('[Player] has been disposed'));
-        }
-      }
-      _requests.clear();
     });
   }
 
@@ -1963,7 +1966,17 @@ class NativePlayer extends PlatformPlayer {
       _requests.remove(requestNumber);
       completer.complete(immediate);
     }
-    return completer.future.then(_error);
+    // mpv_command_async copies args synchronously, so timing out waiting for
+    // the reply is memory-safe and prevents permanent NativePlayer.lock hangs.
+    return completer.future
+        .timeout(
+          const Duration(seconds: 8),
+          onTimeout: () {
+            _requests.remove(requestNumber);
+            throw TimeoutException('mpv command timed out: ${args.first}');
+          },
+        )
+        .then(_error);
   }
 
   /// Internal generated libmpv C API bindings.

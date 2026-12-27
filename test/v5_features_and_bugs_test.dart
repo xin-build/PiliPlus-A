@@ -59,8 +59,7 @@ class _MockDioAdapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async =>
-      handler(options);
+  ) async => handler(options);
 
   @override
   void close({bool force = false}) {}
@@ -92,23 +91,20 @@ AgentToolRuntimeCallbacks _stubCallbacks() {
       String? modelTier,
       bool allowWrite = false,
       bool background = false,
-    }) async =>
-        '{}',
+    }) async => '{}',
     checkSubagent: (id) async => '{}',
     dispatchBurstReplies: ({
       required List<String> sources,
       int maxItems = 40,
       int concurrency = 4,
       String extraInstruction = '',
-    }) async =>
-        '{}',
+    }) async => '{}',
     guardWriteAction: ({
       required String toolName,
       required String dedupKey,
       required String summary,
       bool isHighRisk = false,
-    }) async =>
-        (allowed: true, reason: null),
+    }) async => (allowed: true, reason: null),
     recordAudit: ({
       required String action,
       required String summary,
@@ -401,27 +397,30 @@ void main() {
   });
 
   group('4. Share tracking cleanup removed & analytics share poster added', () {
-    test('SettingBoxKey contains neither purifyShare nor purify_share option', () {
-      // Confirm Pref does not expose legacy purifyShare and analytics poster generates rich text
-      const data = AnalyticsSharePosterData(
-        badge: '创作数据大盘',
-        title: '周度核心数据报告',
-        subtitle: '测试统计周期',
-        metrics: [
-          AnalyticsPosterMetric(label: '新增播放', value: '12.4万', delta: '+18%'),
-          AnalyticsPosterMetric(label: '新增粉丝', value: '860'),
-        ],
-        bars: [
-          AnalyticsPosterBar(label: '投稿A', ratio: 0.9, valueText: '6.2万'),
-          AnalyticsPosterBar(label: '投稿B', ratio: 0.45, valueText: '3.1万'),
-        ],
-        qrUrl: 'https://www.bilibili.com',
-      );
-      final text = data.buildSummaryText();
-      expect(text, contains('【创作数据大盘】周度核心数据报告'));
-      expect(text, contains('新增播放: 12.4万 (+18%)'));
-      expect(text, contains('https://www.bilibili.com'));
-    });
+    test(
+      'SettingBoxKey contains neither purifyShare nor purify_share option',
+      () {
+        // Confirm Pref does not expose legacy purifyShare and analytics poster generates rich text
+        const data = AnalyticsSharePosterData(
+          badge: '创作数据大盘',
+          title: '周度核心数据报告',
+          subtitle: '测试统计周期',
+          metrics: [
+            AnalyticsPosterMetric(label: '新增播放', value: '12.4万', delta: '+18%'),
+            AnalyticsPosterMetric(label: '新增粉丝', value: '860'),
+          ],
+          bars: [
+            AnalyticsPosterBar(label: '投稿A', ratio: 0.9, valueText: '6.2万'),
+            AnalyticsPosterBar(label: '投稿B', ratio: 0.45, valueText: '3.1万'),
+          ],
+          qrUrl: 'https://www.bilibili.com',
+        );
+        final text = data.buildSummaryText();
+        expect(text, contains('【创作数据大盘】周度核心数据报告'));
+        expect(text, contains('新增播放: 12.4万 (+18%)'));
+        expect(text, contains('https://www.bilibili.com'));
+      },
+    );
 
     testWidgets(
       'AnalyticsSharePosterCard & AnalyticsSharePosterDialog render cleanly without overflow',
@@ -712,6 +711,119 @@ void main() {
       },
     );
 
+    testWidgets('freeform window resize handles preserve the opposite anchor', (
+      tester,
+    ) async {
+      const viewport = Size(420, 760);
+      await tester.binding.setSurfaceSize(viewport);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final mgr = MultitaskWindowManager.to
+        ..setWindowMode(MultitaskWindowMode.inApp);
+      await mgr.openTaskAsMiniWindow(
+        ParkedTaskEntry(
+          id: 'resize_eight_edges',
+          title: '八向缩放',
+          route: '/resize_eight_edges',
+          iconCodePoint: Icons.widgets_rounded.codePoint,
+          accentColorValue: 0xFF38BDF8,
+          customBuilder: (_) => const Scaffold(body: SizedBox.shrink()),
+          parkedAtMs: 1,
+        ),
+        viewportSize: viewport,
+      );
+      final id = mgr.miniWindows.single.id;
+      await tester.pumpWidget(
+        GetMaterialApp(
+          builder: FlutterSmartDialog.init(
+            builder: (_, child) => Stack(
+              fit: StackFit.expand,
+              children: [child!, const MultitaskOverlayLayer()],
+            ),
+          ),
+          home: const Scaffold(body: SizedBox.shrink()),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final cases = <({String edge, Offset delta, bool growW, bool growH})>[
+        (edge: 'left', delta: const Offset(-32, 0), growW: true, growH: false),
+        (edge: 'right', delta: const Offset(32, 0), growW: true, growH: false),
+        (edge: 'top', delta: const Offset(0, -32), growW: false, growH: true),
+        (edge: 'bottom', delta: const Offset(0, 32), growW: false, growH: true),
+        (
+          edge: 'topLeft',
+          delta: const Offset(-32, -32),
+          growW: true,
+          growH: true,
+        ),
+        (
+          edge: 'topRight',
+          delta: const Offset(32, -32),
+          growW: true,
+          growH: true,
+        ),
+        (
+          edge: 'bottomLeft',
+          delta: const Offset(-32, 32),
+          growW: true,
+          growH: true,
+        ),
+        (
+          edge: 'bottomRight',
+          delta: const Offset(32, 32),
+          growW: true,
+          growH: true,
+        ),
+      ];
+      for (final c in cases) {
+        mgr.updateWindowBounds(
+          id,
+          const Rect.fromLTWH(60, 70, 260, 240),
+          viewport,
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+        final before = mgr.miniWindows.single.bounds;
+        await tester.drag(
+          find.byKey(
+            c.edge == 'bottomRight'
+                ? Key('mini_win_resize_$id')
+                : Key('mini_win_resize_${id}_${c.edge}'),
+          ),
+          c.delta,
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+        final after = mgr.miniWindows.single.bounds;
+        if (c.growW)
+          expect(after.width, greaterThan(before.width), reason: c.edge);
+        if (c.growH)
+          expect(after.height, greaterThan(before.height), reason: c.edge);
+        if (c.edge.contains('left'))
+          expect(after.right, closeTo(before.right, 1), reason: c.edge);
+        if (c.edge.contains('right'))
+          expect(after.left, closeTo(before.left, 1), reason: c.edge);
+        if (c.edge.contains('top'))
+          expect(after.bottom, closeTo(before.bottom, 1), reason: c.edge);
+        if (c.edge.contains('bottom'))
+          expect(after.top, closeTo(before.top, 1), reason: c.edge);
+        expect(after.left, greaterThanOrEqualTo(8), reason: c.edge);
+        expect(
+          after.right,
+          lessThanOrEqualTo(viewport.width - 8),
+          reason: c.edge,
+        );
+        expect(after.top, greaterThanOrEqualTo(24), reason: c.edge);
+        expect(
+          after.bottom,
+          lessThanOrEqualTo(viewport.height - 12),
+          reason: c.edge,
+        );
+      }
+      expect(tester.takeException(), isNull);
+      mgr.closeAllMiniWindows();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets(
       'Mobile PiP displays non-compact HUD around 270px and tucks cleanly into edge bubble when swiped past margin',
       (tester) async {
@@ -864,74 +976,79 @@ void main() {
       expect(blocked.stderr, contains('默认关闭'));
 
       final commandsRun = <String>[];
-      DebianContainerService.testExecutorOverride = (
-        cmd, {
-        env = const {},
-        timeout = const Duration(seconds: 60),
-        workingDir,
-      }) async {
-        commandsRun.add(cmd);
-        if (cmd.contains('antigravity.google/cli/install.sh') ||
-            cmd.contains('agy --version')) {
-          return const ContainerExecResult(
-            exitCode: 0,
-            stdout: 'agy 1.5.30',
-            stderr: '',
-            durationMs: 120,
-            backendUsed: 'test_proot',
-          );
-        }
-        if (cmd.contains('acp --help')) {
-          return const ContainerExecResult(
-            exitCode: 0,
-            stdout: 'Usage: agy acp --stdio',
-            stderr: '',
-            durationMs: 25,
-            backendUsed: 'test_proot',
-          );
-        }
-        if (cmd.contains('acp') && cmd.contains('--stdio')) {
-          final initLine = jsonEncode({
-            'jsonrpc': '2.0',
-            'id': 1,
-            'result': {'protocolVersion': 1},
-          });
-          final notifLine = jsonEncode({
-            'jsonrpc': '2.0',
-            'method': 'session/update',
-            'params': {
-              'update': {
-                'sessionUpdate': 'agent_message_chunk',
-                'content': {'type': 'text', 'text': '来自虚拟 Debian 容器 AGY ACP 的响应!'},
-              },
-            },
-          });
-          final promptDone = jsonEncode({
-            'jsonrpc': '2.0',
-            'id': 3,
-            'result': {'stopReason': 'end_turn'},
-          });
-          return ContainerExecResult(
-            exitCode: 0,
-            stdout: '$initLine\n$notifLine\n$promptDone\n',
-            stderr: '',
-            durationMs: 60,
-            backendUsed: 'test_proot',
-          );
-        }
-        return ContainerExecResult(
-          exitCode: 0,
-          stdout: 'proxy=${env['HTTP_PROXY'] ?? ''}',
-          stderr: '',
-          durationMs: 10,
-          backendUsed: 'test_proot',
-        );
-      };
+      DebianContainerService.testExecutorOverride =
+          (
+            cmd, {
+            env = const {},
+            timeout = const Duration(seconds: 60),
+            workingDir,
+          }) async {
+            commandsRun.add(cmd);
+            if (cmd.contains('antigravity.google/cli/install.sh') ||
+                cmd.contains('agy --version')) {
+              return const ContainerExecResult(
+                exitCode: 0,
+                stdout: 'agy 1.5.30',
+                stderr: '',
+                durationMs: 120,
+                backendUsed: 'test_proot',
+              );
+            }
+            if (cmd.contains('acp --help')) {
+              return const ContainerExecResult(
+                exitCode: 0,
+                stdout: 'Usage: agy acp --stdio',
+                stderr: '',
+                durationMs: 25,
+                backendUsed: 'test_proot',
+              );
+            }
+            if (cmd.contains('acp') && cmd.contains('--stdio')) {
+              final initLine = jsonEncode({
+                'jsonrpc': '2.0',
+                'id': 1,
+                'result': {'protocolVersion': 1},
+              });
+              final notifLine = jsonEncode({
+                'jsonrpc': '2.0',
+                'method': 'session/update',
+                'params': {
+                  'update': {
+                    'sessionUpdate': 'agent_message_chunk',
+                    'content': {
+                      'type': 'text',
+                      'text': '来自虚拟 Debian 容器 AGY ACP 的响应!',
+                    },
+                  },
+                },
+              });
+              final promptDone = jsonEncode({
+                'jsonrpc': '2.0',
+                'id': 3,
+                'result': {'stopReason': 'end_turn'},
+              });
+              return ContainerExecResult(
+                exitCode: 0,
+                stdout: '$initLine\n$notifLine\n$promptDone\n',
+                stderr: '',
+                durationMs: 60,
+                backendUsed: 'test_proot',
+              );
+            }
+            return ContainerExecResult(
+              exitCode: 0,
+              stdout: 'proxy=${env['HTTP_PROXY'] ?? ''}',
+              stderr: '',
+              durationMs: 10,
+              backendUsed: 'test_proot',
+            );
+          };
 
       await svc.setEnabled(true);
       await svc.setEnabled(true);
-      final rootBinDir = Directory('${svc.rootfsDir}${Platform.pathSeparator}etc')
-        ..createSync(recursive: true);
+      final rootBinDir = Directory(
+        '${svc.rootfsDir}${Platform.pathSeparator}etc',
+      )..createSync(recursive: true);
       File('${rootBinDir.path}${Platform.pathSeparator}os-release')
           .writeAsStringSync('ID=debian\n');
 
@@ -1054,26 +1171,22 @@ proxies:
       final fakeAssets = [
         {
           'name': 'mihomo-windows-amd64-v1.19.0.zip',
-          'browser_download_url':
-              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-windows-amd64-v1.19.0.zip',
+          'browser_download_url': 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-windows-amd64-v1.19.0.zip',
           'size': zipBytes.length,
         },
         {
           'name': 'mihomo-linux-amd64-v1.19.0.gz',
-          'browser_download_url':
-              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-linux-amd64-v1.19.0.gz',
+          'browser_download_url': 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-linux-amd64-v1.19.0.gz',
           'size': zipBytes.length,
         },
         {
           'name': 'mihomo-darwin-arm64-v1.19.0.gz',
-          'browser_download_url':
-              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-darwin-arm64-v1.19.0.gz',
+          'browser_download_url': 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-darwin-arm64-v1.19.0.gz',
           'size': zipBytes.length,
         },
         {
           'name': 'mihomo-android-arm64-v8-v1.19.0.gz',
-          'browser_download_url':
-              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-android-arm64-v8-v1.19.0.gz',
+          'browser_download_url': 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.0/mihomo-android-arm64-v8-v1.19.0.gz',
           'size': zipBytes.length,
         },
         {
@@ -1128,7 +1241,8 @@ proxies:
 
       final dl = await proxy.downloadCore(ProxyCoreKind.mihomo);
       expect(dl.ok, isTrue);
-      final installed = proxy.config.value.installedCores[ProxyCoreKind.mihomo.name];
+      final installed =
+          proxy.config.value.installedCores[ProxyCoreKind.mihomo.name];
       expect(installed, isNotNull);
       expect(File(installed!.binaryPath).existsSync(), isTrue);
 
@@ -1175,13 +1289,13 @@ proxies:
         await tester.binding.setSurfaceSize(const Size(1000, 820));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        DebianContainerService.testExecutorOverride = (
-          cmd, {
-          env = const {},
-          timeout = const Duration(seconds: 60),
-          workingDir,
-        }) async =>
-            const ContainerExecResult(
+        DebianContainerService.testExecutorOverride =
+            (
+              cmd, {
+              env = const {},
+              timeout = const Duration(seconds: 60),
+              workingDir,
+            }) async => const ContainerExecResult(
               exitCode: 0,
               stdout: 'ok',
               stderr: '',
@@ -1219,7 +1333,15 @@ proxies:
         await tester.pump();
         expect(bindBtn, findsOneWidget);
 
-        // Register Debian container ACP channel via button tap
+        // Uninstalled / disabled container should NOT bind blindly
+        final svc = DebianContainerService.instance;
+        final prevCfg = svc.config.value;
+        final prevLifecycle = svc.lifecycle.value;
+        addTearDown(() {
+          DebianContainerService.testExecutorOverride = null;
+          svc.config.value = prevCfg;
+          svc.lifecycle.value = prevLifecycle;
+        });
         await tester.ensureVisible(bindBtn);
         await tester.pump();
         final outlinedBtn = find.ancestor(
@@ -1230,12 +1352,47 @@ proxies:
           outlinedBtn.evaluate().isNotEmpty ? outlinedBtn : bindBtn,
         );
         await tester.pump();
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(
+          controller.channels.any((c) => c.id == 'ch_debian_container_acp'),
+          isFalse,
+          reason: 'Guard must reject binding when container is uninstalled/disabled',
+        );
+
+        // Once enabled & running with ACP available, tapping registers the channel
+        svc.config.value = prevCfg.copyWith(enabled: true);
+        svc.lifecycle.value = ContainerLifecycleState.running;
+        DebianContainerService.testExecutorOverride =
+            (
+              cmd, {
+              env = const {},
+              timeout = const Duration(seconds: 60),
+              workingDir,
+            }) async => const ContainerExecResult(
+              exitCode: 0,
+              stdout: 'agy acp --stdio',
+              stderr: '',
+              durationMs: 1,
+            );
+        await tester.pump();
+        await tester.ensureVisible(bindBtn);
+        await tester.pump();
+        await tester.tap(
+          outlinedBtn.evaluate().isNotEmpty ? outlinedBtn : bindBtn,
+        );
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
         await tester.pump(const Duration(milliseconds: 150));
         expect(
           controller.channels.any((c) => c.id == 'ch_debian_container_acp'),
           isTrue,
-          reason: 'isReady=${controller.isSubsystemReady.value}, channels=${controller.channels.map((e) => e.id).toList()}, btnRect=${tester.getRect(bindBtn)}',
+          reason:
+              'isReady=${controller.isSubsystemReady.value}, channels=${controller.channels.map((e) => e.id).toList()}, btnRect=${tester.getRect(bindBtn)}',
         );
 
         // Pump proxy tab directly to verify all 5 open-source cores & whitelist controls
@@ -1283,7 +1440,9 @@ proxies:
         final candidates = ustcCfg.resolveCandidateRootfsUrls();
         expect(candidates.length, greaterThanOrEqualTo(3));
         expect(
-          candidates.any((u) => u.contains('mirrors.tuna.tsinghua.edu.cn/lxc-images')),
+          candidates.any(
+            (u) => u.contains('mirrors.tuna.tsinghua.edu.cn/lxc-images'),
+          ),
           isTrue,
         );
         expect(
@@ -1305,23 +1464,23 @@ proxies:
         final seenUrls = <String>[];
         final mockDio = Dio()
           ..httpClientAdapter = _MockDioAdapter((opts) {
-          final url = opts.uri.toString();
-          seenUrls.add(url);
-          if (url.contains('tuna.tsinghua.edu.cn') && url.endsWith('/')) {
+            final url = opts.uri.toString();
+            seenUrls.add(url);
+            if (url.contains('tuna.tsinghua.edu.cn') && url.endsWith('/')) {
+              return ResponseBody.fromString('Not Found', 404);
+            }
+            if (url.contains('bfsu.edu.cn') && url.endsWith('/')) {
+              return ResponseBody.fromString(
+                '<html><body><a href="../">../</a>'
+                '<a href="20261211_05%3A24/">20261211_05:24/</a></body></html>',
+                200,
+                headers: {
+                  Headers.contentTypeHeader: ['text/html'],
+                },
+              );
+            }
             return ResponseBody.fromString('Not Found', 404);
-          }
-          if (url.contains('bfsu.edu.cn') && url.endsWith('/')) {
-            return ResponseBody.fromString(
-              '<html><body><a href="../">../</a>'
-              '<a href="20261211_05%3A24/">20261211_05:24/</a></body></html>',
-              200,
-              headers: {
-                Headers.contentTypeHeader: ['text/html'],
-              },
-            );
-          }
-          return ResponseBody.fromString('Not Found', 404);
-        });
+          });
         DebianContainerService.testDioOverride = mockDio;
         addTearDown(() async {
           DebianContainerService.testDioOverride = null;
@@ -1340,7 +1499,11 @@ proxies:
         expect(res.ok, isFalse);
         // %3A timestamp directory was parsed and fallback across mirrors triggered
         expect(
-          seenUrls.any((u) => u.contains('bfsu.edu.cn') && u.contains('20261211_05%3A24/rootfs.tar.xz')),
+          seenUrls.any(
+            (u) =>
+                u.contains('bfsu.edu.cn') &&
+                u.contains('20261211_05%3A24/rootfs.tar.xz'),
+          ),
           isTrue,
         );
         // Human-readable concise error without raw DioException developer-docs wall
@@ -1360,12 +1523,18 @@ proxies:
         expect(defCfg.controllerPort, 29090);
         expect(defCfg.dns.listenPort, 21053);
         expect(defCfg.isolationMode, ProxyIsolationMode.builtinIsolated);
-        expect(defCfg.effectiveIsolationMode, ProxyIsolationMode.builtinIsolated);
+        expect(
+          defCfg.effectiveIsolationMode,
+          ProxyIsolationMode.builtinIsolated,
+        );
         expect(defCfg.targetArch, ProxyTargetArch.auto);
         expect(defCfg.applyToMcp, isTrue);
 
         // Bind a loopback socket to simulate host proxy port collision
-        final occupier = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final occupier = await ServerSocket.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
         addTearDown(occupier.close);
         final proxy = AgentProxyService.instance;
         final prevCfg = proxy.config.value;
@@ -1388,7 +1557,8 @@ proxies:
         proxy.runtimeSocksPort.value = 27891;
         proxy.isRunning.value = true;
 
-        final containerEnv = DebianContainerService.instance.buildContainerEnv();
+        final containerEnv = DebianContainerService.instance
+            .buildContainerEnv();
         expect(containerEnv['HTTP_PROXY'], contains('127.0.0.1:27890'));
         expect(containerEnv['HTTPS_PROXY'], contains('127.0.0.1:27890'));
         expect(containerEnv['ALL_PROXY'], 'socks5://127.0.0.1:27891');
@@ -1402,7 +1572,10 @@ proxies:
       'Architecture asset matcher rejects APK/installers, separates Xray 64 vs arm64 & handles GitHub 403 HTML fallback',
       () async {
         expect(ProxyCoreKind.flclash.effectiveDownloadRepo, 'MetaCubeX/mihomo');
-        expect(ProxyCoreKind.nekobox.effectiveDownloadRepo, 'SagerNet/sing-box');
+        expect(
+          ProxyCoreKind.nekobox.effectiveDownloadRepo,
+          'SagerNet/sing-box',
+        );
 
         final mihomoAssets = [
           {
@@ -1411,11 +1584,13 @@ proxies:
           },
           {
             'name': 'mihomo-android-arm64-v8-v1.19.0.gz',
-            'browser_download_url': 'https://example.com/mihomo-android-arm64-v8-v1.19.0.gz',
+            'browser_download_url':
+                'https://example.com/mihomo-android-arm64-v8-v1.19.0.gz',
           },
           {
             'name': 'mihomo-windows-amd64-v1.19.0.zip',
-            'browser_download_url': 'https://example.com/mihomo-windows-amd64-v1.19.0.zip',
+            'browser_download_url':
+                'https://example.com/mihomo-windows-amd64-v1.19.0.zip',
           },
           {
             'name': 'mihomo-windows-amd64-v1.19.0-setup.exe',
@@ -1444,11 +1619,13 @@ proxies:
         final xrayAssets = [
           {
             'name': 'Xray-windows-64.zip.dgst',
-            'browser_download_url': 'https://example.com/Xray-windows-64.zip.dgst',
+            'browser_download_url':
+                'https://example.com/Xray-windows-64.zip.dgst',
           },
           {
             'name': 'Xray-windows-arm64-v8a.zip',
-            'browser_download_url': 'https://example.com/Xray-windows-arm64-v8a.zip',
+            'browser_download_url':
+                'https://example.com/Xray-windows-arm64-v8a.zip',
           },
           {
             'name': 'Xray-windows-64.zip',
@@ -1476,33 +1653,35 @@ proxies:
         final prevCfg = proxy.config.value;
         final mockDio = Dio()
           ..httpClientAdapter = _MockDioAdapter((opts) {
-          final u = opts.uri.toString();
-          if (u.contains('api.github.com/repos/MetaCubeX/mihomo/releases/latest')) {
-            return ResponseBody.fromString('rate limit exceeded', 403);
-          }
-          if (u.contains('github.com/MetaCubeX/mihomo/releases/latest')) {
-            return ResponseBody.fromString(
-              '<html><head><link rel="canonical" href="https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.10" /></head><body></body></html>',
-              200,
-              headers: {
-                Headers.contentTypeHeader: ['text/html'],
-              },
-            );
-          }
-          if (u.contains('/releases/expanded_assets/v1.19.10')) {
-            return ResponseBody.fromString(
-              '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-windows-arm64-v1.19.10.zip">win-arm64</a>'
-              '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-linux-arm64-v1.19.10.gz">linux-arm64</a>'
-              '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-darwin-arm64-v1.19.10.gz">darwin-arm64</a>'
-              '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-android-arm64-v8-v1.19.10.gz">android-arm64</a>',
-              200,
-              headers: {
-                Headers.contentTypeHeader: ['text/html'],
-              },
-            );
-          }
-          return ResponseBody.fromString('not found', 404);
-        });
+            final u = opts.uri.toString();
+            if (u.contains(
+              'api.github.com/repos/MetaCubeX/mihomo/releases/latest',
+            )) {
+              return ResponseBody.fromString('rate limit exceeded', 403);
+            }
+            if (u.contains('github.com/MetaCubeX/mihomo/releases/latest')) {
+              return ResponseBody.fromString(
+                '<html><head><link rel="canonical" href="https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.10" /></head><body></body></html>',
+                200,
+                headers: {
+                  Headers.contentTypeHeader: ['text/html'],
+                },
+              );
+            }
+            if (u.contains('/releases/expanded_assets/v1.19.10')) {
+              return ResponseBody.fromString(
+                '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-windows-arm64-v1.19.10.zip">win-arm64</a>'
+                '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-linux-arm64-v1.19.10.gz">linux-arm64</a>'
+                '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-darwin-arm64-v1.19.10.gz">darwin-arm64</a>'
+                '<a href="/MetaCubeX/mihomo/releases/download/v1.19.10/mihomo-android-arm64-v8-v1.19.10.gz">android-arm64</a>',
+                200,
+                headers: {
+                  Headers.contentTypeHeader: ['text/html'],
+                },
+              );
+            }
+            return ResponseBody.fromString('not found', 404);
+          });
         AgentProxyService.testDioOverride = mockDio;
         addTearDown(() async {
           AgentProxyService.testDioOverride = null;
@@ -1679,7 +1858,9 @@ proxies:
         final proxy = AgentProxyService.instance;
         final prevProxyCfg = proxy.config.value;
         addTearDown(() => proxy.updateConfig((_) => prevProxyCfg));
-        await proxy.updateConfig((_) => const AgentProxyConfig());
+        await tester.runAsync(
+          () => proxy.updateConfig((_) => const AgentProxyConfig()),
+        );
 
         final ctr = await tester.runAsync(() async {
           final c = Get.isRegistered<AiAgentController>()
@@ -1746,7 +1927,10 @@ proxies:
         );
         final roundTripCfg = ContainerConfig.fromJson(chrootCfg.toJson());
         expect(roundTripCfg.androidBackend, ContainerAndroidBackend.chroot);
-        expect(roundTripCfg.customRuriUrl, 'https://mirror.example.com/ruri.tar');
+        expect(
+          roundTripCfg.customRuriUrl,
+          'https://mirror.example.com/ruri.tar',
+        );
         expect(
           DebianContainerService.decodeWslBytesForTest([
             0xFF,
@@ -1913,13 +2097,11 @@ proxies:
         final mihomoAssets = [
           {
             'name': 'mihomo-darwin-amd64-v1-v1.19.34.gz',
-            'browser_download_url':
-                'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-darwin-amd64-v1-v1.19.34.gz',
+            'browser_download_url': 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-darwin-amd64-v1-v1.19.34.gz',
           },
           {
             'name': 'mihomo-windows-amd64-v1-v1.19.34.zip',
-            'browser_download_url':
-                'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-v1-v1.19.34.zip',
+            'browser_download_url': 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-v1-v1.19.34.zip',
           },
         ];
         final pickedWin = AgentProxyService.selectBestReleaseAsset(
@@ -1951,7 +2133,9 @@ proxies:
         expect(pickedMac?['name'], 'mihomo-darwin-amd64-v1-v1.19.34.gz');
 
         // Binary magic header validation detects foreign executables
-        final tmpBinDir = await Directory.systemTemp.createTemp('pili_bin_magic_');
+        final tmpBinDir = await Directory.systemTemp.createTemp(
+          'pili_bin_magic_',
+        );
         addTearDown(() => tmpBinDir.deleteSync(recursive: true));
         final sep = Platform.pathSeparator;
         final machOFile = File('${tmpBinDir.path}${sep}fake_macho.exe')
@@ -1962,7 +2146,10 @@ proxies:
           ..writeAsBytesSync([0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00]);
 
         if (Platform.isWindows) {
-          expect(AgentProxyService.validateHostBinaryFile(machOFile), isNotNull);
+          expect(
+            AgentProxyService.validateHostBinaryFile(machOFile),
+            isNotNull,
+          );
           expect(AgentProxyService.validateHostBinaryFile(elfFile), isNotNull);
           expect(AgentProxyService.validateHostBinaryFile(peFile), isNull);
         }
@@ -1976,13 +2163,13 @@ proxies:
           await container.updateConfig((_) => prevCfg);
         });
         await container.updateConfig((c) => c.copyWith(enabled: true));
-        DebianContainerService.testExecutorOverride = (
-          cmd, {
-          env = const {},
-          timeout = const Duration(seconds: 60),
-          workingDir,
-        }) async =>
-            const ContainerExecResult(
+        DebianContainerService.testExecutorOverride =
+            (
+              cmd, {
+              env = const {},
+              timeout = const Duration(seconds: 60),
+              workingDir,
+            }) async => const ContainerExecResult(
               exitCode: 0,
               stdout: 'ok',
               stderr: '',
@@ -2015,15 +2202,17 @@ proxies:
             activeNodeId: liveNodes.first.id,
           ),
         );
-        final mihomoYaml = proxy.generateCoreConfigContent(ProxyCoreKind.mihomo);
+        final mihomoYaml = proxy.generateCoreConfigContent(
+          ProxyCoreKind.mihomo,
+        );
         expect(mihomoYaml, isNot(contains('global-client-fingerprint:')));
         expect(mihomoYaml, contains('https://dns.alidns.com/dns-query#DIRECT'));
         expect(mihomoYaml, contains('headers: {Host: "origin.example.com"}'));
         expect(mihomoYaml, contains('DOMAIN,dns.alidns.com,DIRECT'));
 
-        final sbJson =
-            jsonDecode(proxy.generateCoreConfigContent(ProxyCoreKind.singBox))
-                as Map<String, dynamic>;
+        final sbJson = jsonDecode(
+          proxy.generateCoreConfigContent(ProxyCoreKind.singBox),
+        ) as Map<String, dynamic>;
         final sbDns = sbJson['dns'] as Map<String, dynamic>;
         expect(sbDns.containsKey('independent_cache'), isFalse);
         final sbServers = (sbDns['servers'] as List).whereType<Map>().toList();
@@ -2033,7 +2222,9 @@ proxies:
         final wsOut = outs.firstWhere((o) => o['tag'] == 'WS-Header');
         expect((wsOut['tls'] as Map)['enabled'], isTrue);
         expect((wsOut['tls'] as Map)['utls'], isA<Map>());
-        expect((wsOut['transport'] as Map)['headers'], {'Host': 'origin.example.com'});
+        expect((wsOut['transport'] as Map)['headers'], {
+          'Host': 'origin.example.com',
+        });
         final hyOut = outs.firstWhere((o) => o['tag'] == 'Hy2-Self');
         expect((hyOut['tls'] as Map)['insecure'], isTrue);
         expect((hyOut['tls'] as Map).containsKey('utls'), isFalse);

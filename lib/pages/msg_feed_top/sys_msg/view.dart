@@ -1,7 +1,4 @@
-import 'package:PiliPlus/common/skeleton/msg_feed_sys_msg_.dart';
-import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
-import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -12,12 +9,14 @@ import 'package:PiliPlus/models_new/msg/msg_sys/data.dart';
 import 'package:PiliPlus/pages/msg_feed_top/sys_msg/controller.dart';
 import 'package:PiliPlus/pages/msg_feed_top/widgets/embedded_msg_pane_header.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/app_theme_icons.dart';
+import 'package:PiliPlus/utils/design_style.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:material_ui/material_ui.dart' hide ListTile;
+import 'package:material_ui/material_ui.dart';
 
 class SysMsgPage extends StatefulWidget {
   const SysMsgPage({super.key, this.embedded = false});
@@ -44,62 +43,90 @@ class _SysMsgPageState extends State<SysMsgPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesign.of(context);
+    final actions = <Widget>[
+      DesignIconTile(
+        tooltip: '刷新',
+        onTap: _sysMsgController.onRefresh,
+        icon: DesignThemeIcon(
+          role: AppIconRole.refresh,
+          size: 19,
+          color: cs.onSurfaceVariant,
+        ),
+      ),
+    ];
     final body = refreshIndicator(
       onRefresh: _sysMsgController.onRefresh,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(
-              bottom: widget.embedded
-                  ? 24
-                  : MediaQuery.viewPaddingOf(context).bottom + 100,
-            ),
-            sliver: Obx(
-              () => _buildBody(theme, _sysMsgController.loadingState.value),
-            ),
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final pad = msgFeedHorizontalPadding(
+                constraints.crossAxisExtent,
+                top: 14,
+                bottom: widget.embedded
+                    ? 28
+                    : MediaQuery.viewPaddingOf(context).bottom + 100,
+              );
+              return SliverPadding(
+                padding: pad,
+                sliver: Obx(
+                  () => _buildBody(
+                    theme,
+                    cs,
+                    tokens,
+                    _sysMsgController.loadingState.value,
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
     );
     if (widget.embedded) {
-      return EmbeddedMsgPaneShell(
-        title: const Text('系统通知'),
-        maxBodyWidth: 880,
-        child: body,
-      );
+      return Obx(() {
+        final state = _sysMsgController.loadingState.value;
+        final count = state is Success<List<MsgSysItem>?>
+            ? (state.response?.length ?? 0)
+            : null;
+        final hint = PlatformUtils.isMobile ? '长按可删除' : '右键或长按可删除';
+        return EmbeddedMsgPaneShell(
+          title: const Text('系统通知'),
+          subtitle: count == null ? '加载系统通知中...' : '已加载 $count 条 · $hint',
+          leadingIcon: const DesignThemeIcon(role: AppIconRole.notifications),
+          actions: actions,
+          child: body,
+        );
+      });
     }
     return SimpleScaffold(
-      appBar: AppBar(title: const Text('系统通知')),
-      body: constrainWideMsgBody(context, body),
+      appBar: AppBar(
+        title: const Text('系统通知'),
+        actions: [...actions, const SizedBox(width: 8)],
+      ),
+      body: body,
     );
   }
 
   Widget _buildBody(
     ThemeData theme,
+    ColorScheme cs,
+    AppDesignTokens tokens,
     LoadingState<List<MsgSysItem>?> loadingState,
   ) {
     switch (loadingState) {
       case Loading():
-        return const SliverSafeArea(
-          top: false,
-          bottom: false,
-          sliver: SliverPrototypeExtentList(
-            prototypeItem: MsgFeedSysMsgSkeleton(),
-            delegate: SliverSingleChildDelegate(
-              count: 12,
-              child: MsgFeedSysMsgSkeleton(),
-            ),
-          ),
+        return SliverList.separated(
+          itemCount: 8,
+          itemBuilder: (_, _) =>
+              const MsgFeedCardSkeleton(showAvatar: false, lines: 3),
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
         );
       case Success(:final response):
         if (response != null && response.isNotEmpty) {
-          final divider = Divider(
-            indent: 72,
-            endIndent: 20,
-            height: 6,
-            color: Colors.grey.withValues(alpha: 0.1),
-          );
           return SliverList.separated(
             itemCount: response.length,
             itemBuilder: (context, int index) {
@@ -112,45 +139,83 @@ class _SysMsgPageState extends State<SysMsgPage> {
                 title: const Text('确定删除该通知?'),
                 onConfirm: () => _sysMsgController.onRemove(item.id, index),
               );
-              return ListTile(
-                safeArea: true,
+              return MsgFeedCard(
                 onLongPress: onLongPress,
                 onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-                title: Text(
-                  "${item.title}",
-                  style: theme.textTheme.titleMedium,
-                ),
-                subtitle: Column(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SizedBox(height: 4),
-                    Text.rich(
-                      _buildContent(theme, item.content ?? ''),
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.85,
+                    Container(
+                      width: 38,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: ShapeDecoration(
+                        color: cs.primaryContainer.withValues(
+                          alpha: tokens.isFluent ? 0.55 : 0.72,
+                        ),
+                        shape: tokens.cardShape(
+                          radius: tokens.controlRadius,
+                          borderColor: tokens.isFluent
+                              ? cs.primary.withValues(alpha: 0.22)
+                              : Colors.transparent,
                         ),
                       ),
+                      child: DesignThemeIcon(
+                        role: AppIconRole.notifications,
+                        size: 18,
+                        color: cs.primary,
+                      ),
                     ),
-                    const SizedBox(height: 5),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        "${item.timeAt}",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium!.copyWith(
-                          fontSize: 13,
-                          color: theme.colorScheme.outline,
-                        ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  item.title ?? '系统通知',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: cs.onSurface,
+                                  ),
+                                ),
+                              ),
+                              if (item.timeAt?.isNotEmpty == true) ...[
+                                const SizedBox(width: 12),
+                                Text(
+                                  item.timeAt!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant.withValues(
+                                      alpha: 0.78,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text.rich(
+                            _buildContent(theme, item.content ?? ''),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.56,
+                              color: cs.onSurface.withValues(alpha: 0.86),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               );
             },
-            separatorBuilder: (context, index) => divider,
+            separatorBuilder: (context, index) => const SizedBox(height: 10),
           );
         }
         return HttpError(onReload: _sysMsgController.onReload);
@@ -164,6 +229,10 @@ class _SysMsgPageState extends State<SysMsgPage> {
 
   InlineSpan _buildContent(ThemeData theme, String content) {
     final List<InlineSpan> spanChildren = <InlineSpan>[];
+    final linkStyle = TextStyle(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w500,
+    );
     content.splitMapJoin(
       _urlRegExp,
       onMatch: (Match match) {
@@ -174,7 +243,7 @@ class _SysMsgPageState extends State<SysMsgPage> {
             spanChildren.add(
               TextSpan(
                 text: match[1],
-                style: TextStyle(color: theme.colorScheme.primary),
+                style: linkStyle,
                 recognizer: NoDeadlineTapGestureRecognizer()
                   ..onTap = () {
                     try {
@@ -205,7 +274,7 @@ class _SysMsgPageState extends State<SysMsgPage> {
               ..add(
                 TextSpan(
                   text: match[3],
-                  style: TextStyle(color: theme.colorScheme.primary),
+                  style: linkStyle,
                   recognizer: NoDeadlineTapGestureRecognizer()
                     ..onTap = () {
                       PiliScheme.videoPush(validAv, validBv);
@@ -218,13 +287,13 @@ class _SysMsgPageState extends State<SysMsgPage> {
           }
         } else if (matchStr.startsWith('（')) {
           try {
-            final dynId = match[4]!; // check dynId
+            final dynId = match[4]!;
             spanChildren
               ..add(const TextSpan(text: '（'))
               ..add(
                 TextSpan(
                   text: '查看动态',
-                  style: TextStyle(color: theme.colorScheme.primary),
+                  style: linkStyle,
                   recognizer: NoDeadlineTapGestureRecognizer()
                     ..onTap = () {
                       PageUtils.pushDynFromId(id: dynId).catchError(
@@ -241,7 +310,7 @@ class _SysMsgPageState extends State<SysMsgPage> {
           spanChildren.add(
             TextSpan(
               text: '\u{1F517}网页链接',
-              style: TextStyle(color: theme.colorScheme.primary),
+              style: linkStyle,
               recognizer: NoDeadlineTapGestureRecognizer()
                 ..onTap = () {
                   PiliScheme.routePushFromUrl(matchStr);

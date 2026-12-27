@@ -79,6 +79,12 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
     if (!widget.controller.isSubsystemReady.value) {
       await widget.controller.ensureReady();
     }
+    final probe = await _svc.probeAntigravityAcp();
+    if (!mounted) return;
+    if (!probe.available) {
+      SmartDialog.showToast('无法连接容器内的 AGY：${probe.detail}');
+      return;
+    }
     const channelId = 'ch_debian_container_acp';
     const modelId = 'acp-default';
     final channel = AgentChannel(
@@ -87,7 +93,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
       kind: AgentChannelKind.agyAcp,
       enabled: true,
       acpWorkingDir: 'container://${_svc.config.value.workingDir}',
-      acpDangerouslySkipPermissions: true,
+      acpDangerouslySkipPermissions: false,
       timeoutSeconds: 180,
       models: const [
         AgentModelProfile(
@@ -97,7 +103,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
           supportsTools: true,
           supportsVision: false,
           acpCommand: 'agy',
-          acpArgs: ['acp', '--stdio'],
+          acpArgs: [],
         ),
       ],
     );
@@ -328,6 +334,60 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
     final cs = theme.colorScheme;
     final tokens = AppDesign.of(context);
     final hPad = widget.isDesktop ? 22.0 : 14.0;
+    if (!_svc.supportsLocalRuntime) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: DesignSurfaceCard(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    alignment: Alignment.center,
+                    decoration: ShapeDecoration(
+                      color: cs.primaryContainer.withValues(alpha: 0.7),
+                      shape: tokens.cardShape(
+                        radius: tokens.cardRadius,
+                        borderColor: tokens.isFluent
+                            ? cs.primary.withValues(alpha: 0.24)
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: DesignThemeIcon(
+                      role: AppIconRole.terminal,
+                      size: 26,
+                      color: cs.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '当前平台暂未集成 Debian 运行时',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '当前平台未集成 Debian 运行时。可继续使用文件工作区，或连接外部 Linux 环境。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      height: 1.5,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Obx(() {
       final cfg = _svc.config.value;
@@ -350,7 +410,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
             color: tokens.cardColor,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(tokens.cardRadius),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: 0.45),
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -378,7 +440,7 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '默认关闭、按需下载 · Android (PRoot / Chroot / Ruri) / iOS 沙盒 / Desktop WSL',
+                              '按需下载 · Android 支持 PRoot、Chroot 和 Ruri，Windows 使用 WSL，Linux 使用 PRoot',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: cs.onSurfaceVariant,
                               ),
@@ -429,7 +491,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                             icon: Icons.layers_outlined,
                             size: 16,
                           ),
-                          label: Text('${cap.platformName} · ${cap.backendKind}'),
+                          label: Text(
+                            '${cap.platformName} · ${cap.backendKind}',
+                          ),
                         ),
                       if (Platform.isAndroid && cap != null)
                         Chip(
@@ -440,7 +504,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                             size: 16,
                           ),
                           label: Text(
-                            cap.rootAvailable ? 'Root (su) 已授权' : '无 Root（PRoot 模式）',
+                            cap.rootAvailable
+                                ? 'Root (su) 已授权'
+                                : '无 Root（PRoot 模式）',
                           ),
                         ),
                     ],
@@ -562,7 +628,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
             color: tokens.cardColor,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(tokens.cardRadius),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: 0.45),
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -701,41 +769,42 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                       if (Platform.isAndroid)
                         SizedBox(
                           width: widget.isDesktop ? 260 : double.infinity,
-                          child: DropdownButtonFormField<ContainerAndroidBackend>(
-                            isExpanded: true,
-                            initialValue: cfg.androidBackend,
-                            decoration: const InputDecoration(
-                              labelText: 'Android 容器方案',
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 12,
-                              ),
-                              border: OutlineInputBorder(),
-                            ),
-                            items: ContainerAndroidBackend.values
-                                .map(
-                                  (b) => DropdownMenuItem(
-                                    value: b,
-                                    child: Text(
-                                      b.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                          child:
+                              DropdownButtonFormField<ContainerAndroidBackend>(
+                                isExpanded: true,
+                                initialValue: cfg.androidBackend,
+                                decoration: const InputDecoration(
+                                  labelText: 'Android 容器方案',
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 12,
                                   ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                unawaited(() async {
-                                  await _svc.updateConfig(
-                                    (c) => c.copyWith(androidBackend: v),
-                                  );
-                                  await _svc.probeHostCapabilities();
-                                }());
-                              }
-                            },
-                          ),
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: ContainerAndroidBackend.values
+                                    .map(
+                                      (b) => DropdownMenuItem(
+                                        value: b,
+                                        child: Text(
+                                          b.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    unawaited(() async {
+                                      await _svc.updateConfig(
+                                        (c) => c.copyWith(androidBackend: v),
+                                      );
+                                      await _svc.probeHostCapabilities();
+                                    }());
+                                  }
+                                },
+                              ),
                         ),
                     ],
                   ),
@@ -775,7 +844,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: tokens.elevatedFillColor.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(tokens.controlRadius),
+                        borderRadius: BorderRadius.circular(
+                          tokens.controlRadius,
+                        ),
                         border: Border.all(color: tokens.hairlineColor),
                       ),
                       child: Column(
@@ -826,7 +897,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                               ),
                               if (cap?.rootfsInstalled == true)
                                 FilledButton.tonalIcon(
-                                  onPressed: isBusy ? null : _moveWslDistroDialog,
+                                  onPressed: isBusy
+                                      ? null
+                                      : _moveWslDistroDialog,
                                   icon: const DesignThemeIcon(
                                     role: AppIconRole.swap,
                                     size: 15,
@@ -839,7 +912,8 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                                       ? null
                                       : () async {
                                           await _svc.updateConfig(
-                                            (c) => c.copyWith(wslInstallPath: ''),
+                                            (c) =>
+                                                c.copyWith(wslInstallPath: ''),
                                           );
                                           await _svc.probeHostCapabilities();
                                         },
@@ -886,7 +960,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
             color: tokens.cardColor,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(tokens.cardRadius),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: 0.45),
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -918,96 +994,106 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '通过官方原生安装器 (${r'antigravity.google/cli/install.sh'}) 与直连 Manifest 自动安装/更新 `/usr/local/bin/agy`，并写入 `~/.config/agy/config.json`，配置后移动端与桌面端均可直连 `agy acp --stdio`。',
+                    '在 Debian 中安装 Antigravity CLI 并检查 ACP 支持。首次使用前，请在容器终端运行 agy 完成登录。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: cs.onSurfaceVariant,
                     ),
                   ),
                   if (_acpProbeSummary != null) ...[
                     if (Platform.isWindows) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: tokens.elevatedFillColor.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(tokens.controlRadius),
-                        border: Border.all(color: tokens.hairlineColor),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              DesignThemeIcon(
-                                role: AppIconRole.folder,
-                                size: 15,
-                                color: cs.primary,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Windows WSL 安装与存储目录',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: tokens.elevatedFillColor.withValues(
+                            alpha: 0.7,
                           ),
-                          const SizedBox(height: 4),
-                          SelectableText(
-                            cap?.rootfsPath.isNotEmpty == true
-                                ? cap!.rootfsPath
-                                : _svc.resolveWslDistroDirFor(
-                                    cfg,
-                                    cfg.wslDistroName,
-                                  ),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontFamily: 'monospace',
-                              fontSize: 11.5,
-                              color: cs.onSurfaceVariant,
-                            ),
+                          borderRadius: BorderRadius.circular(
+                            tokens.controlRadius,
                           ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: isBusy ? null : _pickWslInstallPath,
-                                icon: const DesignThemeIcon(
+                          border: Border.all(color: tokens.hairlineColor),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                DesignThemeIcon(
                                   role: AppIconRole.folder,
                                   size: 15,
+                                  color: cs.primary,
                                 ),
-                                label: const Text('指定新安装目录'),
-                              ),
-                              if (cap?.rootfsInstalled == true)
-                                FilledButton.tonalIcon(
-                                  onPressed: isBusy ? null : _moveWslDistroDialog,
-                                  icon: const DesignThemeIcon(
-                                    role: AppIconRole.swap,
-                                    size: 15,
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Windows WSL 安装与存储目录',
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
                                   ),
-                                  label: const Text('迁移 WSL 到其他位置'),
                                 ),
-                              if (cfg.wslInstallPath.isNotEmpty)
-                                TextButton(
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            SelectableText(
+                              cap?.rootfsPath.isNotEmpty == true
+                                  ? cap!.rootfsPath
+                                  : _svc.resolveWslDistroDirFor(
+                                      cfg,
+                                      cfg.wslDistroName,
+                                    ),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontFamily: 'monospace',
+                                fontSize: 11.5,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton.icon(
                                   onPressed: isBusy
                                       ? null
-                                      : () async {
-                                          await _svc.updateConfig(
-                                            (c) => c.copyWith(wslInstallPath: ''),
-                                          );
-                                          await _svc.probeHostCapabilities();
-                                        },
-                                  child: const Text('恢复默认路径'),
+                                      : _pickWslInstallPath,
+                                  icon: const DesignThemeIcon(
+                                    role: AppIconRole.folder,
+                                    size: 15,
+                                  ),
+                                  label: const Text('指定新安装目录'),
                                 ),
-                            ],
-                          ),
-                        ],
+                                if (cap?.rootfsInstalled == true)
+                                  FilledButton.tonalIcon(
+                                    onPressed: isBusy
+                                        ? null
+                                        : _moveWslDistroDialog,
+                                    icon: const DesignThemeIcon(
+                                      role: AppIconRole.swap,
+                                      size: 15,
+                                    ),
+                                    label: const Text('迁移 WSL 到其他位置'),
+                                  ),
+                                if (cfg.wslInstallPath.isNotEmpty)
+                                  TextButton(
+                                    onPressed: isBusy
+                                        ? null
+                                        : () async {
+                                            await _svc.updateConfig(
+                                              (c) => c.copyWith(
+                                                wslInstallPath: '',
+                                              ),
+                                            );
+                                            await _svc.probeHostCapabilities();
+                                          },
+                                    child: const Text('恢复默认路径'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
+                    ],
+                    const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
@@ -1079,7 +1165,9 @@ class _AgentLinuxContainerTabState extends State<AgentLinuxContainerTab> {
             color: tokens.cardColor,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(tokens.cardRadius),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.45)),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: 0.45),
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),

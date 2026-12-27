@@ -1,4 +1,4 @@
-import 'dart:io' show Directory, File, Platform;
+import 'dart:io' show Directory, File, FileSystemException, Platform;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:PiliPlus/common/constants.dart';
@@ -46,131 +46,116 @@ abstract final class StorageUtils {
     final videoM4s = File(p.join(videoDir, PathUtils.videoNameType2));
     final audioM4s = File(p.join(videoDir, PathUtils.audioNameType2));
     final videoMp4 = File(p.join(videoDir, PathUtils.videoNameType1));
-    final blvFiles = videoDirObj
-        .listSync()
-        .whereType<File>()
-        .where(
-          (f) =>
-              f.path.toLowerCase().endsWith('.blv') ||
-              f.path.toLowerCase().endsWith('.mp4'),
-        )
-        .toList();
-
-    final hasMergedMp4 = videoMp4.existsSync() && videoMp4.lengthSync() > 0;
     final hasVideoM4s = videoM4s.existsSync() && videoM4s.lengthSync() > 0;
     final hasAudioM4s = audioM4s.existsSync() && audioM4s.lengthSync() > 0;
-
-    if (!hasMergedMp4 && !hasVideoM4s && blvFiles.isEmpty) {
-      SmartDialog.showToast('未找到缓存媒体文件');
+    final hasMp4 = videoMp4.existsSync() && videoMp4.lengthSync() > 0;
+    if (!entry.isCompleted ||
+        (hasVideoM4s &&
+            (entry.hasDashAudio || audioM4s.existsSync()) &&
+            !hasAudioM4s)) {
+      SmartDialog.showToast('缓存不完整，请完成下载后再导出');
       return;
     }
-
     final sanitizedTitle = entry.showTitle
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
         .trim();
     final defaultFileName =
         '${sanitizedTitle.isEmpty ? 'video_${entry.cid}' : sanitizedTitle}.mp4';
 
-    // 先由用户确认导出路径，再进入可一键挂起后台的音视频合并与写入流程
-    Uri? targetSaveUri;
-    if (!Platform.isIOS) {
-      try {
-        targetSaveUri = await FilePicker.saveFile(
-          dialogTitle: '选择导出路径',
-          fileName: defaultFileName,
-          type: FileType.custom,
-          allowedExtensions: ['mp4'],
-          bytes: Uint8List(0),
-        );
-      } catch (_) {
-        targetSaveUri = null;
-      }
-      if (targetSaveUri == null) {
-        SmartDialog.showToast('已取消导出');
-        return;
-      }
-    }
-
     try {
+      final destination = PlatformUtils.isDesktop
+          ? await FilePicker.pickDirectory(dialogTitle: '选择视频导出目录')
+          : null;
+      if (PlatformUtils.isDesktop && destination == null) return;
       final resultMsg = await BackgroundTaskService.to
           .showSuspendableProgressDialog<String>(
-        title: '导出视频 · ${entry.showTitle}',
-        subtitle: defaultFileName,
-        kind: BackgroundTaskKind.exportVideo,
-        initialProgress: 0.1,
-        initialDetail: '准备导出缓存介质...',
-        returnRoute: '/download',
-        cancellable: false,
-        task: (ctx) async {
-          File sourceMp4 = videoMp4;
-          if (!hasMergedMp4) {
-            if (hasVideoM4s) {
-              ctx.update(progress: 0.25, detailText: '正在合并音视频轨道...');
-              final muxed = await Mp4Muxer.muxToMp4(
-                videoM4sPath: videoM4s.path,
-                audioM4sPath: hasAudioM4s ? audioM4s.path : null,
-                outputMp4Path: videoMp4.path,
-              );
-              if (muxed && videoMp4.existsSync() && videoMp4.lengthSync() > 0) {
-                sourceMp4 = videoMp4;
-              } else {
-                sourceMp4 = videoM4s;
+            title: '导出视频 · ${entry.showTitle}',
+            subtitle: defaultFileName,
+            kind: BackgroundTaskKind.exportVideo,
+            initialProgress: 0.1,
+            initialDetail: '准备导出缓存介质...',
+            returnRoute: '/download',
+            cancellable: false,
+            task: (ctx) async {
+              // The dialog may be dismissed while the background copy is active.
+              Directory? staging;
+              try {
+                File sourceMp4;
+                if (hasVideoM4s) {
+                  // Older builds saved a video-only fallback to 0.mp4 even with a separate audio track.
+                  ctx.update(progress: 0.25, detailText: '正在合并音视频轨道…');
+                  staging = await Directory.systemTemp.createTemp(
+                    'piliplus-export-',
+                  );
+                  sourceMp4 = File(p.join(staging.path, 'export.mp4'));
+                  final ok = await Mp4Muxer.muxToMp4(
+                    videoM4sPath: videoM4s.path,
+                    audioM4sPath: hasAudioM4s ? audioM4s.path : null,
+                    outputMp4Path: sourceMp4.path,
+                  );
+                  if (!ok)
+                    throw StateError(
+                      PlatformUtils.isDesktop
+                          ? '音视频合并失败，请检查 FFmpeg 和缓存文件'
+                          : '系统无法合并此格式的音视频轨道',
+                    );
+                } else if (hasMp4) {
+                  sourceMp4 = videoMp4;
+                } else {
+                  final candidates = videoDirObj
+                      .listSync(followLinks: false)
+                      .whereType<File>()
+                      .where(
+                        (f) =>
+                            p.extension(f.path).toLowerCase() == '.mp4' &&
+                            f.lengthSync() > 0,
+                      )
+                      .toList();
+                  if (candidates.length != 1)
+                    throw StateError('未找到完整 MP4，暂不支持分段 BLV 导出');
+                  sourceMp4 = candidates.single;
+                }
+                ctx.update(progress: 0.65, detailText: '正在写入目标文件…');
+                if (Platform.isIOS) {
+                  final saveResult = await SaverGallery.saveFile(
+                    filePath: sourceMp4.path,
+                    fileName: defaultFileName,
+                    albumPath: Constants.appName,
+                    skipIfExists: false,
+                  );
+                  if (saveResult.isSuccess) {
+                    return '已导出至系统相册';
+                  }
+                  throw Exception(saveResult.errorMessage ?? '未知错误');
+                }
+
+                if (Platform.isAndroid) {
+                  final saveUri = await Mp4Muxer.chooseAndroidDestination(
+                    defaultFileName,
+                  );
+                  if (saveUri == null) return '已取消导出';
+                  final ok = await Mp4Muxer.copyFileToContentUri(
+                    sourcePath: sourceMp4.path,
+                    contentUri: saveUri.toString(),
+                  );
+                  if (!ok) throw const FileSystemException('无法写入所选位置');
+                  return '导出成功';
+                }
+                final result = await Mp4Muxer.copyToDirectory(
+                  sourceMp4,
+                  Directory.fromUri(destination!),
+                  defaultFileName,
+                );
+                return '已导出：${p.basename(result.path)}';
+              } finally {
+                try {
+                  await staging?.delete(recursive: true);
+                } on FileSystemException {
+                  /* Best effort. */
+                }
               }
-            } else if (blvFiles.isNotEmpty) {
-              sourceMp4 = blvFiles.first;
-            }
-          }
-
-          ctx.update(progress: 0.65, detailText: '正在写入目标文件...');
-
-          if (Platform.isIOS) {
-            final saveResult = await SaverGallery.saveFile(
-              filePath: sourceMp4.path,
-              fileName: defaultFileName,
-              albumPath: Constants.appName,
-              skipIfExists: false,
-            );
-            if (saveResult.isSuccess) {
-              return '已导出至系统相册';
-            }
-            throw Exception(saveResult.errorMessage ?? '未知错误');
-          }
-
-          if (Platform.isAndroid) {
-            final saveUri = targetSaveUri!;
-            bool exported = false;
-            if (saveUri.scheme == 'content') {
-              exported = await Mp4Muxer.copyFileToContentUri(
-                sourcePath: sourceMp4.path,
-                contentUri: saveUri.toString(),
-              );
-            } else if (saveUri.scheme == 'file' || saveUri.scheme.isEmpty) {
-              final targetPath = saveUri.toFilePath();
-              await sourceMp4.copy(targetPath);
-              exported = File(targetPath).existsSync() &&
-                  File(targetPath).lengthSync() > 0;
-            }
-            if (exported) {
-              return '导出成功';
-            }
-            ctx.update(progress: 0.85, detailText: '正在写入系统相册...');
-            final galleryRes = await SaverGallery.saveFile(
-              filePath: sourceMp4.path,
-              fileName: defaultFileName,
-              albumPath: 'Movies/${Constants.appName}',
-              skipIfExists: false,
-            );
-            if (galleryRes.isSuccess) {
-              return '已导出至相册 Movies/${Constants.appName}';
-            }
-            throw Exception(galleryRes.errorMessage ?? '写入失败');
-          }
-
-          final outPath = targetSaveUri!.toFilePath();
-          await sourceMp4.copy(outPath);
-          return '导出成功';
-        },
-      );
+            },
+          );
       if (resultMsg != null) {
         SmartDialog.showToast(resultMsg);
       }

@@ -41,10 +41,12 @@ class VideoCardV extends StatelessWidget {
         PageUtils.viewPgc(epId: videoItem.param!);
         break;
       case 'av':
-        var bvid = videoItem.bvid ??
+        var bvid =
+            videoItem.bvid ??
             (videoItem.aid != null ? IdUtils.av2bv(videoItem.aid!) : null);
-        var cid =
-            (videoItem.cid != null && videoItem.cid != 0) ? videoItem.cid : null;
+        var cid = (videoItem.cid != null && videoItem.cid != 0)
+            ? videoItem.cid
+            : null;
         bool isVertical = false;
         Dimension? dimension;
         if (videoItem is RcmdVideoItemAppModel) {
@@ -103,21 +105,27 @@ class VideoCardV extends StatelessWidget {
     );
     final tokens = AppDesign.of(context);
     final double cardR = tokens.isFluent ? 8.0 : (tokens.isMiuix ? 18.0 : 12.0);
-    final double coverR = tokens.isFluent ? 6.0 : (tokens.isMiuix ? 14.0 : 12.0);
+    final double coverR = tokens.isFluent
+        ? 6.0
+        : (tokens.isMiuix ? 14.0 : 12.0);
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Card(
           elevation: tokens.isMaterial ? null : 0,
           color: tokens.isMaterial ? null : tokens.cardColor,
-          shape: tokens.isMaterial
-              ? null
-              : tokens.cardShape(radius: cardR),
+          shape: tokens.isMaterial ? null : tokens.cardShape(radius: cardR),
           clipBehavior: Clip.antiAlias,
           child: DesignInteractive(
             onTap: onPushDetail,
             onLongPress: onLongPress,
-            onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
+            onSecondaryTap: PlatformUtils.isMobile
+                ? null
+                : () => PageUtils.showVideoContextMenu(
+                    context,
+                    videoItem,
+                    onSaveCover: onLongPress,
+                  ),
             borderRadius: BorderRadius.all(Radius.circular(cardR)),
             child: Column(
               crossAxisAlignment: .start,

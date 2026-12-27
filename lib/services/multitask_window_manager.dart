@@ -397,6 +397,11 @@ class MultitaskWindowManager extends GetxService {
   final RxnString adoptedVideoTaskId = RxnString();
   final RxMap<String, PlPlayerController> adoptedPlayers =
       <String, PlPlayerController>{}.obs;
+  // A window transition is a transaction.  The old implementation allowed a
+  // second tap to retain/detach the same player while the first transition was
+  // still popping the route, which is the source of most "stuck" mini windows.
+  bool _windowTransitionBusy = false;
+  int _systemPipRequest = 0;
   PlPlayerController? getAdoptedPlayer(String winId) {
     final p = adoptedPlayers[winId];
     if (p != null) return p;
@@ -922,8 +927,8 @@ class MultitaskWindowManager extends GetxService {
     final resolvedParams = (parameters != null && parameters.isNotEmpty)
         ? Map<String, String>.from(parameters)
         : (uri != null && uri.queryParameters.isNotEmpty
-            ? Map<String, String>.from(uri.queryParameters)
-            : null);
+              ? Map<String, String>.from(uri.queryParameters)
+              : null);
     final meta = describeRoute(
       clean,
       parameters: resolvedParams,
@@ -933,8 +938,10 @@ class MultitaskWindowManager extends GetxService {
         ? ''
         : resolvedParams.entries.map((e) => '${e.key}=${e.value}').join('&');
     final mediaKey = switch ((clean, normalizedArgs)) {
-      ('/videoV' || '/story', {'aid': final int aid, 'cid': final int cid}) => '$aid/$cid',
-      ('/videoV', {'bvid': final String bvid, 'cid': final int cid}) => '$bvid/$cid',
+      ('/videoV' || '/story', {'aid': final int aid, 'cid': final int cid}) =>
+        '$aid/$cid',
+      ('/videoV', {'bvid': final String bvid, 'cid': final int cid}) =>
+        '$bvid/$cid',
       ('/videoV', {'bvid': final String bvid}) => bvid,
       ('/liveRoom', final int room) => '$room',
       (_, {'aid': final int aid, 'cid': final int cid}) => '$aid/$cid',
@@ -1010,22 +1017,20 @@ class MultitaskWindowManager extends GetxService {
     Map<String, String>? returnParameters,
     VoidCallback? onReturn,
     bool showToast = true,
-  }) =>
-      BackgroundTaskService.to.suspendTask(
-        id,
-        returnRoute: returnRoute,
-        returnArguments: returnArguments,
-        returnParameters: returnParameters,
-        onReturn: onReturn,
-        showToast: showToast,
-      );
+  }) => BackgroundTaskService.to.suspendTask(
+    id,
+    returnRoute: returnRoute,
+    returnArguments: returnArguments,
+    returnParameters: returnParameters,
+    onReturn: onReturn,
+    showToast: showToast,
+  );
 
   /// 从悬浮面板返回后台任务的来源页面。
   Future<void> openBackgroundTaskReturnPage(
     BackgroundTaskEntry entry, {
     BuildContext? context,
-  }) =>
-      BackgroundTaskService.to.openTaskOrigin(entry, context: context);
+  }) => BackgroundTaskService.to.openTaskOrigin(entry, context: context);
 
   /// 一键全屏切换回已暂存的任务页面
   Future<void> restoreParkedTask(ParkedTaskEntry entry) async {
@@ -1096,7 +1101,10 @@ class MultitaskWindowManager extends GetxService {
       maxLeft,
     );
     final double top = _safeClamp(88.0 + offsetStep, 36.0, maxTop);
-    return clampBoundsToViewport(Rect.fromLTWH(left, top, targetW, targetH), vp);
+    return clampBoundsToViewport(
+      Rect.fromLTWH(left, top, targetW, targetH),
+      vp,
+    );
   }
 
   Rect clampBoundsToViewport(Rect bounds, Size viewport) {
@@ -1460,7 +1468,10 @@ class MultitaskWindowManager extends GetxService {
     const double topPad = 48.0;
     const double bottomPad = 24.0;
     final usableW = max(260.0, viewport.width - pad * (cols + 1));
-    final usableH = max(240.0, viewport.height - topPad - bottomPad - pad * (rows - 1));
+    final usableH = max(
+      240.0,
+      viewport.height - topPad - bottomPad - pad * (rows - 1),
+    );
     final cellW = usableW / cols;
     final cellH = usableH / rows;
 
@@ -1844,88 +1855,106 @@ class MultitaskWindowManager extends GetxService {
     double? aspectRatio,
     Size? viewportSize,
     bool showToast = true,
+    bool keepForeground = false,
   }) async {
-    isDockExpanded.value = false;
-    await _exitFullscreenAndDesktopPipIfNeeded();
-    final safeMapArgs = mediaArguments is Map
-        ? Map<String, dynamic>.from(mediaArguments)
-        : null;
-    final activeClean = activeRoute.value.split('?').first;
-    final entry = safeMapArgs != null
-        ? buildQuickRouteTask(
-            _isMediaRoute(activeClean)
-                ? activeClean
-                : (safeMapArgs.containsKey('roomId') ? '/liveRoom' : '/videoV'),
-            title: title,
-            subtitle: subtitle,
-            icon: Icons.picture_in_picture_alt_rounded,
-            arguments: safeMapArgs,
-          )
-        : (mediaArguments is int
-              ? buildQuickRouteTask(
-                  '/liveRoom',
-                  title: title,
-                  subtitle: subtitle,
-                  icon: Icons.picture_in_picture_alt_rounded,
-                  arguments: mediaArguments,
-                )
-              : _resolvePipTaskEntry(title: title, subtitle: subtitle));
-    parkTask(entry);
-    final clean = entry.route.split('?').first;
-    final isRootHome = clean == '/' || clean == '/home';
+    if (_windowTransitionBusy) return;
+    _windowTransitionBusy = true;
+    try {
+      isDockExpanded.value = false;
+      await _exitFullscreenAndDesktopPipIfNeeded();
+      final safeMapArgs = mediaArguments is Map
+          ? Map<String, dynamic>.from(mediaArguments)
+          : null;
+      final activeClean = activeRoute.value.split('?').first;
+      final entry = safeMapArgs != null
+          ? buildQuickRouteTask(
+              _isMediaRoute(activeClean)
+                  ? activeClean
+                  : (safeMapArgs.containsKey('roomId')
+                        ? '/liveRoom'
+                        : '/videoV'),
+              title: title,
+              subtitle: subtitle,
+              icon: Icons.picture_in_picture_alt_rounded,
+              arguments: safeMapArgs,
+            )
+          : (mediaArguments is int
+                ? buildQuickRouteTask(
+                    '/liveRoom',
+                    title: title,
+                    subtitle: subtitle,
+                    icon: Icons.picture_in_picture_alt_rounded,
+                    arguments: mediaArguments,
+                  )
+                : _resolvePipTaskEntry(title: title, subtitle: subtitle));
+      final clean = entry.route.split('?').first;
+      final isRootHome = clean == '/' || clean == '/home';
 
-    // Reuse same-task window if already floating, otherwise retain+detach foreground player
-    // so multiple videos/PiPs can stay active and play concurrently.
-    PlPlayerController? detached;
-    final existingIdx = miniWindows.indexWhere((w) => w.task.id == entry.id);
-    if (existingIdx != -1) {
-      final oldId = miniWindows[existingIdx].id;
-      detached = adoptedPlayers.remove(oldId);
-      miniWindows.removeAt(existingIdx);
-    }
-    detached ??= PlPlayerController.retainAndDetachForWindow();
-
-    final resolvedAspect = aspectRatio ?? _resolveActivePlayerAspectRatio();
-    final vp = viewportSize ?? _lastViewportSize;
-    final pipCount = miniWindows.where((w) => w.isVideoPip && !w.isMinimized).length;
-    final baseBounds = inAppPipBoundsForViewport(vp, aspectRatio: resolvedAspect);
-    final stepX = baseBounds.left < vp.width * 0.5 ? 28.0 : -28.0;
-    final stepY = baseBounds.top < vp.height * 0.5 ? 28.0 : -28.0;
-    final bounds = clampPipBoundsToViewport(
-      pipCount == 0
-          ? baseBounds
-          : baseBounds.translate(pipCount * stepX, pipCount * stepY),
-      vp,
-    );
-    final winId = 'pip_${entry.id}_${DateTime.now().microsecondsSinceEpoch}';
-    if (detached != null) {
-      adoptedPlayers[winId] = detached;
-    }
-
-    miniWindows.add(
-      FloatingMiniWindow(
-        id: winId,
-        task: entry,
-        bounds: bounds,
-        isVideoPip: true,
+      // Do not steal a second foreground player or lose the original bounds.
+      for (final win in miniWindows) {
+        if (win.isVideoPip && win.task.id == entry.id) {
+          if (win.isMinimized) {
+            restoreFromBubble(win.id);
+          } else {
+            bringToFront(win.id);
+          }
+          _windowTransitionBusy = false;
+          return;
+        }
+      }
+      final resolvedAspect =
+          aspectRatio != null && aspectRatio.isFinite && aspectRatio > 0
+          ? aspectRatio.clamp(.45, 2.2)
+          : _resolveActivePlayerAspectRatio();
+      final detached = PlPlayerController.retainAndDetachForWindow();
+      final vp = viewportSize ?? _lastViewportSize;
+      final pipCount = miniWindows
+          .where((w) => w.isVideoPip && !w.isMinimized)
+          .length;
+      final baseBounds = inAppPipBoundsForViewport(
+        vp,
         aspectRatio: resolvedAspect,
-        isPinned: true,
-        bubbleY: max(96.0, bounds.top),
-        lastFocusedMs: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
-
-    final navigator = Get.key.currentState;
-    if (!isRootHome &&
-        mediaArguments == null &&
-        navigator != null &&
-        navigator.canPop()) {
-      navigator.pop();
-    }
-    if (showToast) {
-      SmartDialog.showToast(
-        '已开启应用内画中画 · 长按倍速 · 双击放大 (${inAppPipPosition.value.desc})',
       );
+      final stepX = baseBounds.left < vp.width * 0.5 ? 28.0 : -28.0;
+      final stepY = baseBounds.top < vp.height * 0.5 ? 28.0 : -28.0;
+      final bounds = clampPipBoundsToViewport(
+        pipCount == 0
+            ? baseBounds
+            : baseBounds.translate(pipCount * stepX, pipCount * stepY),
+        vp,
+      );
+      final winId = 'pip_${entry.id}_${DateTime.now().microsecondsSinceEpoch}';
+      if (detached != null) {
+        adoptedPlayers[winId] = detached;
+      }
+
+      miniWindows.add(
+        FloatingMiniWindow(
+          id: winId,
+          task: entry,
+          bounds: bounds,
+          isVideoPip: true,
+          aspectRatio: resolvedAspect,
+          isPinned: true,
+          bubbleY: max(96.0, bounds.top),
+          lastFocusedMs: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+
+      final navigator = Get.key.currentState;
+      if (!isRootHome &&
+          !keepForeground &&
+          navigator != null &&
+          navigator.canPop()) {
+        navigator.pop();
+      }
+      if (showToast) {
+        SmartDialog.showToast(
+          '已开启应用内画中画 · 长按倍速 · 双击放大 (${inAppPipPosition.value.desc})',
+        );
+      }
+    } finally {
+      _windowTransitionBusy = false;
     }
   }
 
@@ -1944,7 +1973,18 @@ class MultitaskWindowManager extends GetxService {
     }
 
     if (PlatformUtils.isDesktop) {
-      pl.toggleDesktopPip();
+      if (pl.isDesktopPip) {
+        pl.exitDesktopPip();
+        return;
+      }
+      try {
+        await pl.enterDesktopPip();
+      } catch (error) {
+        if (!Pref.autoFallbackPip) {
+          SmartDialog.showToast('桌面小窗启动失败：$error');
+          return;
+        }
+      }
       if (pl.isDesktopPip || !Pref.autoFallbackPip) return;
       await enterInAppVideoPip(
         mediaArguments: mediaArguments,
@@ -1963,10 +2003,39 @@ class MultitaskWindowManager extends GetxService {
     }
 
     if (systemPipSupported) {
-      try {
-        pl.enterPip();
-        return;
-      } catch (_) {}
+      final request = ++_systemPipRequest;
+      if (Platform.isAndroid) {
+        // Unlike the old JNI fire-and-forget call, the platform channel returns
+        // Android's actual enterPictureInPictureMode result. A rejection can
+        // therefore fall back immediately instead of waiting on a callback
+        // that will never arrive.
+        try {
+          final state = pl.videoPlayerController?.state;
+          final accepted = await _channel.invokeMethod<bool>(
+            'enterSystemPip',
+            {
+              'width': state?.width ?? pl.width ?? 16,
+              'height': state?.height ?? pl.height ?? 9,
+            },
+          );
+          if (request != _systemPipRequest) return;
+          if (accepted == true) return;
+        } catch (_) {
+          if (request != _systemPipRequest) return;
+        }
+      } else {
+        try {
+          pl.enterPip();
+        } catch (_) {}
+        // iOS Picture-in-Picture start is asynchronous; confirm its delegate
+        // callback before treating the request as successful.
+        for (int i = 0; i < 6; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          if (request != _systemPipRequest) return;
+          if (IOSPipHelper.isActive) return;
+        }
+        if (request != _systemPipRequest) return;
+      }
     }
 
     if (Pref.autoFallbackPip) {
@@ -2003,7 +2072,8 @@ class MultitaskWindowManager extends GetxService {
     final win = miniWindows[idx];
     var task = win.task;
     final detached = adoptedPlayers.remove(id);
-    final isAdoptedVideo = detached != null || adoptedVideoTaskId.value == task.id;
+    final isAdoptedVideo =
+        detached != null || adoptedVideoTaskId.value == task.id;
     miniWindows.removeAt(idx);
     if (isAdoptedVideo) {
       final pl = detached ?? PlPlayerController.instance;

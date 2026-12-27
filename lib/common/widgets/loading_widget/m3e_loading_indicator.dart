@@ -19,6 +19,7 @@ import 'dart:math' as math;
 
 import 'package:PiliPlus/common/widgets/loading_widget/morphs.dart';
 import 'package:flutter/physics.dart' show SpringSimulation;
+import 'package:flutter/rendering.dart' show PipelineOwner;
 import 'package:flutter/semantics.dart';
 import 'package:material_new_shapes/material_new_shapes.dart';
 import 'package:material_ui/material_ui.dart';
@@ -115,19 +116,13 @@ class _M3ELoadingIndicatorState extends State<M3ELoadingIndicator>
   @override
   Widget build(BuildContext context) {
     final color = widget.color ?? ColorScheme.of(context).secondaryFixedDim;
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final progress = _controller.value;
-        return RawM3ELoadingIndicator(
-          // key: widget.childKey,
-          morph: _morphs[_morphIndex % _morphs.length],
-          progress: progress,
-          angle: _calcAngle(progress),
-          color: color,
-          size: widget.size,
-        );
-      },
+    return RawM3ELoadingIndicator(
+      controller: _controller,
+      morphs: _morphs,
+      morphIndexGetter: () => _morphIndex,
+      angleCalculator: _calcAngle,
+      color: color,
+      size: widget.size,
     );
   }
 }
@@ -135,25 +130,28 @@ class _M3ELoadingIndicatorState extends State<M3ELoadingIndicator>
 class RawM3ELoadingIndicator extends LeafRenderObjectWidget {
   const RawM3ELoadingIndicator({
     super.key,
-    required this.morph,
-    required this.progress,
-    required this.angle,
+    required this.controller,
+    required this.morphs,
+    required this.morphIndexGetter,
+    required this.angleCalculator,
     required this.color,
     required this.size,
   });
 
-  final Morph morph;
-  final double progress;
-  final double angle;
+  final Animation<double> controller;
+  final List<Morph> morphs;
+  final int Function() morphIndexGetter;
+  final double Function(double progress) angleCalculator;
   final Color color;
   final Size size;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
     return RenderM3ELoadingIndicator(
-      morph: morph,
-      progress: progress,
-      angle: angle,
+      controller: controller,
+      morphs: morphs,
+      morphIndexGetter: morphIndexGetter,
+      angleCalculator: angleCalculator,
       color: color,
       size: size,
     );
@@ -165,9 +163,10 @@ class RawM3ELoadingIndicator extends LeafRenderObjectWidget {
     RenderM3ELoadingIndicator renderObject,
   ) {
     renderObject
-      ..morph = morph
-      ..progress = progress
-      ..angle = angle
+      ..controller = controller
+      ..morphs = morphs
+      ..morphIndexGetter = morphIndexGetter
+      ..angleCalculator = angleCalculator
       ..color = color
       ..preferredSize = size;
   }
@@ -175,39 +174,50 @@ class RawM3ELoadingIndicator extends LeafRenderObjectWidget {
 
 class RenderM3ELoadingIndicator extends RenderBox {
   RenderM3ELoadingIndicator({
-    required this._morph,
-    required this._progress,
-    required this._angle,
+    required Animation<double> controller,
+    required List<Morph> morphs,
+    required int Function() morphIndexGetter,
+    required double Function(double progress) angleCalculator,
     required Color color,
     required Size size,
-  }) : _preferredSize = size,
+  }) : _controller = controller,
+       _morphs = morphs,
+       _morphIndexGetter = morphIndexGetter,
+       _angleCalculator = angleCalculator,
+       _preferredSize = size,
        _color = color,
        _paint = Paint()
          ..style = PaintingStyle.fill
          ..color = color;
 
-  Morph _morph;
-  Morph get morph => _morph;
-  set morph(Morph value) {
-    if (_morph == value) return;
-    _morph = value;
+  Animation<double> _controller;
+  set controller(Animation<double> value) {
+    if (identical(_controller, value)) return;
+    if (attached) {
+      _controller.removeListener(markNeedsPaint);
+    }
+    _controller = value;
+    if (attached) {
+      _controller.addListener(markNeedsPaint);
+    }
     markNeedsPaint();
   }
 
-  double _progress;
-  double get progress => _progress;
-  set progress(double value) {
-    if (_progress == value) return;
-    _progress = value;
+  List<Morph> _morphs;
+  set morphs(List<Morph> value) {
+    if (identical(_morphs, value)) return;
+    _morphs = value;
     markNeedsPaint();
   }
 
-  double _angle;
-  double get angle => _angle;
-  set angle(double value) {
-    if (_angle == value) return;
-    _angle = value;
-    markNeedsPaint();
+  int Function() _morphIndexGetter;
+  set morphIndexGetter(int Function() value) {
+    _morphIndexGetter = value;
+  }
+
+  double Function(double progress) _angleCalculator;
+  set angleCalculator(double Function(double progress) value) {
+    _angleCalculator = value;
   }
 
   Color _color;
@@ -221,8 +231,23 @@ class RenderM3ELoadingIndicator extends RenderBox {
   Size _preferredSize;
   set preferredSize(Size value) {
     if (_preferredSize == value) return;
-    _preferredSize = size;
+    _preferredSize = value;
     markNeedsLayout();
+  }
+
+  @override
+  bool get isRepaintBoundary => true;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _controller.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _controller.removeListener(markNeedsPaint);
+    super.detach();
   }
 
   @override
@@ -244,14 +269,18 @@ class RenderM3ELoadingIndicator extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final width = size.width;
-    final value = size.width / 2;
-    final matrix =
-        Matrix4.translationValues(offset.dx + value, offset.dy + value, 0.0)
-          ..rotateZ(angle)
-          ..translateByDouble(-value, -value, 0.0, 1.0)
-          ..scaleByDouble(width, width, width, 1.0);
-    final path = morph.toPath(progress: progress).transform(matrix.storage);
-
-    context.canvas.drawPath(path, _paint);
+    final half = width / 2;
+    final progress = _controller.value;
+    final angle = _angleCalculator(progress);
+    final morph = _morphs[_morphIndexGetter() % _morphs.length];
+    final canvas = context.canvas;
+    canvas
+      ..save()
+      ..translate(offset.dx + half, offset.dy + half)
+      ..rotate(angle)
+      ..translate(-half, -half)
+      ..scale(width, width)
+      ..drawPath(morph.toPath(progress: progress), _paint)
+      ..restore();
   }
 }
