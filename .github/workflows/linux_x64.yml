@@ -117,6 +117,7 @@ jobs:
 
           printf "生成 spec 文件...\n"
           cat > "$RPM_BUILD_ROOT/SPECS/piliplus.spec" <<EOF
+          %define debug_package %{nil}
           Name:           piliplus
           Version:        ${{ env.version }}
           Release:        1%{?dist}
@@ -174,7 +175,9 @@ jobs:
           rpmbuild --define "_topdir $RPM_BUILD_ROOT" -bb "$RPM_BUILD_ROOT/SPECS/piliplus.spec"
 
           printf "移动生成的 RPM...\n"
-          find "$RPM_BUILD_ROOT/RPMS" -name "*.rpm" -exec mv {} "PiliPlus_linux_${{ env.version }}_amd64.rpm" \;
+          find "$RPM_BUILD_ROOT/RPMS" -name "piliplus-*.rpm" ! -name "*-debuginfo-*" ! -name "*-debugsource-*" -exec mv {} "PiliPlus_linux_${{ env.version }}_amd64.rpm" \;
+          test -s "PiliPlus_linux_${{ env.version }}_amd64.rpm"
+          ls -lh "PiliPlus_linux_${{ env.version }}_amd64.rpm"
 
           printf "完成: PiliPlus_linux_%s_amd64.rpm\n" "${{ env.version }}"
         shell: bash
